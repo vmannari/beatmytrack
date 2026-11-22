@@ -9,10 +9,10 @@ from test_domains import domain as domain_fixture
 from test_domains import headers, public_course, race, upload
 
 from bmt_backend import operations
+from bmt_backend.board_reads import board_manifest
 from bmt_backend.histogram_snapshots import refresh_all_for_diagnostics
 from bmt_backend.identity_models import Player
 from bmt_backend.migrate import configuration, upgrade
-from bmt_backend.runs import board_manifest
 from bmt_backend.track_models import Board, HistogramSnapshot, OperationState, Run, TrackVersion, digest
 from bmt_backend.worker_lifecycle import WorkerControl
 

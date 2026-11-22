@@ -48,17 +48,6 @@ function pExportNote(){return '<p class="platform-method">CSV downloads run a ne
 
 function pQuery(params,allowed){const q=new URLSearchParams();for(const name of ['since','until',...allowed])if(params.has(name))q.set(name,params.get(name));return q;}
 
-async function platformOverview(d,params){
- const reads=await Promise.allSettled([api('incidents?limit=6'),api('metrics')]);
- const incidents=reads[0].status==='fulfilled'?reads[0].value:null,metrics=reads[1].status==='fulfilled'?reads[1].value:null;
- const coverage=metrics?.coverage||{},actionable=incidents?(incidents.counts.open||0)+(incidents.counts.acknowledged||0):null;
- const failure=(label)=>pNotice(label+' is unavailable','Other successful sources remain visible. Refresh to retry this source.','warning');
- const pulse='races?state=verified&time_field=finished_at&since='+d.pulse_since+'&until='+(d.pulse_until+1);
- return intro('Know what needs attention.','Start with player impact, then follow the evidence into a focused workspace.','GAME OPERATIONS')+
- `<div class="platform-stats">${pStat('Active incidents',pNumber(actionable),'Open and acknowledged occurrences','alarms')}${pStat('Verification jobs',pNumber(d.pending),'Current shared verification queue','system/jobs')}${pStat('Verified results',pNumber(d.states.verified||0),'Last five minutes - verification terminal time',pulse)}${pStat('Reporting data age',coverage.latest_client_at?Math.max(0,Math.floor((Date.now()/1000-coverage.latest_client_at)/60))+' min':'Unavailable','Latest received client observation','product')}</div>`+
- (incidents?card('React and recover',incidents.items.length?incidents.items.map(r=>`<article class="platform-incident"><span class="platform-tag ${esc(r.severity)}">${esc(r.state)}</span><h3>${esc(r.title)}</h3><p>${esc(r.evidence.evidence)}</p>${pLink('alarms/'+r.id,'Investigate',params)}</article>`).join(''):'<p>No retained actionable incidents. Check source coverage before inferring a healthy service.</p>'):failure('Incident evidence'))+
- `<div class="platform-grid">${card('Understand player behaviour','<p>Follow activity, exact-day returns and the first-race journey. Read population and follow-up coverage before interpreting changes.</p>'+pLink('product','Explore behaviour',params))}${card('Protect game quality','<p>Compare a release with a baseline, find affected devices and follow a track into its diagnostic evidence.</p>'+pLink('quality','Compare releases',params))}${card('Optimise monetisation','<p>Review provider earnings, purchase delivery and Coin sources and sinks as separate measures.</p>'+pLink('economy','Review monetisation',params))}${metrics?card('Can these numbers be trusted?',`<dl class="platform-definitions"><dt>Client observations</dt><dd>${esc(date(coverage.latest_client_at))}</dd><dt>Reporting watermark</dt><dd>${esc(date(coverage.processed_through))}</dd><dt>Monetary revenue import</dt><dd>${esc(date(coverage.latest_finance_import))}</dd><dt>Guests / crash stacks / Play Vitals</dt><dd>Unavailable</dd></dl>`+pLink('studio','Inspect definitions & coverage',params)):failure('Metric coverage')}</div>`;
-}
 
 async function platformBehaviour(params){
  const tab=['retention','journey','engagement'].includes(params.get('tab'))?params.get('tab'):'activity';
@@ -77,7 +66,7 @@ async function platformBehaviour(params){
   body=card('Where does the first race journey break?',`<p>${pNumber(f.eligible)} eligible first-observed players · 24 hours plus 10 minutes follow-up. ${f.truncated_profiles?pNumber(f.truncated_profiles)+' truncated profiles prevent a complete funnel.':''}</p><ol class="platform-journey">${f.steps.map((s,i)=>`<li><span>${i+1}. ${esc(s.name.replaceAll('_',' '))}</span><strong>${pNumber(s.players)}</strong><div class="platform-track"><span style="width:${Math.min(100,100*(s.players||0)/max)}%"></span></div></li>`).join('')}</ol><p>Client finish and authoritative acceptance are distinct steps. Investigate telemetry coverage before treating an observed drop as player abandonment.</p>`);
  }else{
   body=`<div class="platform-stats">${pStat('Observed active players',coverage.available?pNumber(d.active_players):'Unavailable','Distinct signed-in players in scope')}${pStat('Race starts',coverage.available?pNumber(c.race_started):'Unavailable','Client observations')}${pStat('Accepted results',coverage.available?pNumber(c.race_accepted):'Unavailable','Authoritative server facts')}${pStat('Foreground time',coverage.available?(c.foreground_ms/3600000).toFixed(1)+' h':'Unavailable','Reported intervals; missing intervals excluded')}</div>`+
-  card('Activity by day',pTable(['UTC day','Active players','Starts','Observed finishes','Accepted results','Coverage'],d.daily.map(r=>[esc(new Date(r.day*86400000).toISOString().slice(0,10)),pNumber(r.players),pNumber(r.starts),pNumber(r.finishes),pNumber(r.accepted),esc(r.coverage_state==='partial'?'In progress':r.coverage_state==='unobserved'?'Not observed':'Observed')])))+
+  card('Activity by day',activityTrend(d))+
   card('Next questions',`<div class="console-actions">${pLink('product?tab=retention','Are players returning?',params)}${pLink('product?tab=journey','Where do first races stop?',params)}${pLink('quality','Does release quality explain a drop?',params)}</div>`);
  }
  return head+pFilters(d,params)+pScope(d)+pScopeNote(params)+pReportFreshness(coverage,d.as_of)+(coverage.collection_enabled===false?pNotice('Collection is disabled','Retained observations remain available. They do not establish current player activity.','warning'):'')+(coverage.available?'':pNotice('Client coverage is unavailable','No client observations have reached this analytical projection. Server activity alone does not establish complete behaviour coverage.','warning'))+body+
@@ -169,11 +158,17 @@ async function platformCaseTriage(id){
 
 async function platformMoney(params){
  if(params.get('tab')==='delivery')return pTabs([['economy','Value & revenue'],['economy?tab=delivery','Purchase delivery']], 'economy?tab=delivery',params)+await commercePage(params);
- const d=await api('finance?'+pQuery(params,[]));
- return intro('Monetisation','Connect verified value, purchase delivery and a balanced noncash economy.','OPTIMISE')+
- pTabs([['economy','Value & revenue'],['economy?tab=delivery','Purchase delivery']], 'economy',params)+pScope(d)+
- (!d.money.length?pNotice('Monetary revenue is unavailable','No provider revenue entries exist in this scope. Product prices, purchase requests and Coins are not revenue.','warning'):'')+
- card('Provider earnings',pTable(['Provider','Type','Currency','Accounting basis','Amount','Last import'],d.money.map(r=>[esc(r.provider),esc(r.kind.replaceAll('_',' ')),esc(r.currency),esc(r.basis),(r.amount_micros/1000000).toFixed(2),esc(date(r.last_import_at))])))+
+ const d=await api('finance?daily=true&'+pQuery(params,[]));
+ const groups=d.money.map(row=>{
+   const provider=row.provider==='admob'?'AdMob':row.provider;
+   return pStat(provider+' · '+row.kind.replaceAll('_',' '),earningsAmount(row),row.basis+' · '+pNumber(row.entries)+(row.entries===1?' ledger entry':' ledger entries'));
+ }).join('');
+ return intro('Monetisation','Provider earnings, purchase delivery and the in-game Coin economy.','Game operations')+
+ pTabs([['economy','Value & revenue'],['economy?tab=delivery','Purchase delivery']], 'economy',params)+
+ '<p class="platform-scope">'+esc(deskDate(d.since,true))+' – '+esc(deskDate(d.until-1,true))+' · Selected reporting dates</p>'+
+ (groups?'<div class="finance-groups">'+groups+'</div>':pNotice('Monetary revenue is unavailable','No provider earnings were imported for this window. Check the source connections below.','warning'))+
+ earningsHistory(d)+
+ (d.money.length?'<details class="platform-method"><summary>Provider earnings ledger</summary>'+pTable(['Provider','Type','Currency','Accounting basis','Amount','Last import'],d.money.map(r=>[esc(r.provider),esc(r.kind.replaceAll('_',' ')),esc(r.currency),esc(r.basis),esc(earningsAmount(r)),esc(date(r.last_import_at))]))+'</details>':'')+
  `<div class="platform-grid">${card('Coin sources and sinks',pTable(['Movement','Coins','Entries'],d.coins.map(r=>[esc(r.kind),pNumber(r.amount),pNumber(r.entries)]))+`<p>Opening balances are excluded from earnings. Open a player to inspect their current wallet and access.</p>`)}${card('Source connections',`<dl class="platform-definitions"><dt>Google Play verification</dt><dd>${d.sources.play_configured?'Configured':'Not configured'}</dd><dt>AdMob network reports</dt><dd>${d.sources.admob_configured?'Configured':'Not configured'}</dd><dt>Latest money import</dt><dd>${esc(date(d.sources.latest_import_at))}</dd><dt>Player LTV / ARPDAU</dt><dd>Unavailable until attributable value and population coverage exist</dd></dl>`+pLink('economy?tab=delivery','Inspect purchase delivery',params))}</div><p class="platform-method">${esc(d.coverage)}</p>`;
 }
 
@@ -231,7 +226,7 @@ function wirePlatform(params){
 }
 
 function wireSavedReporting(params){
- const keys=['since','until','build_id','baseline','platform','mode','population','tab','q','state','kind','failure_code','all','status','time_field','device_model','os_version','track_version_id','version','renderer','render_context_key','context_state','car_detail','category','metric','theme','visibility','origin','sort','direction','min_rating','min_finishers','limit','view','draft'];
+ const keys=['since','until','build_id','baseline','platform','mode','population','tab','q','state','kind','failure_code','all','status','time_field','device_model','os_version','track_version_id','version','renderer','render_context_key','context_state','car_detail','category','metric','theme','visibility','origin','sort','direction','min_rating','min_finishers','limit','view','draft','priority'];
  const save=$('#platform-save');if(save)save.onclick=()=>{
   const route=location.hash.slice(1).split('?')[0]||'overview',id=crypto.randomUUID(),commandId=crypto.randomUUID();
   const filters=Object.fromEntries([...params].filter(([key])=>keys.includes(key)));

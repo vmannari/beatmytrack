@@ -4,6 +4,12 @@ const Cloud = preload("res://backend/cloud_tracks.gd")
 var checks: int = 0
 var failures: int = 0
 
+class CountingCloud extends Cloud:
+	var index_writes: int = 0
+	func _write(path: String, value: Dictionary) -> bool:
+		if path == _index_path(): index_writes += 1
+		return super._write(path,value)
+
 class CursorClient extends Client:
 	signal release_read
 	var requests: Array[Dictionary] = []
@@ -13,6 +19,7 @@ class CursorClient extends Client:
 	var starts: Dictionary = {}
 	var hold_once: bool = false
 	var busy_once: bool = false
+	var reject_location_once: bool = false
 	var busy_retry_after: int = 0
 	var missing_card: int = -1
 	var catalog_size: int = 5000
@@ -20,6 +27,10 @@ class CursorClient extends Client:
 		return {"track_id":"fixture-track-"+str(number),"version_id":"00000000-0000-4000-8000-"+str(number+1).pad_zeros(12),"content_hash":hash_value,"name":"Course %04d" % number,"creator":"Discovery Fixture","creator_id":"fixture-owner","theme":"pine","points":document.points,"rating_average":null,"rating_count":0,"verified_finishers":0,"published_at":5000-number}
 	func request_discovery(body: Dictionary, _owner: int, random_choice: bool = false) -> Dictionary:
 		requests.append(body.duplicate(true))
+		if reject_location_once and body.has("locate_version"):
+			reject_location_once = false
+			await get_tree().process_frame
+			return {"ok":false,"status":409,"data":{},"error":"unavailable"}
 		if busy_once:
 			busy_once = false
 			await get_tree().process_frame
@@ -101,23 +112,34 @@ func run() -> void:
 	client._capabilities = {"discovery_paging_version":3}
 	client.document = TrackDocument.from_builtin(NativeTrack.read("res://resources/tracks/ellipse.json"))
 	client.hash_value = JSON.stringify(client.document).sha256_text()
-	var cloud := Cloud.new()
+	var cloud := CountingCloud.new()
 	cloud.client = client
 	cloud.root_override = folder.path_join("cloud")
 	root.add_child(cloud)
 	await cloud.query_discovery({"sort":"name"})
 	var pages: Node = cloud.discovery_pages
-	check(pages.has_method("windowed") and pages.total == 40 and cloud.entries.size() == 20,"first response uses a 40-slot local window and twenty cards")
+	check(pages.total == 40 and cloud.entries.size() == 20,"first response uses a 40-slot local window and twenty cards")
+	var ordinary: Dictionary = pages.snapshot_cache.read(pages.query_key)
+	for field: String in ["page_cursor","next_cursor","previous_cursor"]:
+		var incomplete := ordinary.duplicate(true)
+		incomplete.erase(field)
+		check(not pages._valid_page(incomplete),"a discovery page must include "+field)
+	for invalid: Variant in [null,42,"","a".repeat(401)]:
+		var malformed := ordinary.duplicate(true)
+		malformed.page_cursor = invalid
+		check(not pages._valid_page(malformed),"page cursor must be a bounded nonempty string")
 	client.missing_card = 19
 	await pages._fetch(0)
 	check(cloud.entries.size() == 19 and pages.unavailable_slot(19) and not pages.unavailable_slot(20),"a removed card is a settled unavailable slot rather than an unfinished fetch")
 	client.missing_card = -1
 	await pages._fetch(0)
+	var initial_writes := cloud.index_writes
 	for index: int in range(249):
 		var high: int = int(pages.pages.keys().max())
 		await pages._fetch(high+1)
 		check(pages.pages.size() <= 13 and cloud.entries.size() <= 260 and pages.total <= 300,"forward browsing bounds cards and physical scroll coordinates")
 	check(pages.entries()[-1].track_id == "fixture-track-4999" and not pages.has_more,"all five thousand tracks remain reachable through bounded cursor pages")
+	check(cloud.index_writes == initial_writes,"249 continuation reads do not rewrite the first-page index")
 	check(pages.coordinate_shift < 0,"long browsing rebases coordinates")
 	var low: int = int(pages.pages.keys().min())
 	var previous: String = str(pages.pages[low].previous)
@@ -129,6 +151,23 @@ func run() -> void:
 	await cloud.query_discovery({"sort":"name"},[],[],true)
 	var chosen: Dictionary = await pages.random_entry("cloud_fixture-track-0")
 	check(not chosen.is_empty() and chosen.track_id == "fixture-track-4347" and pages.entries()[0].track_id == chosen.track_id,"Random opens a bounded window at the exact chosen revision")
+	var cached: Dictionary = pages.snapshot_cache.read(pages.query_key)
+	check(cached.items[0].track_id == ordinary.items[0].track_id,"Random preserves the ordinary first page for offline browsing")
+	var old_snapshot := cached.duplicate(true)
+	old_snapshot.anchored = true
+	old_snapshot.items = pages.entries().duplicate(true)
+	pages.snapshot_cache.remember(pages.query_key,old_snapshot)
+	var reopened := preload("res://backend/discovery_windows.gd").new()
+	reopened.client = client
+	reopened.cache_directory = pages.cache_directory
+	root.add_child(reopened)
+	client.hold_once = true
+	reopened.begin({"sort":"name"})
+	check(reopened.loading and reopened.entries().is_empty(),"an older anchored snapshot is discarded on reopen")
+	client.release_read.emit()
+	await process_frame
+	check(reopened.entry_at(0).track_id == ordinary.items[0].track_id,"reopened discovery recovers the ordinary first page")
+	reopened.queue_free()
 	var before: Array = pages.entries().duplicate(true)
 	client.busy_once = true
 	client.busy_retry_after = 5
@@ -141,6 +180,14 @@ func run() -> void:
 	await cloud.query_discovery({"sort":"name"},[],[],true)
 	check(client.requests.size() == failed_request_count,"failed prefetch and immediate manual refresh respect the retry deadline")
 	pages.retry_at_msec = 0 # Advance the local test clock past the retry deadline.
+	await cloud.query_discovery({"sort":"name"},[],[],true)
+	var first_window: Array = pages.entries().duplicate(true)
+	var first_cursor: String = pages.cursor
+	client.reject_location_once = true
+	var rejected: Dictionary = await pages.random_entry("")
+	check(rejected.is_empty() and pages.entries() == first_window and pages.cursor == first_cursor,"failed Random location keeps the last usable window")
+	await cloud.query_discovery({"sort":"name","search":"4999"},[],[],true)
+	check(not client.requests[-1].has("locate_version") and cloud.entries.size() == 1,"a failed Random location cannot constrain the next search")
 	await cloud.query_discovery({"sort":"name"},[],[],true)
 	client.hold_once = true
 	pages._fetch(1)
@@ -255,8 +302,16 @@ func run() -> void:
 	drawer.draft = {"search":"4999","sort":"name"}
 	drawer.show()
 	await drawer._search_global()
-	check(drawer.server_pages.has_method("windowed") and drawer.matches.size() == 1,"search drawer uses global v3 windows for a rare result")
+	check(drawer.matches.size() == 1 and drawer.matches[0].track_id == "fixture-track-4999","search drawer uses global v3 windows for a rare result")
 	check(drawer.count_label.text.contains("loaded"),"search drawer does not claim a catalogue total")
+	drawer.draft = {}
+	await drawer._search_global()
+	check(drawer.server_pages.query.feed == "recommended" and drawer.matches.size() == 20 and drawer.matches[0].track_id == "fixture-track-0","default search uses returned cards when the server lacks the daily feed")
+	drawer.shown = 20
+	drawer.refresh_results()
+	drawer._update_keyboard_layout(160)
+	drawer._update_keyboard_layout(0)
+	check(drawer.more_button.visible and drawer.more_button.text == "BROWSE MATCHES","closing the keyboard restores access to matches beyond the loaded page")
 	drawer.draft = {"search":"missing","sort":"name"}
 	client.busy_once = true
 	await drawer._search_global()

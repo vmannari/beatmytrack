@@ -1,4 +1,5 @@
 extends PanelContainer
+const StandingsRequest = preload("res://backend/daily_standings_request.gd")
 ## Read-only comparison for this attempt. Never substitutes race totals or a PB.
 signal standings_requested
 const Rules = preload("res://race/daily_elimination.gd")
@@ -119,12 +120,17 @@ func refresh() -> void:
 	var ticks: int = clampi(roundi(best_seconds*120.0),1,216000)
 	var path: String = "/track-of-the-day/lap-standings?day=%d&version_id=%s&vehicle_id=%s&limit=3&around=true" % [day,version.uri_encode(),vehicle.uri_encode()]
 	if best_seconds > 0: path += "&lap_ticks=%d" % ticks
-	var response: Dictionary = await client.request_api(path,HTTPClient.METHOD_GET,{},"",true) if client.signed_in() else await client.request_public(path,get_instance_id())
+	var current := func() -> bool: return is_inside_tree() and serial == _serial and scope == _scope() and not _expired
+	var response := await StandingsRequest.read(client,path,get_instance_id(),current)
 	if not is_inside_tree() or serial != _serial or scope != _scope() or _expired: return
 	_busy = false
 	var data: Dictionary = response.get("data",{}) if response.get("data") is Dictionary else {}
-	if int(response.get("status",0)) == 409:
+	var reason := StandingsRequest.reason(response)
+	if reason == "TRACK_OF_DAY_CHANGED":
 		_expire()
+	elif reason == "NO_FLYING_LAP_TIMES":
+		_status.text = tr("No flying laps yet.")
+		_refresh.show()
 	elif response.get("ok",false) and _valid(data,ticks):
 		summary = data.duplicate(true)
 		_server_now = int(data.server_now)

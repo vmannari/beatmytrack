@@ -1,78 +1,137 @@
 extends Node
-## Selected Track composition; state and callbacks remain owned by App.
+## Owns one selected-track preparation through cancellation, download and publication.
 const Event = preload("res://race/selected_event.gd")
 
-func run_prepare_selected_event(app: Node, kind: String, page: Control, entry: Dictionary, source: Dictionary = {}) -> void:
-	Event.prepare(app,kind,page,entry,source)
+var _worker: Script:
+	get:
+		if _worker == null: _worker = load("res://race/selected_track_preparation.gd")
+		return _worker
+var app: Node
+var _job: RefCounted
+var _track: NativeTrack
+var _browser: WeakRef
+var _scope: String = ""
+var _navigation: int = 0
+var _vehicle: String = ""
+var _serial: int = 0
+var _generation: int = 0
+var _pending: bool = false
+var _entry: Dictionary = {}
+var _pin: Array = []
+var _source: Dictionary = {}
+var _queued: bool = false
+var _event: Dictionary = {}
 
-func run_selected_event_track(app: Node, entry: Dictionary) -> NativeTrack:
-	return Event.track_for(app,entry)
+func is_preparing() -> bool: return _pending
 
-func run_prepare_selected_track(app: Node, track: NativeTrack, browser: TrackBrowser) -> void:
+func cancel() -> void:
+	_generation += 1
+	if _job != null: _worker.cancel(_job)
+	_job = null
+	_pending = false
+	_track = null
+	_browser = null
+	_entry = {}
+	_pin = []
+	_source = {}
+	_queued = false
+	_event = {}
+
+func daily_event_for(track: NativeTrack) -> Dictionary:
+	return _event if _track == track and _event.get("kind","") == "daily" else {}
+
+func prepare_event(kind: String, page: Control, entry: Dictionary, source: Dictionary = {}) -> void:
+	if app.screen != kind or not page.is_inside_tree() or is_instance_valid(app.game) or not app.cloud._allowed(entry): return
+	if kind == "daily" and page.page_preview: return
+	var event_pin: Array = Event.pin(app,kind,page)
+	if event_pin.is_empty(): return
+	var actual: Dictionary = page.entry if kind == "daily" else app.cloud.entry_from_metadata(app.rivalry.model.tracks[app.rivalry_track].entry)
+	if Event.identity(actual) != Event.identity(entry): return
+	var old: Dictionary = _event
+	if not old.is_empty() and old.kind == kind and old.page.get_ref() == page and old.pin == event_pin and Event.matches(app.selected_track,entry) and _vehicle == VehicleCatalog.selected and _scope == app.lifecycle.scope() and _navigation == app._navigation_generation:
+		if _pending or not app.selected_track.metadata.get("metadata_only",false): return
+	if app.cloud_starting: return
+	cancel()
+	_event = {"kind":kind,"page":weakref(page),"pin":event_pin,"due":Time.get_ticks_msec()+Event.SETTLE_MS,"started":false,"expires":Time.get_ticks_msec()+maxi(0,page._ends_at-page._server_now)*1000-(Time.get_ticks_msec()-page._sample_msec) if kind == "daily" else 0}
+	app.selected_track = Event.track_for(app,entry)
+	_track = app.selected_track
+	_browser = weakref(page)
+	_scope = app.lifecycle.scope()
+	_navigation = app._navigation_generation
+	_vehicle = VehicleCatalog.selected
+	_entry = entry.duplicate(true)
+	_pin = [app.selected_track.identity,app.selected_track.content_hash,app.selected_track.metadata.get("cloud_version",""),entry.get("content_hash","")]
+	_source = source
+	_pending = true
+	if not Event.current(app,_event): cancel()
+
+func prepare_track(track: NativeTrack, browser: TrackBrowser) -> void:
 	if app.screen != "tracks" or app.selected_track != track or app.cloud_starting or is_instance_valid(app.game): return
-	app._cancel_selected_preparation()
-	app._selected_preparation_track = track
-	app._selected_preparation_browser = weakref(browser)
-	app._selected_preparation_scope = app.lifecycle.scope()
-	app._selected_preparation_navigation = app._navigation_generation
-	app._selected_preparation_vehicle = VehicleCatalog.selected
-	app._selected_preparation_serial = browser._selection_serial
-	app._selected_preparation_entry = track.metadata.get("cloud_entry",{}).duplicate(true)
-	app._selected_preparation_pin = [track.identity,track.content_hash,track.metadata.get("cloud_version",""),track.metadata.get("cloud_entry",{}).get("content_hash","")]
-	app._selected_preparation_pending = true
-	var generation: int = app._selected_preparation_generation
-	if app._selected_preparation_obsolete(generation): app._cancel_selected_preparation(); return
+	cancel()
+	_track = track
+	_browser = weakref(browser)
+	_scope = app.lifecycle.scope()
+	_navigation = app._navigation_generation
+	_vehicle = VehicleCatalog.selected
+	_serial = browser._selection_serial
+	_entry = track.metadata.get("cloud_entry",{}).duplicate(true)
+	_pin = [track.identity,track.content_hash,track.metadata.get("cloud_version",""),track.metadata.get("cloud_entry",{}).get("content_hash","")]
+	_pending = true
+	var generation: int = _generation
+	if obsolete(generation): cancel(); return
 	if track.metadata.get("metadata_only",false):
-		if app.cloud == null or not app.cloud.has_method("download_document") or app._selected_preparation_entry.is_empty(): app._cancel_selected_preparation(); return
-		app.SELECTED_PREPARATION.download(weakref(app),generation,app.cloud,app._selected_preparation_entry)
+		if app.cloud == null or not app.cloud.has_method("download_document") or _entry.is_empty(): cancel(); return
+		_worker.download(weakref(self),generation,app.cloud,_entry)
 	else:
-		app._begin_selected_geometry(generation,app._selected_preparation_entry,{})
+		begin_geometry(generation,_entry,{})
 
-func run_selected_preparation_obsolete(app: Node, generation: int) -> bool:
-	if generation != app._selected_preparation_generation or not app.is_inside_tree() or not app._selected_preparation_pending: return true
-	var event: bool = not app._selected_preparation_event.is_empty()
-	if (not event and app.screen != "tracks") or app._navigation_generation != app._selected_preparation_navigation or app.lifecycle == null or app.lifecycle.scope() != app._selected_preparation_scope: return true
-	if VehicleCatalog.selected != app._selected_preparation_vehicle or app.selected_track != app._selected_preparation_track or app._selected_preparation_browser == null: return true
-	if [app.selected_track.identity,app.selected_track.content_hash,app.selected_track.metadata.get("cloud_version",""),app.selected_track.metadata.get("cloud_entry",{}).get("content_hash","")] != app._selected_preparation_pin: return true
+func obsolete(generation: int) -> bool:
+	if generation != _generation or not app.is_inside_tree() or not _pending: return true
+	var event: bool = not _event.is_empty()
+	if (not event and app.screen != "tracks") or app._navigation_generation != _navigation or app.lifecycle == null or app.lifecycle.scope() != _scope: return true
+	if VehicleCatalog.selected != _vehicle or app.selected_track != _track or _browser == null: return true
+	if [app.selected_track.identity,app.selected_track.content_hash,app.selected_track.metadata.get("cloud_version",""),app.selected_track.metadata.get("cloud_entry",{}).get("content_hash","")] != _pin: return true
 	if event:
-		if not Event.current(app): return true
+		if not Event.current(app,_event): return true
 	else:
-		var browser: TrackBrowser = app._selected_preparation_browser.get_ref()
-		if not is_instance_valid(browser) or not browser.is_inside_tree() or browser.page_preview or browser.list_open or browser.selected_track != app.selected_track or browser._selection_serial != app._selected_preparation_serial: return true
-	if not app._selected_preparation_entry.is_empty() and str(app.selected_track.metadata.get("cloud_version","")) != str(app._selected_preparation_entry.get("version_id","")): return true
-	if app.cloud != null and is_instance_valid(app.online.client.get("safety")) and not app.online.client.safety.allows(app._selected_preparation_entry): return true
+		var browser: TrackBrowser = _browser.get_ref()
+		if not is_instance_valid(browser) or not browser.is_inside_tree() or browser.page_preview or browser.list_open or browser.selected_track != app.selected_track or browser._selection_serial != _serial: return true
+	if not _entry.is_empty() and str(app.selected_track.metadata.get("cloud_version","")) != str(_entry.get("version_id","")): return true
+	if app.cloud != null and is_instance_valid(app.online.client.get("safety")) and not app.online.client.safety.allows(_entry): return true
 	return false
 
-func run_begin_selected_geometry(app: Node, generation: int, entry: Dictionary, source: Dictionary) -> void:
-	if app._selected_preparation_obsolete(generation): return
-	if app._selected_preparation_track.metadata.get("metadata_only",false) and source.is_empty():
-		app._cancel_selected_preparation(); return
-	var layout_ready: bool = app.SELECTED_PREPARATION.ready_for_job() and app._selected_preparation_track._race_gates.get("rules_key","") == RaceRules.KEY and app._selected_preparation_track._race_gates.get("notice_version",0) == TrackSession.NOTICE_LAYOUT_VERSION
-	if not app._selected_preparation_track.metadata.get("metadata_only",false) and not preload("res://track/track_visual_identity.gd").race_roads_need_preparation(app._selected_preparation_track) and layout_ready:
-		app._cancel_selected_preparation(); return
-	app._selected_preparation_entry = entry.duplicate(true)
-	app._selected_preparation_source = source
-	app._selected_preparation_queued = true
-	app._poll_selected_preparation()
+func begin_geometry(generation: int, entry: Dictionary, source: Dictionary) -> void:
+	if obsolete(generation): return
+	if _track.metadata.get("metadata_only",false) and source.is_empty():
+		cancel(); return
+	var layout_ready: bool = _worker.ready_for_job() and _track._race_gates.get("rules_key","") == RaceRules.KEY and _track._race_gates.get("notice_version",0) == TrackSession.NOTICE_LAYOUT_VERSION
+	if not _track.metadata.get("metadata_only",false) and not preload("res://track/track_visual_identity.gd").race_roads_need_preparation(_track) and layout_ready:
+		cancel(); return
+	_entry = entry.duplicate(true)
+	_source = source
+	_queued = true
+	poll()
 
-func run_poll_selected_preparation(app: Node) -> void:
-	if not app._selected_preparation_pending: return
-	if app._selected_preparation_obsolete(app._selected_preparation_generation): app._cancel_selected_preparation(); return
-	if not app._selected_preparation_event.is_empty() and not app._selected_preparation_event.started:
-		if Time.get_ticks_msec() < int(app._selected_preparation_event.due) and not app.cloud_starting: return
-		app._selected_preparation_event.started = true
-		if app._selected_preparation_track.metadata.get("metadata_only",false) and app._selected_preparation_source.is_empty():
-			app.SELECTED_PREPARATION.download(weakref(app),app._selected_preparation_generation,app.cloud,app._selected_preparation_entry)
-		else: app._begin_selected_geometry(app._selected_preparation_generation,app._selected_preparation_entry,app._selected_preparation_source)
+func poll() -> void:
+	if not _pending: return
+	if obsolete(_generation): cancel(); return
+	if not _event.is_empty() and not _event.started:
+		if Time.get_ticks_msec() < int(_event.due) and not app.cloud_starting: return
+		_event.started = true
+		if _track.metadata.get("metadata_only",false) and _source.is_empty():
+			_worker.download(weakref(self),_generation,app.cloud,_entry)
+		else: begin_geometry(_generation,_entry,_source)
 		return
-	if app._selected_preparation_job == null:
-		if app._selected_preparation_queued and app.SELECTED_PREPARATION.ready_for_job():
-			app._selected_preparation_job = app.SELECTED_PREPARATION.start(app._selected_preparation_track,app._selected_preparation_entry,app._selected_preparation_source,app.get_tree())
-			app._selected_preparation_source = {}; app._selected_preparation_queued = false
+	if _job == null:
+		if _queued and _worker.ready_for_job():
+			var generation: int = _generation
+			var current: Callable = func() -> bool: return not obsolete(generation)
+			_job = _worker.start(_track,_entry,_source,app.get_tree(),app,current)
+			_source = {}; _queued = false
 		return
-	if not app._selected_preparation_job.done: return
-	var job: RefCounted = app._selected_preparation_job
-	app._selected_preparation_job = null
+	if not _job.done: return
+	var job: RefCounted = _job
+	_job = null
 	var result: Dictionary = job.result if job.result is Dictionary else {}
 	job.result = null
 	var ready: NativeTrack = result.get("track")
@@ -80,28 +139,28 @@ func run_poll_selected_preparation(app: Node) -> void:
 		if not result.get("winter_cover",{}).is_empty(): ready.editor_winter_cover = result.winter_cover
 		var receipt: Dictionary = result.get("receipt",{})
 		if not receipt.is_empty(): preload("res://track/road_mesh_disk_cache.gd").publish_arrays(receipt)
-		if ready != app._selected_preparation_track:
+		if ready != _track:
 			for property: Dictionary in ready.get_property_list():
-				if int(property.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE: app._selected_preparation_track.set(property.name,ready.get(property.name))
+				if int(property.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE: _track.set(property.name,ready.get(property.name))
 			# Compilation replaces metadata. Keep the validated selection pin for
 			# exact event handoff instead of constructing another metadata track.
-			app._selected_preparation_track.metadata["cloud_entry"] = app._selected_preparation_entry.duplicate(true)
-			app.cloud.remember_compiled_entry(app._selected_preparation_entry,app._selected_preparation_track)
+			_track.metadata["cloud_entry"] = _entry.duplicate(true)
+			app.cloud.remember_compiled_entry(_entry,_track)
 			app._ensure_track_catalog()
-			app.track_catalog.remember_track(app._selected_preparation_entry,app._selected_preparation_track)
+			app.track_catalog.remember_track(_entry,_track)
 	else:
 		preload("res://track/road_mesh_disk_cache.gd").discard_arrays(result.get("receipt",{}))
-	app._selected_preparation_pending = false
-	app._selected_preparation_track = null
-	app._selected_preparation_browser = null
-	app._selected_preparation_entry = {}
-	app._selected_preparation_pin = []
-	app._selected_preparation_source = {}; app._selected_preparation_queued = false
+	_pending = false
+	_track = null
+	_browser = null
+	_entry = {}
+	_pin = []
+	_source = {}; _queued = false
 
-func run_await_selected_preparation(app: Node, track: NativeTrack, loading_id: int, scope: String, navigation: int, starting_screen: String, vehicle: String, selection: NativeTrack) -> bool:
-	while app._selected_preparation_pending and app._selected_preparation_track == track:
-		app._poll_selected_preparation()
-		if not app._selected_preparation_pending: break
+func await_ready(track: NativeTrack, loading_id: int, scope: String, navigation: int, starting_screen: String, vehicle: String, selection: NativeTrack) -> bool:
+	while _pending and _track == track:
+		poll()
+		if not _pending: break
 		await app.get_tree().process_frame
 		if app._race_preparation_changed(loading_id,scope,navigation,starting_screen,vehicle,selection): return false
 	return not app._race_preparation_changed(loading_id,scope,navigation,starting_screen,vehicle,selection)

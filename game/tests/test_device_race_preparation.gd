@@ -56,6 +56,15 @@ func cache_contract() -> void:
 		if not DISK._artifact_filename(name): continue
 		count += 1
 		var file := FileAccess.open(DISK.directory.path_join(name),FileAccess.READ); bytes += file.get_length(); file.close()
+	# A synchronous GPU cache write still retires the staged representation.
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var cached_mesh := {"mesh":mesh,"material":ShaderMaterial.new(),"transform":Transform3D.IDENTITY,
+		"layers":1,"shadow":GeometryInstance3D.SHADOW_CASTING_SETTING_ON}
+	check(DISK.publish_arrays(DISK.stage_arrays(key,packet,Callable())),"seed arrays for GPU cache replacement")
+	var meshes: Array[Dictionary] = [cached_mesh]
+	check(DISK.write_entry({"key":key,"meshes":meshes,"metadata":{},"bytes":512}),"install cached road mesh")
+	check(not DISK.read_entry(key).is_empty() and not FileAccess.file_exists(file_path),"installed road artifact supersedes its CPU staging representation")
 	check(count <= DISK.MAX_FILES and bytes <= DISK.MAX_TOTAL_BYTES,"CPU artifacts share the existing disk count and byte budgets")
 	check(DISK._artifact_filename("a".repeat(64)+".res") and DISK._artifact_filename("a".repeat(64)+".arrays"),"both local artifact representations participate in pruning")
 
@@ -78,18 +87,18 @@ func cancellation(entry: Dictionary, kind: String) -> void:
 	var candidate: NativeTrack = CLOUD.metadata_track(entry)
 	browser.selected_track = candidate; app.selected_track = candidate
 	app._prepare_selected_track(candidate,browser)
-	var job: RefCounted = app._selected_preparation_job
-	check(app._selected_preparation_pending,kind+" starts selected preparation")
+	var job: RefCounted = app._selection_controller()._job
+	check(app._selection_controller()._pending,kind+" starts selected preparation")
 	match kind:
 		"close": browser._close_track_view()
 		"car": VehicleCatalog.selected = "kart"
 		"selection": app.selected_track = NativeTrack.new()
 		"version": candidate.metadata.cloud_version = "different-version"
 		"content": candidate.content_hash = "changed-content"
-		"scope": app._selected_preparation_scope += "/changed"
+		"scope": app._selection_controller()._scope += "/changed"
 		"navigation": app._show_screen("garage")
 	app._poll_selected_preparation()
-	check(not app._selected_preparation_pending and app._selected_preparation_job == null,kind+" cancels preparation")
+	check(not app._selection_controller()._pending and app._selection_controller()._job == null,kind+" cancels preparation")
 	if job != null:
 		var deadline: int = Time.get_ticks_msec()+30000
 		while not job.done and Time.get_ticks_msec()<deadline: await process_frame
@@ -121,13 +130,13 @@ func run() -> void:
 	var selected: NativeTrack = CLOUD.metadata_track(entry)
 	app.selected_track = selected; browser.selected_track = selected
 	browser._poll_preparation_hint()
-	check(not app._selected_preparation_pending,"full track list starts no geometry work")
+	check(not app._selection_controller()._pending,"full track list starts no geometry work")
 	browser._set_list_open(false,false)
 	browser._poll_preparation_hint()
-	check(not app._selected_preparation_pending,"detail view waits for its settle interval")
+	check(not app._selection_controller()._pending,"detail view waits for its settle interval")
 	settle_view()
-	check(app._selected_preparation_pending,"settled selected detail starts CPU preparation")
-	var original_job: RefCounted = app._selected_preparation_job
+	check(app._selection_controller()._pending,"settled selected detail starts CPU preparation")
+	var original_job: RefCounted = app._selection_controller()._job
 	check(original_job != null,"selected cached document enters the real tree-owned worker")
 	# Race during preparation must consume that job, rather than launch a build
 	# for the same selected track beside it.
@@ -143,8 +152,8 @@ func run() -> void:
 	if app.game != null:
 		app.game.set_physics_process(false)
 		check(app.game.sim.state.tick == 0 and app.game.countdown_ticks == 360 and app.game.track_session.target_laps == 5,"handoff retains tick zero, full countdown and five laps")
-		var road_path: String = DISK.directory.path_join(DISK.identity(ROADS.disk_key_for(selected)))
-		check(FileAccess.file_exists(road_path+".res") and not FileAccess.file_exists(road_path+".arrays"),"installed road artifact supersedes its CPU staging representation")
+		var key: Array = ROADS.disk_key_for(selected)
+		check(not DISK.read_arrays(key,ROADS.key_for(selected)).is_empty(),"cooperative race handoff retains a reusable CPU road artifact")
 		app._leave_race()
 	for kind: String in ["close","car","selection","version","content","scope","navigation"]: await cancellation(entry,kind)
 	# Delayed document response exercises the real downloader's scope fence.
@@ -157,11 +166,11 @@ func run() -> void:
 	var uncached: Dictionary = entry.duplicate(true); uncached.cache_path = folder.path_join("not-downloaded.json"); uncached.version_id = "delayed-version"
 	selected = CLOUD.metadata_track(uncached); app.selected_track = selected; browser.selected_track = selected
 	app._prepare_selected_track(selected,browser)
-	check(app._selected_preparation_pending and delayed.calls == 1,"settled uncached selection requests its document once")
+	check(app._selection_controller()._pending and delayed.calls == 1,"settled uncached selection requests its document once")
 	browser._close_track_view(); app._poll_selected_preparation()
 	await create_timer(0.25).timeout
 	check(not FileAccess.file_exists(uncached.cache_path),"obsolete document response cannot write its cache file")
-	check(not app._selected_preparation_pending and app._selected_preparation_job == null,"obsolete document response cannot launch CPU preparation")
+	check(not app._selection_controller()._pending and app._selection_controller()._job == null,"obsolete document response cannot launch CPU preparation")
 	app.cloud.client = previous_client; delayed.free()
 	app._show_screen("tracks"); await process_frame
 	browser = app.content.find_child("TrackBrowser",true,false)

@@ -16,17 +16,21 @@ var player: Dictionary = {}
 # Empty disables persistence for standalone adapters/tests. Never include in exports.
 var session_path: String = ""
 var persistence_error: bool = false
-var _public_reads: Array[HTTPRequest] = []
-var _telemetry_requests: Array[HTTPRequest] = []
+var _public_reads: Array[HTTPRequest]:
+	get: return _transport_service()._public_reads
+var _telemetry_requests: Array[HTTPRequest]:
+	get: return _transport_service()._telemetry_requests
 var _telemetry_epoch: int = 1
 var _configuration_epoch: int = 1
 var _rotation_locks: Array[RefCounted] = []
-var _read_cache: Dictionary = {}
+var _read_cache: Dictionary:
+	get: return _transport_service().cache
 var _encoding_threads: Array[Thread] = []
 var _background_busy: bool = false
 var _race_status_cache: Dictionary = {}
 var _run_waits: Dictionary = {}
-var _run_wait_requests: Array[HTTPRequest] = []
+var _run_wait_requests: Array[HTTPRequest]:
+	get: return _transport_service()._run_wait_requests
 var _capabilities: Dictionary = {}
 var _server_sample: int = 0
 var _server_sample_msec: int = 0
@@ -34,8 +38,10 @@ var _disable_gzip: bool = false
 var _refresh_request_id: String = ""
 var resume_recovery: Node
 var session_vault: RefCounted = preload("res://backend/session_vault.gd").new()
-var _idle_requests: Array[HTTPRequest] = []
-var _ipv4_fallback: RefCounted = preload("res://backend/ipv4_fallback.gd").new()
+var _idle_requests: Array[HTTPRequest]:
+	get: return _transport_service()._idle_requests
+var _ipv4_fallback: RefCounted:
+	get: return _transport_service().routing
 var network_health: RefCounted = preload("res://backend/network_health.gd").new()
 var _analytics_generation: int = 0
 var analytics_opt_in: bool = true:
@@ -53,31 +59,14 @@ var game_configuration: Node
 var recording_cache_directory: String = "user://network-recordings"
 var recording_cache_hits: int = 0
 var recording_downloads: int = 0
-var _read_flights: Dictionary = {}
+var _read_flights: Dictionary:
+	get: return _read_service().flights
 
 func fetch_recording(path: String, authorized: bool = true, expected_run_id: String = "") -> Dictionary:
 	return await preload("res://backend/recording_downloads.gd").fetch(self,path,authorized,expected_run_id)
 
 func _coalesced_read(path: String, authorized: bool) -> Dictionary:
-	var generation: int = _session_generation
-	var origin: String = _base_url
-	var actor: String = str(player.get("id",""))
-	var identity: String = origin+"/"+actor+"/"+str(generation)+"/"+str(authorized)+path
-	if _read_flights.has(identity):
-		var existing: Dictionary = _read_flights[identity]
-		while not existing.done:
-			await get_tree().process_frame
-			if generation != _session_generation or origin != _base_url or actor != str(player.get("id","")): return _failure("ACCOUNT_CHANGED")
-		if generation != _session_generation or origin != _base_url or actor != str(player.get("id","")): return _failure("ACCOUNT_CHANGED")
-		return _checked(existing.response.duplicate(true),path,HTTPClient.METHOD_GET)
-	if _read_flights.size() >= 64: return _failure("READ_BUSY",503)
-	var pending: Dictionary = {"done":false,"response":{}}
-	_read_flights[identity] = pending
-	pending.response = await _authenticated_read(path) if authorized else _checked(await _send(path,HTTPClient.METHOD_GET,{},false),path,HTTPClient.METHOD_GET)
-	pending.done = true
-	_read_flights.erase(identity)
-	if generation != _session_generation or origin != _base_url or actor != str(player.get("id","")): return _failure("ACCOUNT_CHANGED")
-	return pending.response
+	return await _read_service().read(path,authorized)
 
 func _vault_context() -> String:
 	return "bmt-session-v1/"+_base_url+"/"+ProjectSettings.globalize_path(session_path)
@@ -113,22 +102,10 @@ func _load_saved_config(config: ConfigFile, migrate: bool = false) -> Error:
 	return result
 
 func _take_request() -> HTTPRequest:
-	var request: HTTPRequest
-	if _idle_requests.is_empty():
-		request = HTTPRequest.new()
-		add_child(request)
-	else: request = _idle_requests.pop_back()
-	request.set_meta("cancelled",false)
-	request.set_meta("owner_id",0)
-	request.set_tls_options(TLSOptions.client())
-	return request
+	return _transport_service()._take_request()
 
 func _release_request(request: HTTPRequest) -> void:
-	if not is_instance_valid(request): return
-	# Reuse bounded nodes after their completion callback has unwound. HTTPRequest
-	# owns its own connection lifecycle; this saves nodes, not TLS handshakes.
-	if _idle_requests.size() < 4: _idle_requests.append(request)
-	else: request.queue_free()
+	_transport_service()._release_request(request)
 
 func _profile_request(path: String, phase: String, start: int) -> void:
 	if not OS.is_debug_build() or (OS.get_environment("BMT_RACE_LOAD_PROFILE") != "1" and not "--profile-race-load" in OS.get_cmdline_user_args()): return
@@ -160,11 +137,7 @@ func _exit_tree() -> void:
 	_rotation_locks.clear()
 
 func cancel_public_reads(owner_id: int) -> void:
-	for request: HTTPRequest in _public_reads.duplicate():
-		if is_instance_valid(request) and int(request.get_meta("owner_id",0)) == owner_id:
-			request.cancel_request()
-			request.set_meta("cancelled",true)
-			request.request_completed.emit(HTTPRequest.RESULT_REQUEST_FAILED,0,PackedStringArray(),PackedByteArray())
+	_transport_service().cancel_public_reads(owner_id)
 
 func request_public(path: String, owner_id: int) -> Dictionary:
 	return _checked(await _send(path,HTTPClient.METHOD_GET,{},false,"",PackedStringArray(),owner_id),path,HTTPClient.METHOD_GET)
@@ -210,11 +183,7 @@ func request_configuration(path: String, assign: bool = false) -> Dictionary:
 
 func cancel_telemetry() -> void:
 	_telemetry_epoch += 1
-	for request: HTTPRequest in _telemetry_requests.duplicate():
-		if not is_instance_valid(request): continue
-		request.cancel_request()
-		request.set_meta("cancelled",true)
-		request.request_completed.emit(HTTPRequest.RESULT_REQUEST_FAILED,0,PackedStringArray(),PackedByteArray())
+	if is_instance_valid(_transport): _transport.cancel_telemetry()
 
 func quality_supported() -> bool:
 	return quality_schema_version() > 0
@@ -650,11 +619,7 @@ func run_wait_pending(ticket_id: String) -> bool:
 
 func cancel_run_waits() -> void:
 	_run_waits.clear()
-	for request: HTTPRequest in _run_wait_requests.duplicate():
-		if is_instance_valid(request):
-			request.cancel_request()
-			request.set_meta("cancelled",true)
-			request.request_completed.emit(HTTPRequest.RESULT_REQUEST_FAILED,0,PackedStringArray(),PackedByteArray())
+	if is_instance_valid(_transport): _transport.cancel_run_waits()
 
 func wait_for_run(run_id: String, ticket_id: String) -> Dictionary:
 	var wait_ms: int = clampi(int(_capabilities.get("run_wait_ms",0)),0,2000)
@@ -789,58 +754,13 @@ func _send_transport(path: String, method: HTTPClient.Method, payload: Dictionar
 	if owner_id < 0 and -owner_id != _configuration_epoch: return _failure("CANCELLED")
 	if packet.compressed: headers.append("Content-Encoding: gzip")
 	if metrics.collect: metrics.request_body_bytes = packet.body.size()
-	var request: HTTPRequest = _take_request()
-	request.use_threads = true
+	var current: Callable = func() -> bool: return origin == _base_url and (not authorized or generation == _session_generation)
+	var same_origin: Callable = func() -> bool: return origin == _base_url
+	var exchange: Dictionary = await _transport_service().exchange(origin,path,method,headers,packet.body,owner_id,metrics,current,same_origin,_failure)
+	if exchange.has("failure"): return exchange.failure
+	_profile_request(path,"http",Time.get_ticks_usec()-int(exchange.http_us))
+	var completed: Array = exchange.completed
 	var run_wait: bool = path.begins_with("/runs/") and path.get_slice("?",0).ends_with("/wait")
-	request.timeout = 5.0 if run_wait else 10.0 if path == "/telemetry/batches" else 2.0 if "/ghosts/" in path else 30.0
-	request.body_size_limit = 16384 if path == "/telemetry/batches" else MAX_RESPONSE_BYTES
-	if owner_id < 0:
-		request.timeout = 3.0
-		request.body_size_limit = 65536
-	request.max_redirects = 0 # Never forward credentials to a redirect target.
-	profile_start = Time.get_ticks_usec()
-	if owner_id != 0 and (method == HTTPClient.METHOD_GET or path.begins_with("/discovery/") or owner_id < 0):
-		request.set_meta("owner_id",owner_id)
-		_public_reads.append(request)
-	if path == "/telemetry/batches": _telemetry_requests.append(request)
-	if run_wait: _run_wait_requests.append(request)
-	var route: Dictionary = await _ipv4_fallback.route(origin, get_tree())
-	var stale: bool = origin != _base_url or (authorized and generation != _session_generation)
-	if bool(request.get_meta("cancelled",false)) or stale:
-		_public_reads.erase(request)
-		_telemetry_requests.erase(request)
-		_run_wait_requests.erase(request)
-		_release_request.call_deferred(request)
-		return _failure("CANCELLED" if not stale else "ACCOUNT_CHANGED")
-	var request_origin: String = origin
-	if not route.is_empty():
-		request_origin = route.url
-		# The IP selects routing only: SNI/certificate identity and Host stay original.
-		request.set_tls_options(TLSOptions.client(null, route.host))
-		headers.append("Host: " + str(route.authority))
-	var start: Error = request.request_raw(request_origin+"/v1"+path,headers,method,packet.body)
-	if start != OK:
-		_public_reads.erase(request)
-		_telemetry_requests.erase(request)
-		_run_wait_requests.erase(request)
-		_release_request.call_deferred(request)
-		var failed: Dictionary = _failure("REQUEST_START_FAILED")
-		failed.not_delivered = true
-		return failed
-	var completed: Array = await request.request_completed
-	_profile_request(path,"http",profile_start)
-	if metrics.collect:
-		metrics.http_ms = clampi((Time.get_ticks_usec()-profile_start)/1000,0,preload("res://backend/network_health.gd").MAX_MS)
-		# HTTPRequest's counter is before automatic gzip/deflate decompression.
-		metrics.response_body_bytes = request.get_downloaded_bytes()
-	metrics.request_id = preload("res://backend/network_health.gd").request_id(completed[2])
-	metrics.http_status = int(completed[1])
-	_public_reads.erase(request)
-	_telemetry_requests.erase(request)
-	_run_wait_requests.erase(request)
-	var cancelled: bool = bool(request.get_meta("cancelled",false))
-	_release_request.call_deferred(request)
-	if cancelled or origin != _base_url: return _failure("CANCELLED")
 	if int(completed[0]) != HTTPRequest.RESULT_SUCCESS:
 		var failed: Dictionary = _failure("NETWORK_ERROR")
 		failed.transport_result = int(completed[0])
@@ -1307,3 +1227,24 @@ func _checked(response: Dictionary, path: String, method: HTTPClient.Method) -> 
 
 func rate_track(version_id: String, score: int, key: String) -> Dictionary:
 	return await request_api("/track-versions/"+version_id.uri_encode()+"/rating",HTTPClient.METHOD_PUT,{"score":score},key,true)
+
+var _transport: Node
+func _transport_service() -> Node:
+	if not is_instance_valid(_transport):
+		_transport = preload("res://backend/http_transport.gd").new()
+		_transport.name = "HTTPTransport"
+		add_child(_transport)
+	return _transport
+
+var _reads: Node
+func _read_service() -> Node:
+	if not is_instance_valid(_reads):
+		_reads = preload("res://backend/coalesced_reads.gd").new()
+		_reads.name = "CoalescedReads"
+		_reads.identity = func() -> Array: return [_base_url,str(player.get("id","")),_session_generation]
+		_reads.authenticated_read = _authenticated_read
+		_reads.public_read = func(path: String) -> Dictionary: return _checked(await _send(path,HTTPClient.METHOD_GET,{},false),path,HTTPClient.METHOD_GET)
+		_reads.checked = _checked
+		_reads.failure = _failure
+		add_child(_reads)
+	return _reads

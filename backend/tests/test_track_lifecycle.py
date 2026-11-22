@@ -107,8 +107,12 @@ def test_revision_conflict_keeps_original_master(domain):
 def test_owner_heads_exclude_older_revisions_and_other_accounts(domain):
     first, body = save(domain)
     second, _ = save(domain, document={**body["document"], "shape": "changed"})
+    # A newer private revision cannot displace the latest published head.
+    with domain.factory() as session:
+        session.get(TrackVersion, first["version_id"]).state = "published"
+        session.commit()
     heads = domain.client.get("/v1/me/tracks?heads=true", headers=headers(domain)).json()["items"]
-    assert [item["version_id"] for item in heads] == [second["version_id"]]
+    assert [item["version_id"] for item in heads] == [first["version_id"]]
     assert first["version_id"] != second["version_id"]
     assert domain.client.get("/v1/me/tracks?heads=true", headers=headers(domain, "Alice")).json()["items"] == []
 

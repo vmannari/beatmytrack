@@ -221,6 +221,7 @@ TRIGGERS = frozenset([
     "bmt_leaderboard_pb", "bmt_leaderboard_player", "bmt_pb_projection",
     "bmt_pb_revision", "bmt_player_board_revision", "bmt_queue_delta",
     "bmt_reward_rank_pb", "bmt_reward_rank_player", "discovery_players_update",
+    "bmt_daily_pb_insert", "bmt_daily_pb_update", "bmt_daily_pb_delete", "bmt_daily_owner_eligibility",
     "bmt_reward_player_revision", "bmt_reward_move_personal_bests", "bmt_reward_move_lap_personal_bests",
     "discovery_runs_insert", "discovery_runs_update", "discovery_track_versions_delete",
     "discovery_track_versions_insert", "discovery_track_versions_update",

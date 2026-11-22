@@ -80,7 +80,7 @@ func _mark_stage(node: Node, car_part: bool) -> void:
 
 func sync() -> void:
 	if views.is_empty() or owner.camera == null: return
-	var state: Array = [owner.showroom_viewport.size,owner.camera.transform,owner.camera.fov,owner.camera.keep_aspect]
+	var state: Array = [owner.showroom_viewport.size,owner.camera.transform,owner.camera.fov,owner.camera.keep_aspect,owner.camera.h_offset,owner.camera.v_offset]
 	if state == _synced: return
 	_synced = state
 	var source_size: Vector2i = owner.showroom_viewport.size
@@ -98,6 +98,10 @@ func sync() -> void:
 		cameras[index].transform = transform
 		cameras[index].fov = owner.camera.fov
 		cameras[index].keep_aspect = owner.camera.keep_aspect
+		# Selection framing moves the optical origin without changing transform.
+		# The mirrored camera's X basis is reversed; its Y basis is reflected.
+		cameras[index].h_offset = -owner.camera.h_offset
+		cameras[index].v_offset = owner.camera.v_offset
 	set_visible(owner.is_visible_in_tree())
 	request_draw()
 

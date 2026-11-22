@@ -13,12 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from .board_reads import BoardDB
 from .countries import test_country
 from .identity_models import Identity, Player
 from .middleware import ParsedJSONRoute
 from .rivalry import GROUP_CAPACITY, active_contract, eligible_versions, require_member, snapshot
 from .rivalry_models import RivalryGroup, RivalryMember
-from .runs import BoardDB
 from .test_driver_models import TestDriverProfile
 from .test_population import require_enabled
 from .track_models import IdempotencyRecord, Run, Track, digest, now
@@ -59,7 +59,8 @@ def committed_upload(upload_key: str, request: Request, session: DB, player: Aut
 def test_histogram(version_id: str, vehicle_id: str, request: Request, session: BoardDB,
                    player: Auth, bins: int = Query(24, ge=1, le=100),
                    metric: Literal["race", "best_lap"] = "race"):
-    from .runs import board_manifest, histogram_query
+    from .board_reads import board_manifest
+    from .runs import histogram_query
     from .tracks import published_version
     require_enabled(request)
     version = published_version(session, version_id)

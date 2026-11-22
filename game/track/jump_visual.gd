@@ -4,6 +4,9 @@ static func build(tool: SurfaceTool, object: Dictionary) -> void:
 	var profile: String = JumpProfiles.id(object)
 	var half: Vector2 = CreatorObjects.size_of(object)*0.5
 	var scale_value: float = float(object.get("scale",1.0))
+	if profile == "timber_ramp_v1":
+		_timber(tool,object,half,scale_value)
+		return
 	var earth: bool = JumpProfiles.rounded(profile)
 	var sand: bool = profile == "dune_v1"
 	var color := Color("bc965c") if sand else Color("89734f") if earth else Color("626a69")
@@ -39,6 +42,39 @@ static func build(tool: SurfaceTool, object: Dictionary) -> void:
 	for u: float in [0.3,0.6,0.85]:
 		var x: float = lerpf(-half.x,half.x,u)
 		_quad(tool,_point(object,x-0.008*scale_value,-half.y,0.002),_point(object,x+0.008*scale_value,-half.y,0.002),_point(object,x+0.008*scale_value,half.y,0.002),_point(object,x-0.008*scale_value,half.y,0.002),color.darkened(0.15))
+
+static func _timber(tool: SurfaceTool, object: Dictionary, half: Vector2, scale_value: float) -> void:
+	var planks: int = 24
+	var timber := Color("997653")
+	var brown_steel := Color("4e4c43")
+	var paint := Color("e4c475")
+	var inner: float = half.y-0.18*scale_value
+	for row: int in range(planks):
+		var start: float = lerpf(-half.x,half.x,float(row)/planks)
+		var end: float = lerpf(-half.x,half.x,float(row+1)/planks)
+		var seam: float = end-0.014*scale_value
+		var shade: Color = timber.lightened(0.035*((row*7)%5)).darkened(0.07 if row%7 == 2 else 0.0)
+		_deck_strip(tool,object,start,seam,-inner,inner,shade)
+		_deck_strip(tool,object,seam,end,-inner,inner,brown_steel)
+		_deck_strip(tool,object,start,end,-half.y,-inner,paint)
+		_deck_strip(tool,object,start,end,inner,half.y,paint)
+		for side: float in [-1.0,1.0]:
+			var z: float = side*half.y
+			var face: Color = timber.darkened(0.30 if row%4 == 0 else 0.22)
+			var side_panel: Array[Vector3] = [Vector3(start,0.04,z),_point(object,end,z),Vector3(end,0.04,z)]
+			if row > 0: side_panel.insert(1,_point(object,start,z))
+			PropGeometry.face(tool,side_panel,face,Vector3.BACK*side)
+	PropGeometry.face(tool,[_point(object,half.x,-half.y),Vector3(half.x,0.04,-half.y),Vector3(half.x,0.04,half.y),_point(object,half.x,half.y)],brown_steel,Vector3.RIGHT)
+	# Twin direction marks and the steel nose plate sit on the same deck profile.
+	_deck_strip(tool,object,half.x-0.13*scale_value,half.x,-inner,inner,brown_steel,0.004*scale_value)
+	for u: float in [0.59,0.74]:
+		var x: float = lerpf(-half.x,half.x,u)
+		var offset: float = 0.003*scale_value
+		for side: float in [-1.0,1.0]:
+			PropGeometry.face(tool,[_point(object,x-0.08*scale_value,0,offset),_point(object,x+0.12*scale_value,0,offset),_point(object,x-0.27*scale_value,side*0.58*scale_value,offset),_point(object,x-0.46*scale_value,side*0.58*scale_value,offset)],Color("eddfad"),Vector3.UP)
+
+static func _deck_strip(tool: SurfaceTool, object: Dictionary, start: float, end: float, left: float, right: float, color: Color, offset: float = 0.0) -> void:
+	_quad(tool,_point(object,start,left,offset),_point(object,end,left,offset),_point(object,end,right,offset),_point(object,start,right,offset),color)
 
 static func _point(object: Dictionary, x: float, z: float, offset: float = 0.0) -> Vector3:
 	return Vector3(x,0.04+JumpProfiles.height(object,Vector2(x,z))+offset,z)

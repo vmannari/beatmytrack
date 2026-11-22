@@ -141,7 +141,7 @@ def verify(body: Verify, request: Request, player: Auth, session: DB):
 
 
 @router.get("/v1/admin/finance")
-def report(request: Request, role: Access, window: Window):
+def report(request: Request, role: Access, window: Window, daily: bool = False):
     first, until = window or calendar_range(7)
     with request.app.state.session_factory() as db:
         read_snapshot(db)
@@ -177,11 +177,27 @@ def report(request: Request, role: Access, window: Window):
             previous = merged_coins.get(kind, (0, 0))
             merged_coins[kind] = previous[0]+amount, previous[1]+count
         coins = [(kind, amount, count) for kind, (amount, count) in sorted(merged_coins.items())]
+        daily_ads = []
+        if daily:
+            # The importer stores the provider's date as a UTC-midnight key.
+            # Corrections belong to that original date, including negative deltas.
+            rows = db.execute(select(
+                StudioFinanceEvent.occurred_at, StudioFinanceEvent.currency,
+                func.sum(StudioFinanceEvent.amount_micros), func.count(),
+            ).where(
+                StudioFinanceEvent.occurred_at >= first, StudioFinanceEvent.occurred_at < until,
+                StudioFinanceEvent.provider == "admob", StudioFinanceEvent.kind == "ad_earnings",
+                StudioFinanceEvent.basis == "estimated",
+            ).group_by(StudioFinanceEvent.occurred_at, StudioFinanceEvent.currency)
+            .order_by(StudioFinanceEvent.occurred_at, StudioFinanceEvent.currency))
+            daily_ads = [{"day": at // 86400, "currency": currency, "amount_micros": amount, "entries": entries}
+                         for at, currency, amount, entries in rows]
         return {
             "role": role,
             "as_of": now(),
             "since": first,
             "until": until,
+            **({"daily_ads": daily_ads} if daily else {}),
             "money": [
                 dict(
                     zip(

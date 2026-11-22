@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from test_cloud_client import run_client
 
+from bmt_backend.board_reads import board_manifest
 from bmt_backend.challenge_models import Challenge, ChallengeMember
 from bmt_backend.identity_models import Identity, Player
 from bmt_backend.official_tracks import OFFICIAL_NAME
-from bmt_backend.runs import board_manifest
 from bmt_backend.track_models import Board, Run, RunTicket, Track, TrackVersion, digest, now
 from bmt_backend.tracks import DB, Auth
 

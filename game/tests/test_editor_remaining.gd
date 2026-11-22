@@ -108,9 +108,11 @@ func drawing() -> void:
 	canvas.document.pieces[0].length += 1; canvas.prepared_joins()
 	check(canvas.preparation_counts.joins == counts.joins+1,"editing a road invalidates retained joins")
 	canvas.document.objects = [{"kind":"container","position":[0.0,0.0],"rotation":0.0}]
-	canvas.mode = "objects"; canvas.selected_object = 0; canvas.dragging = true; canvas.changed_in_gesture = true; canvas.drag_origin = Vector2.ZERO; canvas.pointer_origin = Vector2.ZERO
+	canvas.mode = "objects"
+	canvas._begin(canvas.to_screen(Vector2.ZERO),-1)
 	var edits: Array = []; canvas.document_changed.connect(func() -> void: edits.append(true))
 	for index: int in range(10): canvas._move(canvas.to_screen(Vector2(2.1,0.1)))
+	canvas._end(-1)
 	check(edits.size() == 1,"unchanged snapped drag position emits only its first edit")
 	canvas.queue_free(); await process_frame
 
@@ -137,7 +139,9 @@ func actual_editor() -> void:
 	app.library = storage; app.records = LocalRecords.new(evidence+"/app_records.json"); app.cloud_root_override = evidence+"/cloud"
 	root.add_child(app)
 	while not app.startup_complete: await process_frame
-	app.document = circuit(); app.canvas = null; app._show_screen("create")
+	app.document = circuit()
+	app.canvas = null
+	await app._show_screen("create")
 	var deadline: int = Time.get_ticks_msec()+30000
 	var maximum: float = 0.0
 	while (app.editor_commits.unsettled() or app.editor_writes.unsettled(app.library,str(app.document.get("id",""))) or app.editor_preview_thread != null or app.editor_world._building) and Time.get_ticks_msec()<deadline:
@@ -153,7 +157,7 @@ func actual_editor() -> void:
 	for window: Node in app.find_children("*","Window",true,false):
 		if window is Window: window.hide(); window.queue_free()
 	app.canvas.active_pointer = 0; app.document.name = "Exit revision"; app._save_draft(true); app.canvas.active_pointer = -99
-	app._show_screen("drafts")
+	await app._show_screen("drafts")
 	check(storage.load_wip(app.document.id).name == "Exit revision","navigation drains the final queued gesture revision")
 	app.queue_free(); await process_frame
 

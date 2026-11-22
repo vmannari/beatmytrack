@@ -132,6 +132,10 @@ func set_vehicle(id: String) -> void:
 		parts.bar.accessibility_name = GameText.message("{stat}: {rating} of 5",{"stat":GameText.message(CAPTIONS[key]),"rating":ratings[key]})
 		parts.row.tooltip_text = GameText.message("{speed} km/h",{"speed":data.top_speed}) if key == "top_speed" else GameText.message("0–60 km/h: {time} s",{"time":"%.1f" % data.acceleration}) if key == "acceleration" and data.acceleration >= 0.0 else GameText.message(SUMMARIES[vehicle_id])
 
+static func selection_width(dimensions: Vector2) -> float:
+	var compact: bool = dimensions.y < 300.0
+	return clampf(dimensions.x*0.275,248.0 if compact else 288.0,280.0 if compact else 410.0)
+
 func fit_in_preview(dimensions: Vector2) -> void:
 	var compact: bool = dimensions.y < 300.0
 	var density: float = 0.8 if compact else clampf(dimensions.y/380.0,0.95,1.25)
@@ -140,7 +144,7 @@ func fit_in_preview(dimensions: Vector2) -> void:
 		_density = density
 		_apply_density()
 	position = Vector2(8,8)
-	size.x = clampf(dimensions.x*0.275,248.0 if compact else 288.0,280.0 if compact else 410.0)
+	size.x = selection_width(dimensions)
 	var layout_key: Array = [size.x,_density,TranslationServer.get_locale()]
 	if layout_key != _text_layout_key:
 		_text_layout_key = layout_key

@@ -47,7 +47,7 @@ def test_fresh_explicit_versioned_terms_before_any_upload(auth_app, auth_client,
     for _ in range(2):
         reply = auth_client.post("/v1/publications", headers=headers, json=body)
         assert reply.status_code == 403 and reply.json()["detail"] == "COMMUNITY_TERMS_REQUIRED"
-    auth_app.state.settings = replace(auth_app.state.settings, local_drafts_only=False, environment="test", allow_sync_track_validation=True)
+    auth_app.state.settings = replace(auth_app.state.settings, environment="test", allow_sync_track_validation=True)
     legacy = auth_client.post("/v1/tracks", headers=headers, json={"name": "Unaccepted", "document": {}})
     assert legacy.status_code == 410 and legacy.json()["detail"].startswith("LOCAL_DRAFTS_ONLY")
     deferred = auth_client.post("/v1/tracks", headers=headers,
@@ -154,8 +154,8 @@ def test_report_exact_targets_retry_privacy_and_owner_quarantine(auth_app, auth_
 
 
 def test_blocked_group_participants_cannot_join_or_start_new_races(auth_app, auth_client, sign_in):
+    from bmt_backend.board_reads import board_manifest
     from bmt_backend.challenge_models import Challenge, ChallengeMember
-    from bmt_backend.runs import board_manifest
     from bmt_backend.track_models import Board
 
     host, peer, incoming = [sign_in(name) for name in ("Group host", "Group peer", "Incoming racer")]

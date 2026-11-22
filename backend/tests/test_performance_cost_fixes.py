@@ -69,8 +69,7 @@ def test_retention_index_migration_roundtrip_preserves_receipts(auth_app):
         reference(IdempotencyRecord.response, "untrusted-field")
 
 
-@pytest.mark.parametrize("local_drafts_only", [False, True])
-def test_profile_page_batches_tracks_and_scopes_latest_versions(auth_app, local_drafts_only):
+def test_profile_page_batches_tracks_and_scopes_latest_versions(auth_app):
     with auth_app.state.session_factory() as db:
         owner, other = Player(display_name="Owner"), Player(display_name="Other")
         db.add_all([owner, other])
@@ -89,7 +88,7 @@ def test_profile_page_batches_tracks_and_scopes_latest_versions(auth_app, local_
             db.add(TrackVersion(track_id=track.id, number=99, name="Foreign", content_hash="d"*64,
                                 manifest={}, state="published"))
         db.commit()
-        settings = SimpleNamespace(local_drafts_only=local_drafts_only, public_base_url="https://fixture.invalid")
+        settings = SimpleNamespace(public_base_url="https://fixture.invalid")
         request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
         statements = []
         def record(_conn, _cursor, sql, parameters, _context, _many):
@@ -101,7 +100,7 @@ def test_profile_page_batches_tracks_and_scopes_latest_versions(auth_app, local_
             event.remove(auth_app.state.engine, "before_cursor_execute", record)
         assert len(page["items"]) == 12 and page["next_offset"] == 12
         assert all(item["creator"] == "Owner" and item["name"] != "Foreign" for item in page["items"])
-        assert all(item["name"].endswith("-1" if local_drafts_only else "-2") for item in page["items"])
+        assert all(item["name"].endswith("-1") for item in page["items"])
         assert len(statements) == 2, statements
         sql, parameters = statements[0]
         assert sql.count("tracks.owner_id =") == 2 and list(parameters).count(owner.id) == 2
@@ -111,7 +110,7 @@ def test_profile_page_batches_tracks_and_scopes_latest_versions(auth_app, local_
         assert len(last["items"]) == 2 and last["next_offset"] is None
         assert not {item["track_id"] for item in page["items"]} & {item["track_id"] for item in last["items"]}
         history = my_tracks(request, db, owner, offset=0, limit=100, heads=False, profile_stats=False)
-        assert len(history["items"]) == (15 if local_drafts_only else 30)
+        assert len(history["items"]) == 15
 
 
 def test_empty_competition_scan_probes_publications_only_once(auth_app, monkeypatch):

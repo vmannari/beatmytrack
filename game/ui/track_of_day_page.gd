@@ -424,6 +424,7 @@ func _open_standings() -> void:
 		_race_panel.refresh()
 		_update_week())
 	dialog.day_changed.connect(refresh)
+	dialog.contract_changed.connect(refresh)
 	_standings = dialog
 	add_child(dialog)
 	dialog.popup_centered()

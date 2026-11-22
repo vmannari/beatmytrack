@@ -8,8 +8,8 @@ import statistics
 from sqlalchemy import select
 
 from bmt_backend.app import create_app
+from bmt_backend.board_reads import PINNED_FIELDS
 from bmt_backend.identity_models import Player
-from bmt_backend.runs import PINNED_FIELDS
 from bmt_backend.test_population_batch import batch_jobs, batch_view
 from bmt_backend.track_models import Board, OperationState, PersonalBest, Run
 

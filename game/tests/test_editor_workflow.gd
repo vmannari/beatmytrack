@@ -400,7 +400,7 @@ func _objects_and_issues() -> void:
 	var library: TrackLibrary = app.get("library")
 	await _wait_preview()
 	check(library.load_wip(doc.id) == JSON.parse_string(JSON.stringify(doc)), "section roads and barrier runs persist together in the actual JSON contract")
-	while app.get("editor_preview_thread") != null: await process_frame
+	while app.editor_state.preview_busy(): await process_frame
 	var native: NativeTrack = TrackCompiler.compile(doc)
 	check(native != null and native.cells == canvas.native_preview.cells, "visible editor scenery uses the same updated collision and surface content")
 	# Controlled obstruction fixture exercises real validation and recovery UI.
@@ -694,8 +694,8 @@ func _attached_editing() -> void:
 
 func _wait_preview() -> void:
 	var deadline: int = Time.get_ticks_msec()+15000
-	while (app.editor_commits.unsettled() or app.editor_writes.unsettled(app.library,str(app.document.get("id",""))) or app.get("editor_preview_thread") != null) and Time.get_ticks_msec()<deadline: await process_frame
-	check(app.get("editor_preview_thread") == null,"background collision validation finishes within deadline")
+	while (app.editor_commits.unsettled() or app.editor_writes.unsettled(app.library,str(app.document.get("id",""))) or app.editor_state.preview_busy()) and Time.get_ticks_msec()<deadline: await process_frame
+	check(not app.editor_state.preview_busy(),"background collision validation finishes within deadline")
 
 func _wait_practice() -> void:
 	var deadline: int = Time.get_ticks_msec()+15000

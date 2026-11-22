@@ -43,6 +43,51 @@ func hold_geometry(geometry: GeometryInstance3D) -> void:
 func _view() -> Viewport:
 	return get_parent().showroom_viewport if "showroom_viewport" in get_parent() else get_viewport()
 
+# Distant static programs can use the same covered frames as start effects.
+# Finish both preparations before releasing input or the first camera view.
+var distant_complete: bool = false
+var distant_ok: bool = false
+
+func split_distant(camera: Camera3D, start: Vector3) -> Node:
+	var world: Node = _world.get_ref() if _world != null else null
+	if world == null or camera == null: return null
+	if Graphics.spatial_context(Graphics.context(_view(),world,camera)): return null
+	var planes: Array[Plane] = camera.get_frustum()
+	var distant: Node
+	for key: String in _pending_keys.duplicate():
+		var nearby: bool = false
+		for reference: WeakRef in pending[key]:
+			var node: Object = reference.get_ref()
+			if not node is MeshInstance3D or not Graphics.cacheable(node):
+				nearby = true
+				break
+			var bounds: AABB = node.global_transform*node.get_aabb()
+			if bounds.grow(48.0).has_point(start) or _in_frustum(bounds,planes):
+				nearby = true
+				break
+		if nearby: continue
+		if distant == null:
+			distant = load("res://race/world_render_preparation.gd").new()
+			get_parent().add_child(distant)
+			distant._world = _world
+			distant.programs_per_draw = 1
+		distant.pending[key] = pending[key]
+		distant._pending_keys.append(key)
+		pending.erase(key)
+		_pending_keys.erase(key)
+	return distant
+
+static func _in_frustum(bounds: AABB, planes: Array[Plane]) -> bool:
+	var center: Vector3 = bounds.get_center()
+	var half_size: Vector3 = bounds.size*0.5
+	for plane: Plane in planes:
+		if plane.distance_to(center) > half_size.dot(plane.normal.abs()): return false
+	return true
+
+func prepare_distant(draw: Callable, current: Callable) -> void:
+	distant_ok = await prepare(draw,current)
+	distant_complete = true
+
 func prepare(draw: Callable, current: Callable) -> bool:
 	var instance: WeakRef = weakref(self)
 	var camera: Camera3D = get_parent().get("camera")

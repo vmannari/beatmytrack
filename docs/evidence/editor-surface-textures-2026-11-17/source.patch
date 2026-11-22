@@ -1,0 +1,566 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 32cf658caf5bc8f20c9e595bf4cbf657fa7020f9..bae013486fa9126638b0fb0a7f700c9fef506fa0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-SURFACE-TEXTURES-20261117 -->
++## Surface cards show actual in-game materials (2026-11-17)
++ST01-ST03 replace illustrated surface icons with production terrain/hazard previews for the active biome, preserving centred captions and card styling. One-shot renders copy editor lighting and reuse a bounded 20-entry/4 MiB estimated cache; temporary viewports are released. Native App841/0 per desktop renderer, surfaces53/0 and parser598/0 pass. Twenty final views cover five biomes at two sizes; each renderer records20 captures/100 cache hits. Initial fixture-theme/class-cache findings are retained. The task patch isolates three controller assignments from a concurrent service refactor; preceding work and shared index are preserved. Owner appearance, physical Android responsiveness/readability and player acceptance remain. No terrain assets/shaders, geometry, persistence, owner-save/process, live service, export or deployment action. [Implementation, views, checks and limits](docs/EDITOR_SURFACE_TEXTURES_2026_11_17.md).
++<!-- /EDITOR-SURFACE-TEXTURES-20261117 -->
++
+ <!-- CHALLENGER-REAR-SURFACE-20261117 -->
+ ## Challenger rear shelf and trunk seams refined (2026-11-17)
+ RRS01-RRS04 use a shared offline bumper profile, tangent roll, conforming joins and a fitted trunk deck with 2.5 mm native shut lines. Revision 18 refreshes the real native bank and consumers. Shelf variation 4.36/4.40 mm to below 0.001 mm, normal error below 0.006 degrees and trunk gaps 208/243 to zero. Rear16/0, seam8/0, allocation17/0 and contours172/0 pass. Raw reduced49,944 to49,910, full80,790 to80,892 (+0.13%); production45,150. Fitted316/0+144/0, modules1436/0, physics3677/0, wash1655/0, driving72/0, parser583/0 and complete prepared551-resource2267/0 pass. Both desktop renderers qualify 64 final views, opacity30/0 and App13/0 each. Stable 26,910-input fence,64 imports and six current portraits pass. Initial projection, fixture and corner-opening controls remain recorded; an initial Mobile shutdown warning has a clean fresh verbose repeat. Three-source reversible private checkpoint and standard retention preserve concurrent work and shared index. Reload, owner appearance and physical Android/FPS acceptance remain pending. [Changes, views, commands and limits](docs/CHALLENGER_REAR_SURFACE_2026_11_17.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index af8eea64742951d851c808c77ace490a0bde8d87..d7f6c79ef7977b7b752b3e2862b2a00589d7f328 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-SURFACE-TEXTURES-20261117 -->
++## Surface cards show actual in-game materials (2026-11-17)
++ST01-ST03 replace illustrated surface icons with production terrain/hazard previews for the active biome, preserving centred captions and card styling. One-shot renders copy editor lighting and reuse a bounded 20-entry/4 MiB estimated cache; temporary viewports are released. Native App841/0 per desktop renderer, surfaces53/0 and parser598/0 pass. Twenty final views cover five biomes at two sizes; each renderer records20 captures/100 cache hits. Initial fixture-theme/class-cache findings are retained. The task patch isolates three controller assignments from a concurrent service refactor; preceding work and shared index are preserved. Owner appearance, physical Android responsiveness/readability and player acceptance remain. No terrain assets/shaders, geometry, persistence, owner-save/process, live service, export or deployment action. [Implementation, views, checks and limits](docs/EDITOR_SURFACE_TEXTURES_2026_11_17.md).
++<!-- /EDITOR-SURFACE-TEXTURES-20261117 -->
++
+ <!-- CHALLENGER-REAR-SURFACE-20261117 -->
+ ## Challenger rear shelf and trunk seams refined (2026-11-17)
+ RRS01-RRS04 use a shared offline bumper profile, tangent roll, conforming joins and a fitted trunk deck with 2.5 mm native shut lines. Revision 18 refreshes the real native bank and consumers. Shelf variation 4.36/4.40 mm to below 0.001 mm, normal error below 0.006 degrees and trunk gaps 208/243 to zero. Rear16/0, seam8/0, allocation17/0 and contours172/0 pass. Raw reduced49,944 to49,910, full80,790 to80,892 (+0.13%); production45,150. Fitted316/0+144/0, modules1436/0, physics3677/0, wash1655/0, driving72/0, parser583/0 and complete prepared551-resource2267/0 pass. Both desktop renderers qualify 64 final views, opacity30/0 and App13/0 each. Stable 26,910-input fence,64 imports and six current portraits pass. Initial projection, fixture and corner-opening controls remain recorded; an initial Mobile shutdown warning has a clean fresh verbose repeat. Three-source reversible private checkpoint and standard retention preserve concurrent work and shared index. Reload, owner appearance and physical Android/FPS acceptance remain pending. [Changes, views, commands and limits](docs/CHALLENGER_REAR_SURFACE_2026_11_17.md).
+diff --git a/docs/EDITOR_SURFACE_TEXTURES_2026_11_17.md b/docs/EDITOR_SURFACE_TEXTURES_2026_11_17.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..99b630a640f40c9f9a076b8f4574986c630e18c7
+--- /dev/null
++++ b/docs/EDITOR_SURFACE_TEXTURES_2026_11_17.md
+@@ -0,0 +1,62 @@
++# Actual terrain previews in the surface palette — 2026-11-17
++
++Surface cards now show the actual in-game materials for the active biome. The owner requested actual textures after rejecting the illustrated surface icons. The preceding centred card layout, native captions and selection styling remain.
++
++The plan below was written before implementation. ST01–ST03 are implemented and pass the stated desktop checks. Physical Android, owner appearance and real-player acceptance remain outstanding.
++
++| ID | Change | Acceptance and status |
++|---|---|---|
++| ST01 | Build small patches through the production terrain builder, using its textures, shaders, biome colours and editor lighting. Puddle uses the production placed-hazard builder. | Pass: shared grass/snow/dune/city/factor texture bindings verified in all five biomes; Puddle uses the actual water hazard shader. No parallel terrain shader or replacement artwork. |
++| ST02 | Bake previews and reuse bounded cached textures. | Pass: only one capture at a time, temporary viewport released, at most 20 entries and 4 MiB estimated CPU+GPU bytes. Rebuilding tools reuses the same ImageTexture. |
++| ST03 | Preserve the centred cards, readable captions, selection and editing behaviour. | Pass: full App views at 960×540 and 1280×720 on both desktop renderers; inherited card/bounds checks, surface regression and production parser pass. Track-format and terrain-rendering sources are unchanged by this task. |
++
++## Result and implementation
++
++Previously the cards drew invented grain, grass blades and water ripples. Now each contains a 44×26 preview of the real material, above its existing centred caption. Choosing a biome changes the preview artwork and lighting. Painting and surface selection take the same actions as before; there is no additional menu.
++
++`game/editor/surface_thumbnail.gd` builds a small NativeTrack through `NativeTrackVisual._build_terrain`. Puddle additionally uses `_build_placed_objects` and the real support-height path. This keeps the existing procedural water and puddle rendering, rather than substituting a flat PNG. It copies the editor environment, sunlight and camera height. Winter and desert surface variants intentionally share artwork where the production shader does; this change does not invent visual distinctions absent from the game.
++
++The preview renders at 160×96, generates mipmaps and releases its SubViewport after three redraws. A shared LRU cache keys the biome, surface, editor lighting mode and native visual version. Only one capture can run at a time; no preview viewport stays rendering after the image is baked. The cache limits are 20 entries and 4 MiB estimated image+GPU storage, not a claim about total engine or driver memory. Initial capture latency and device performance still need Android review.
++
++`game/editor/editor_button.gd` supplies the common frame and attaches the material preview. `game/core/features/editor.gd` supplies the current biome, editor world and numeric surface ID. This task's controller changes comprise only those assignments. A concurrent service/state refactor in that file is retained and excluded from the reversible task patch using a reconstructed current-services baseline; the original task-start snapshot is also retained.
++
++## Validation
++
++| Check | Result |
++|---|---|
++| Native full App, desktop Compatibility/OpenGL | 841 checks, 0 failures; 10 views |
++| Native full App, desktop Mobile/Vulkan | 841 checks, 0 failures; 10 views |
++| Surface modes regression | 53 checks, 0 failures |
++| Production script parser | 598 scripts, 0 failures |
++| Source fence across final validation | Four implementation/fixture inputs unchanged |
++
++Each native run covers all five biomes at both sizes, actual texture bindings, the production puddle shader, temporary viewport release, cache bounds and texture identity after changing painting mode. Each made 20 captures and 100 cache hits. Final estimated cache storage was 3,281,600 bytes on Compatibility and 2,462,480 bytes on desktop Mobile. Both stay below the unchanged 4 MiB limit; the estimate uses each renderer's returned image data.
++
++These are automated checks and visual inspection, not observed player behaviour or a physical Android test. The focused fixture does not repeat every editor workflow covered by the preceding [menu review](EDITOR_FINISH_2026_11_17.md). Surface behaviour is also covered by the existing 53-check regression. No actual terrain assets, shaders, road geometry or track persistence were authored by this task.
++
++The initial fixture incorrectly supplied a `biome` field; TrackDocument stores `theme`. It was corrected to use the valid document schema and now asserts document validity and the displayed world theme before capture. That failure is retained in `validation/initial-fixture-theme.log`. During concurrent backend refactoring, a fresh App start also encountered an unresolved `backend/run_outbox.gd` preload; the pinned Import refreshed the script class cache and final App runs passed. No backend workaround or test threshold was introduced. Only disposable task-test processes/storage were used.
++
++Commands, through the pinned 4.7.2 wrapper:
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action Import -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_surface_textures_2026_11_17.gd -Graphical -RenderingMethod gl_compatibility -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_surface_textures_2026_11_17.gd -Graphical -RenderingMethod mobile -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_surface_modes.gd -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_shipping_parse.gd -CommandTimeoutSeconds 300
++```
++
++Logs and measured reports are in [evidence/editor-surface-textures-2026-11-17](evidence/editor-surface-textures-2026-11-17). The source checkpoint records exact forward/reverse patch verification and preservation of the shared index during checkpoint creation. Standard retention applies; no task pin, owner-save/process, live-service, export or deployment action.
++
++## Visual review
++
++The preceding same-layout surface view is retained in the earlier evidence. Final views cover every biome and both sizes on each desktop renderer. Texture previews, caption visibility, centred alignment and selection outlines were reviewed visually.
++
++| View | Before | After |
++|---|---|---|
++| Pine, Compatibility, 1280×720 | [Illustrated swatches](evidence/editor-finish-2026-11-17/gl_compatibility/02-surfaces-1280.png) | [Actual materials](evidence/editor-surface-textures-2026-11-17/gl_compatibility/surfaces-pine-1280.png) |
++| Pine, desktop Mobile, 1280×720 | [Illustrated swatches](evidence/editor-finish-2026-11-17/mobile/02-surfaces-1280.png) | [Actual materials](evidence/editor-surface-textures-2026-11-17/mobile/surfaces-pine-1280.png) |
++| Desert, desktop Mobile | — | [Actual materials](evidence/editor-surface-textures-2026-11-17/mobile/surfaces-desert-1280.png) |
++| Winter, desktop Mobile | — | [Actual materials](evidence/editor-surface-textures-2026-11-17/mobile/surfaces-winter-1280.png) |
++
++Remaining acceptance: owner appearance review and physical Android readability, first-open capture responsiveness and memory behaviour. No claim of Android validation, player timing or AAA acceptance is made.
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index 79050290c5d21403a31e3215febb7c04d0b54e12..1b9b05d54c5ed8d911314d035f331124ba6c12c4 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-SURFACE-TEXTURES-20261117 -->
++## Surface cards show actual in-game materials (2026-11-17)
++ST01-ST03 replace illustrated surface icons with production terrain/hazard previews for the active biome, preserving centred captions and card styling. One-shot renders copy editor lighting and reuse a bounded 20-entry/4 MiB estimated cache; temporary viewports are released. Native App841/0 per desktop renderer, surfaces53/0 and parser598/0 pass. Twenty final views cover five biomes at two sizes; each renderer records20 captures/100 cache hits. Initial fixture-theme/class-cache findings are retained. The task patch isolates three controller assignments from a concurrent service refactor; preceding work and shared index are preserved. Owner appearance, physical Android responsiveness/readability and player acceptance remain. No terrain assets/shaders, geometry, persistence, owner-save/process, live service, export or deployment action. [Implementation, views, checks and limits](EDITOR_SURFACE_TEXTURES_2026_11_17.md).
++<!-- /EDITOR-SURFACE-TEXTURES-20261117 -->
++
+ <!-- CHALLENGER-REAR-SURFACE-20261117 -->
+ ## Challenger rear shelf and trunk seams refined (2026-11-17)
+ RRS01-RRS04 use a shared offline bumper profile, tangent roll, conforming joins and a fitted trunk deck with 2.5 mm native shut lines. Revision 18 refreshes the real native bank and consumers. Shelf variation 4.36/4.40 mm to below 0.001 mm, normal error below 0.006 degrees and trunk gaps 208/243 to zero. Rear16/0, seam8/0, allocation17/0 and contours172/0 pass. Raw reduced49,944 to49,910, full80,790 to80,892 (+0.13%); production45,150. Fitted316/0+144/0, modules1436/0, physics3677/0, wash1655/0, driving72/0, parser583/0 and complete prepared551-resource2267/0 pass. Both desktop renderers qualify 64 final views, opacity30/0 and App13/0 each. Stable 26,910-input fence,64 imports and six current portraits pass. Initial projection, fixture and corner-opening controls remain recorded; an initial Mobile shutdown warning has a clean fresh verbose repeat. Three-source reversible private checkpoint and standard retention preserve concurrent work and shared index. Reload, owner appearance and physical Android/FPS acceptance remain pending. [Changes, views, commands and limits](CHALLENGER_REAR_SURFACE_2026_11_17.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index a3724a913845c2717b5f773a44bc056df0c0dcdb..743d8cc5a00c073807efd370f27cf90881337eba 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-SURFACE-TEXTURES-20261117 -->
++## Surface cards show actual in-game materials (2026-11-17)
++ST01-ST03 replace illustrated surface icons with production terrain/hazard previews for the active biome, preserving centred captions and card styling. One-shot renders copy editor lighting and reuse a bounded 20-entry/4 MiB estimated cache; temporary viewports are released. Native App841/0 per desktop renderer, surfaces53/0 and parser598/0 pass. Twenty final views cover five biomes at two sizes; each renderer records20 captures/100 cache hits. Initial fixture-theme/class-cache findings are retained. The task patch isolates three controller assignments from a concurrent service refactor; preceding work and shared index are preserved. Owner appearance, physical Android responsiveness/readability and player acceptance remain. No terrain assets/shaders, geometry, persistence, owner-save/process, live service, export or deployment action. [Implementation, views, checks and limits](EDITOR_SURFACE_TEXTURES_2026_11_17.md).
++<!-- /EDITOR-SURFACE-TEXTURES-20261117 -->
++
+ <!-- EDITOR-FINISH-20261117 -->
+ ## Editor card styling, centring and menu visibility repaired (2026-11-17)
+ EF01-EF04 supersede the rejected mixed card colours and split alignment: shared opaque shell/neutral tiles, centred groups and captions, consistent category glyphs and selection outlines. Native Labels restore readable captions, including disabled states and redraw recovery. Colour preview no longer paints over its caption. Bounded brush/document popovers scroll above the footer; Area actions stay on one row. Import fits short landscapes and file browsers show readable filename lists. Native904/0 per desktop renderer, surfaces53/0, parser583/0 and stable task inputs pass. One hundred native after views plus five retained before views cover English tools, properties, dropdowns, population, Help/Share, naming/exit and unconfirmed import/export. Initial menu overflow/cropped views retained. Exact private checkpoint preserves preceding/concurrent controller/vehicle work and shared index. Owner visual, physical Android and player acceptance remain; prior unrelated findings retained. No owner-save/process, clipboard, confirmed import/export, live service or deployment action. [Scope, menus, views and validation](EDITOR_FINISH_2026_11_17.md).
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index 3c2497a50dfca3c61a7ec1fd40b4a6429654686e..58a21345d78c21601451ae0e93d6734259e8a792 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -672,6 +672,8 @@ func run_editor_category(value: String) -> void:
+ func run_context_button(label: String, glyph: String, action: Callable, chosen: bool = false) -> Button:
+ 	var button: Button = EditorButton.make(label,glyph,action,chosen)
+ 	EditorStyle.card(button,chosen)
++	button.surface_biome = TrackTheme.normalized(str(editor_state.document.get("biome",editor_state.document.theme)))
++	button.surface_world = editor_state.world
+ 	editor_state.context.add_child(button)
+ 	return button
+ 
+@@ -776,7 +778,7 @@ func run_build_editor_tools() -> void:
+ 				editor_state.canvas.brush_surface = pair[0]
+ 				editor_state.canvas.mode = "paint"
+ 				run_build_editor_tools(),editor_state.canvas.mode == "paint" and editor_state.canvas.brush_surface == pair[0])
+-			(surface_button as EditorButton).surface_tint = TrackTheme.palette(biome)[pair[0]]
++			(surface_button as EditorButton).surface_index = pair[0]
+ 		run_context_button("Puddle","terrain_puddle",run_choose_hazard.bind("puddle"))
+ 		run_build_paint_tools()
+ 		editor_state.status.text = "Choose a paint mode to continue." if editor_state.canvas.mode == "pan" else "Drag to paint freely" if editor_state.canvas.paint_mode == "free" else "Tap to add points / drag dots to reshape / confirm to place"
+diff --git a/game/editor/editor_button.gd b/game/editor/editor_button.gd
+index 11ff946f419143ef7c1559d1f12232fcce0feb64..1e3d60ef0d0b81195a60f97dbcb29fea3f7e8cb5 100644
+--- a/game/editor/editor_button.gd
++++ b/game/editor/editor_button.gd
+@@ -12,12 +12,16 @@ const ILLUSTRATIONS: Dictionary = {
+ 	"objects": preload("res://assets/editor/objects.png"),
+ }
+ 
++const MATERIAL_PREVIEW = preload("res://editor/surface_thumbnail.gd")
+ const CYAN := Color("16c2cf")
+ var glyph: String = ""
+ var caption: String = ""
+ var horizontal: bool = false
+ var compact: bool = false
+-var surface_tint := Color.TRANSPARENT
++var surface_tint := Color.TRANSPARENT # Retained for existing callers; production previews supply their own pigment.
++var surface_biome: String = "pine"
++var surface_index: int = -1
++var surface_world: Node
+ var _material_style: StyleBoxFlat
+ var _caption_label: Label
+ var _caption_key: Array = []
+@@ -47,6 +51,7 @@ static func make(label: String, icon: String, action: Callable, chosen: bool = f
+ 
+ func _ready() -> void:
+ 	_ensure_caption()
++	_ensure_material_preview.call_deferred()
+ 
+ func _ensure_caption() -> void:
+ 	if not is_inside_tree() or is_queued_for_deletion(): return
+@@ -102,7 +107,31 @@ func _draw() -> void:
+ 	var ink := Color(EditorStyle.INK,0.35 if disabled else 1.0)
+ 	if glyph=="play": ink=Color("859095") if disabled else Color("b4ed69")
+ 	var path := PackedVector2Array()
+-	if glyph == "road_nav":
++	if glyph == "trash":
++		draw_polyline(PackedVector2Array([center+Vector2(-9,-7),center+Vector2(-7,12),center+Vector2(7,12),center+Vector2(9,-7)]),ink,2,true)
++		draw_line(center+Vector2(-12,-8),center+Vector2(12,-8),ink,2,true)
++		draw_polyline(PackedVector2Array([center+Vector2(-4,-8),center+Vector2(-4,-12),center+Vector2(4,-12),center+Vector2(4,-8)]),ink,2,true)
++		for x: int in [-3,3]: draw_line(center+Vector2(x,-3),center+Vector2(x,7),ink,1.5,true)
++	elif glyph == "cancel_preview":
++		draw_circle(center,12,ink,false,2,true)
++		draw_line(center+Vector2(-8,8),center+Vector2(8,-8),ink,2,true)
++	elif glyph == "scenery":
++		draw_polyline(PackedVector2Array([center+Vector2(0,-14),center+Vector2(-10,0),center+Vector2(-5,0),center+Vector2(-13,9),center+Vector2(13,9),center+Vector2(5,0),center+Vector2(10,0),center+Vector2(0,-14)]),ink,2,true)
++		draw_line(center+Vector2(0,9),center+Vector2(0,15),ink,2,true)
++	elif glyph in ["brush_round","brush_square"]:
++		if glyph == "brush_round": draw_circle(center,12,ink,false,2,true)
++		else: draw_rect(Rect2(center-Vector2(11,11),Vector2(22,22)),ink,false,2)
++	elif glyph == "protect":
++		draw_polyline(PackedVector2Array([center+Vector2(-11,-11),center+Vector2(11,-11),center+Vector2(9,4),center+Vector2(0,13),center+Vector2(-9,4),center+Vector2(-11,-11)]),ink,2,true)
++		draw_polyline(PackedVector2Array([center+Vector2(-5,0),center+Vector2(-1,4),center+Vector2(6,-4)]),ink,2,true)
++	elif glyph == "share":
++		var points := PackedVector2Array([center+Vector2(9,-10),center+Vector2(-9,0),center+Vector2(9,10)])
++		draw_polyline(points,ink,2,true)
++		for point: Vector2 in points: draw_circle(point,3.5,ink,false,2,true)
++	elif glyph == "help":
++		draw_circle(center,13,ink,false,2,true)
++		draw_string(ThemeDB.fallback_font,center+Vector2(-6,8),"?",HORIZONTAL_ALIGNMENT_LEFT,-1,24,ink)
++	elif glyph == "road_nav":
+ 		for x: int in [-10,10]: draw_polyline(PackedVector2Array([center+Vector2(x-3,13),center+Vector2(x-3,3),center+Vector2(x+3,-3),center+Vector2(x+3,-13)]),ink,2,true)
+ 		for at: Vector2 in [Vector2(-3,9),Vector2(0,0),Vector2(3,-9)]: draw_line(center+at-Vector2(0,2),center+at+Vector2(0,2),ink,1.5,true)
+ 	elif glyph == "objects_nav":
+@@ -217,34 +246,23 @@ func _draw() -> void:
+ 		draw_string(ThemeDB.fallback_font,center+Vector2(-ThemeDB.fallback_font.get_string_size(symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x*0.5,10),symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28,ink)
+ 	draw_set_transform(Vector2.ZERO)
+ 
++func _ensure_material_preview() -> void:
++	if not glyph.begins_with("terrain_") or has_node("SurfaceTexturePreview") or not is_inside_tree(): return
++	var preview := MATERIAL_PREVIEW.new()
++	preview.surface = surface_index if surface_index >= 0 else {"terrain_road":0,"terrain_grass":1,"terrain_dirt":2,"terrain_snow":1,"terrain_water":3,"terrain_puddle":8}.get(glyph,1)
++	preview.biome = surface_biome
++	preview.source_world = surface_world
++	add_child(preview)
++
+ func _draw_material() -> void:
+-	var surface: String = glyph.trim_prefix("terrain_")
+-	var tint: Color = {"road":Color("667177"),"grass":Color("65864c"),"dirt":Color("bc985f"),"snow":Color("d9e8e9"),"water":Color("4087a4"),"puddle":Color("619aa6"),"oil":Color("313039")}.get(surface,Color("65864c"))
+-	if surface_tint.a > 0: tint = surface_tint
+-	var alpha: float = 0.35 if disabled else 1.0
+-	var center := Vector2(size.x*0.5,18)
++	if not has_node("SurfaceTexturePreview"): _ensure_material_preview.call_deferred()
+ 	if _material_style == null:
+ 		_material_style = StyleBoxFlat.new()
+-		_material_style.set_corner_radius_all(4)
++		_material_style.set_corner_radius_all(2)
+ 		_material_style.set_border_width_all(1)
+-	_material_style.bg_color = Color(tint,alpha)
+-	_material_style.border_color = Color(tint.lightened(0.18),alpha)
+-	draw_style_box(_material_style,Rect2(center-Vector2(13,13),Vector2(26,26)))
+-	var light := Color(tint.lightened(0.38),alpha*0.75)
+-	var dark := Color(tint.darkened(0.3),alpha*0.65)
+-	if surface in ["water","puddle","oil"]:
+-		for row: int in range(3):
+-			var wave := PackedVector2Array()
+-			for x: int in range(19): wave.append(center+Vector2(x-9,(row-1)*8+sin(x*0.5+row)*1.5))
+-			draw_polyline(wave,light,1.2,true)
+-	elif surface == "grass":
+-		for offset: Vector2 in [Vector2(-8,-7),Vector2(7,-5),Vector2(-5,8),Vector2(9,8)]:
+-			draw_line(center+offset-Vector2(1,2),center+offset+Vector2(1,2),light,1.5,true)
+-			draw_line(center+offset+Vector2(3,-3),center+offset+Vector2(2,1),dark,1.5,true)
+-	else:
+-		for i: int in range(13):
+-			var at := Vector2((i*13)%25-12,(i*7)%25-12)
+-			draw_circle(center+at,0.9 if surface == "snow" else 1.2,light if i%2 == 0 else dark)
++		_material_style.bg_color = EditorStyle.TILE
++		_material_style.border_color = EditorStyle.EDGE
++	draw_style_box(_material_style,Rect2(Vector2(size.x*0.5-23,4),Vector2(46,28)))
+ 
+ static func action(label: String, icon: String, callback: Callable, primary: bool = false) -> EditorButton:
+ 	var button: EditorButton=make(label,icon,callback,primary)
+diff --git a/game/editor/surface_thumbnail.gd b/game/editor/surface_thumbnail.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..0fb2c197c8831b9b1aa2a50b9d7ba46d688d4251
+--- /dev/null
++++ b/game/editor/surface_thumbnail.gd
+@@ -0,0 +1,127 @@
++extends TextureRect
++## One-shot previews built by the same terrain/hazard builders as the track.
++const SIZE := Vector2i(160,96)
++const LIMIT: int = 20
++const BUDGET: int = 4*1024*1024
++const PUDDLE: int = 8
++static var cache: Dictionary = {}
++static var cache_bytes: int = 0
++static var captures: int = 0
++static var hits: int = 0
++static var _active: WeakRef
++var surface: int = 1
++var biome: String = "pine"
++var source_world: Node
++var provenance: Dictionary = {}
++var _viewport: SubViewport
++
++static func trim_cache() -> void:
++	cache.clear(); cache_bytes = 0
++
++func _key() -> String:
++	var race_lighting: bool = is_instance_valid(source_world) and source_world.race_lighting_preview
++	return TrackTheme.normalized(biome)+"/"+str(surface)+"/"+str(race_lighting)+"/"+NativeTrackVisual.VERSION
++
++func _ready() -> void:
++	name = "SurfaceTexturePreview"
++	mouse_filter = Control.MOUSE_FILTER_IGNORE
++	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
++	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
++	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
++	set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
++	offset_left = -22; offset_right = 22; offset_top = 5; offset_bottom = 31
++
++func _process(_delta: float) -> void:
++	if texture != null or DisplayServer.get_name() == "headless" or not _visible(): return
++	if is_instance_valid(source_world) and TrackTheme.normalized(source_world.theme_id) != TrackTheme.normalized(biome): return
++	var key: String = _key()
++	if cache.has(key):
++		var entry: Dictionary = cache[key]
++		cache.erase(key); cache[key] = entry
++		texture = entry.texture; provenance = entry.provenance; hits += 1
++		return
++	if _active != null and _active.get_ref() != null: return
++	_active = weakref(self)
++	_capture(key)
++
++func _visible() -> bool:
++	if not is_visible_in_tree() or not get_global_rect().intersects(get_viewport_rect()): return false
++	var parent: Node = get_parent()
++	while parent != null:
++		if parent is ScrollContainer and not get_global_rect().intersects(parent.get_global_rect()): return false
++		parent = parent.get_parent()
++	return true
++
++func _exit_tree() -> void:
++	if _active != null and _active.get_ref() == self: _active = null
++
++func _capture(key: String) -> void:
++	_viewport = SubViewport.new()
++	_viewport.size = SIZE
++	_viewport.own_world_3d = true
++	_viewport.gui_disable_input = true
++	_viewport.msaa_3d = Viewport.MSAA_2X
++	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
++	add_child(_viewport)
++	var kit := NativeTrackVisual.new()
++	kit.theme_id = TrackTheme.normalized(biome)
++	kit.colors = TrackTheme.palette(kit.theme_id)
++	_viewport.add_child(kit)
++	var track := NativeTrack.new()
++	track.grid_width = 4; track.grid_height = 4; track.cell_size = 6
++	track.half_extent = Vector2(12,12)
++	track.cells.resize(16); track.cells.fill(0 if surface == PUDDLE else surface)
++	track.metadata = {"theme":kit.theme_id,"creator_document":{"pieces":[],"objects":[]}}
++	if surface == PUDDLE:
++		track.metadata.creator_document.objects = [{"kind":"puddle","position":[0.0,0.0],"rotation":0.0}]
++		kit.ground_support = preload("res://track/road_surface_height.gd").new(track)
++	await kit._build_terrain(track)
++	if not is_inside_tree(): return
++	if surface == PUDDLE: kit._build_placed_objects(track)
++	var environment := Environment.new()
++	var sunlight := DirectionalLight3D.new()
++	if is_instance_valid(source_world) and source_world.environment != null:
++		environment = source_world.environment.duplicate()
++		sunlight.rotation = source_world.sunlight.rotation
++		sunlight.light_color = source_world.sunlight.light_color
++		sunlight.light_energy = source_world.sunlight.light_energy
++	else:
++		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
++		TrackTheme.apply_lighting(kit.theme_id,environment,sunlight)
++	var ambient := WorldEnvironment.new()
++	ambient.environment = environment
++	_viewport.add_child(ambient); _viewport.add_child(sunlight)
++	var camera := Camera3D.new()
++	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
++	camera.size = 8
++	camera.keep_aspect = Camera3D.KEEP_HEIGHT
++	_viewport.add_child(camera)
++	var height: float = source_world.camera.position.y if is_instance_valid(source_world) and source_world.camera != null else 20.0
++	camera.position = Vector3(0,height,0)
++	camera.look_at(Vector3.ZERO,Vector3.FORWARD)
++	camera.current = true
++	provenance = {"biome":kit.theme_id,"surface":surface,"textures":{},"puddle":false}
++	for node: Node in kit.find_children("*","MeshInstance3D",true,false):
++		var material: ShaderMaterial = node.material_override as ShaderMaterial
++		if material == null: continue
++		if material.shader.resource_path == "res://track/hazard.gdshader":
++			provenance.puddle = bool(material.get_shader_parameter("water"))
++		for uniform: String in ["grass_albedo","snow_albedo","dune_albedo","night_ground_albedo","surface_factors"]:
++			var artwork: Texture2D = material.get_shader_parameter(uniform) as Texture2D
++			if artwork != null: provenance.textures[uniform] = artwork.resource_path
++	for frame: int in range(3):
++		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
++		await RenderingServer.frame_post_draw
++		if not is_inside_tree() or not is_instance_valid(_viewport): return
++	var pixels: Image = _viewport.get_texture().get_image()
++	if pixels != null and not pixels.is_empty():
++		pixels.generate_mipmaps()
++		var baked: ImageTexture = ImageTexture.create_from_image(pixels)
++		var bytes: int = pixels.get_data().size()*2+256
++		while not cache.is_empty() and (cache.size() >= LIMIT or cache_bytes+bytes > BUDGET):
++			var first: String = cache.keys()[0]; cache_bytes -= int(cache[first].bytes); cache.erase(first)
++		if bytes <= BUDGET:
++			cache[key] = {"texture":baked,"bytes":bytes,"provenance":provenance}; cache_bytes += bytes
++		texture = baked; captures += 1
++	_viewport.queue_free(); _viewport = null
++	if _active != null and _active.get_ref() == self: _active = null
+diff --git a/game/editor/surface_thumbnail.gd.uid b/game/editor/surface_thumbnail.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..14e89409f4e09581af75361260e7c116f00bdae6
+--- /dev/null
++++ b/game/editor/surface_thumbnail.gd.uid
+@@ -0,0 +1 @@
++uid://bi8w6okea7dew
+diff --git a/game/tests/test_editor_surface_textures_2026_11_17.gd b/game/tests/test_editor_surface_textures_2026_11_17.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..e2d7b25cc23cd8b480a6fbadbb18f31e76a561ad
+--- /dev/null
++++ b/game/tests/test_editor_surface_textures_2026_11_17.gd
+@@ -0,0 +1,71 @@
++extends "res://tests/test_editor_finish_2026_11_17.gd"
++const Preview = preload("res://editor/surface_thumbnail.gd")
++
++func wait_previews() -> Array:
++	var deadline: int = Time.get_ticks_msec()+30000
++	var previews: Array = []
++	while Time.get_ticks_msec()<deadline:
++		previews = app.root_ui.find_children("SurfaceTexturePreview","TextureRect",true,false)
++		var complete: bool = previews.size() == 4
++		for preview: TextureRect in previews: complete = complete and preview.texture is ImageTexture
++		if complete: await frames(3); return previews
++		await frames(2)
++	check(false,"four production surface previews become ready")
++	return previews
++
++func surface_reviews() -> void:
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,540)]:
++		root.size = dimensions; root.content_scale_size = dimensions
++		for biome: String in TrackTheme.IDS:
++			await fixture()
++			app.document.erase("biome"); app.document.theme = biome
++			app.document.objects = []
++			check(TrackDocument.validate(app.document).is_empty(),"biome fixture is a valid authored document")
++			app._queue_editor_preview(); await settle()
++			check(app.editor_world.theme_id == biome,"fixture presents the actual biome before capture")
++			app._editor_category("paint"); await frames(6)
++			var previews: Array = await wait_previews()
++			bounds()
++			var textures: Dictionary = {}
++			for preview: TextureRect in previews:
++				check(preview.texture is ImageTexture,"card uses a baked production material: "+biome+"/"+str(preview.surface))
++				check(not preview.provenance.is_empty() and preview.provenance.get("biome","") == biome,"preview uses the current biome")
++				textures[preview.surface] = preview.texture
++				if preview.surface == Preview.PUDDLE:
++					check(preview.provenance.get("puddle",false),"Puddle uses the real water hazard shader")
++				else:
++					var uniforms: Dictionary = preview.provenance.get("textures",{})
++					check(uniforms.get("surface_factors","") == NativeTrackVisual.SURFACE_FACTORS.resource_path,"shared production surface detail is bound")
++					var name: String = {"pine":"grass_albedo","storm":"grass_albedo","winter":"snow_albedo","desert":"dune_albedo","night_city":"night_ground_albedo"}[biome]
++					var expected: Texture2D = {"pine":NativeTrackVisual.GRASS_ALBEDO,"storm":NativeTrackVisual.GRASS_ALBEDO,"winter":NativeTrackVisual.WINTER_SNOW,"desert":NativeTrackVisual.DUNE_ALBEDO,"night_city":NativeTrackVisual.NIGHT_GROUND_ALBEDO}[biome]
++					check(uniforms.get(name,"") == expected.resource_path,"actual biome artwork is bound: "+name)
++			check(app.root_ui.find_children("*","SubViewport",true,false).size() <= 2,"temporary thumbnail viewports have been released")
++			check(Preview.cache.size() <= Preview.LIMIT and Preview.cache_bytes <= Preview.BUDGET,"surface cache stays within its bounds")
++			await shot("surfaces-"+biome+"-"+str(dimensions.x))
++			var before: int = Preview.captures
++			app.canvas.paint_mode = "line"; app._build_editor_tools(); await frames(6)
++			previews = await wait_previews()
++			for preview: TextureRect in previews: check(preview.texture == textures[preview.surface],"tool rebuild reuses the same cached preview")
++			check(Preview.captures == before,"changing paint mode does not render new previews")
++			app.canvas.paint_mode = "free"; app._build_editor_tools(); await frames(4)
++
++func run() -> void:
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-surface-textures-2026-11-17/"+("before" if "--before" in OS.get_cmdline_user_args() else RenderingServer.get_current_rendering_method()))
++	DirAccess.make_dir_recursive_absolute(out)
++	OS.set_environment("BMT_API_URL",""); OS.set_environment("BMT_DEV_AUTH_KEY","")
++	root.size=Vector2i(1280,720); root.content_scale_size=root.size; root.gui_embed_subwindows=true
++	app=load("res://core/app.tscn").instantiate()
++	var storage: String = ProjectSettings.globalize_path("res://../build/editor-surface-textures-2026-11-17/"+str(OS.get_process_id()))
++	app.library=TrackLibrary.new(storage.path_join("tracks")); app.records=LocalRecords.new(storage.path_join("records.json")); app.cloud_root_override=storage.path_join("cloud")
++	root.add_child(app)
++	var deadline: int = Time.get_ticks_msec()+90000
++	while not app.startup_complete and Time.get_ticks_msec()<deadline: await process_frame
++	check(app.startup_complete,"isolated offline App starts")
++	if app.startup_complete: await surface_reviews()
++	await settle(); app.queue_free(); await frames(8)
++	if is_instance_valid(GameSoundtrack.instance()): GameSoundtrack.instance().queue_free()
++	await frames(3); await create_timer(0.3).timeout
++	var file := FileAccess.open(out.path_join("report.json"),FileAccess.WRITE)
++	file.store_string(JSON.stringify({"checks":fixture_checks,"failures":fixture_failures,"renderer":RenderingServer.get_current_rendering_method(),"measurements":measurements,"captures":Preview.captures,"cache_hits":Preview.hits,"cache_bytes":Preview.cache_bytes},"\t")); file.close()
++	print("EDITOR_SURFACE_TEXTURES ",fixture_checks," checks / ",fixture_failures," failures")
++	quit(0 if fixture_failures == 0 else 1)
+diff --git a/game/tests/test_editor_surface_textures_2026_11_17.gd.uid b/game/tests/test_editor_surface_textures_2026_11_17.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..94accf3add2c279f438e8578365557fbb4f45248
+--- /dev/null
++++ b/game/tests/test_editor_surface_textures_2026_11_17.gd.uid
+@@ -0,0 +1 @@
++uid://bts8p6wtj3aad
+diff --git a/scripts/checkpoint_editor_surface_textures.py b/scripts/checkpoint_editor_surface_textures.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..efbd4bb32279a2c4ebdbcf15ff6d0ec7d6f30832
+--- /dev/null
++++ b/scripts/checkpoint_editor_surface_textures.py
+@@ -0,0 +1,83 @@
++"""Byte-exact private checkpoint for ST01-ST03; never stage the shared index."""
++from pathlib import Path
++import hashlib
++import json
++import re
++import subprocess
++
++ROOT = Path(__file__).resolve().parents[1]
++WORK = ROOT / ".tmp/editor-surface-textures-20261117"
++OUT = ROOT / "docs/evidence/editor-surface-textures-2026-11-17"
++MARKER = "EDITOR-SURFACE-TEXTURES-20261117"
++TRACKERS = ["AGENTS.md", "DEVELOPMENT_STATUS.md", "docs/PHASE_0_PLAN.md", "docs/track_editor_ux_plan.md"]
++digest = lambda data: hashlib.sha256(data).hexdigest()
++before, after = {}, {}
++for original in (WORK / "before").rglob("*"):
++    if not original.is_file():
++        continue
++    name = original.relative_to(WORK / "before").as_posix()
++    if name in TRACKERS:
++        continue
++    data = (ROOT / name).read_bytes()
++    if data == original.read_bytes():
++        continue
++    before[name], after[name] = original.read_bytes(), data
++    if name == "game/core/features/editor.gd":
++        before[name] = (WORK / "controller-before-current-services.gd").read_bytes()
++for name in TRACKERS:
++    after[name] = (ROOT / name).read_bytes()
++    pattern = (r"<!-- " + MARKER + r" -->\r?\n.*?<!-- /" + MARKER + r" -->\r?\n(?:\r?\n)?").encode()
++    before[name], count = re.subn(pattern, b"", after[name], flags=re.S)
++    assert count == 1, name
++for name in ["game/editor/surface_thumbnail.gd", "game/tests/test_editor_surface_textures_2026_11_17.gd", "docs/EDITOR_SURFACE_TEXTURES_2026_11_17.md", "scripts/checkpoint_editor_surface_textures.py"]:
++    after[name] = (ROOT / name).read_bytes()
++for uid in ["game/tests/test_editor_surface_textures_2026_11_17.gd.uid", "game/editor/surface_thumbnail.gd.uid"]:
++    if (ROOT / uid).exists():
++        after[uid] = (ROOT / uid).read_bytes()
++
++private = (WORK / "source-checkpoint-delivery").resolve()
++assert private.is_relative_to(WORK.resolve()) and not private.exists()
++private.mkdir(parents=True)
++index = digest((ROOT / ".git/index").read_bytes())
++
++def git(*args):
++    result = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol", *args], cwd=private, capture_output=True)
++    assert result.returncode == 0, result.stderr.decode(errors="replace")
++    return result.stdout
++
++def write(files):
++    for name, data in files.items():
++        path = private / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(data)
++
++git("init", "--quiet")
++git("config", "user.name", "Local source checkpoint")
++git("config", "user.email", "checkpoint@invalid.local")
++write(before)
++git("add", "--all")
++git("commit", "--quiet", "-m", "Editor before owner-requested actual in-game terrain previews")
++write(after)
++git("add", "--all")
++patch = git("diff", "--cached", "--binary", "--full-index", "HEAD")
++(OUT / "source.patch").write_bytes(patch)
++git("apply", "--check", "--reverse", str(OUT / "source.patch"))
++git("apply", "--reverse", "--whitespace=error", str(OUT / "source.patch"))
++for name in after:
++    path = private / name
++    assert path.read_bytes() == before[name] if name in before else not path.exists(), name
++git("apply", "--whitespace=error", str(OUT / "source.patch"))
++for name, data in after.items():
++    assert (private / name).read_bytes() == data, name
++git("diff", "--cached", "--check")
++git("commit", "--quiet", "-m", "ST01-ST03 actual terrain material thumbnails")
++assert digest((ROOT / ".git/index").read_bytes()) == index
++receipt = {
++    "files": {name: {"before_sha256": digest(before[name]) if name in before else None, "sha256": digest(data)} for name, data in sorted(after.items())},
++    "forward_byte_exact": True, "reverse_byte_exact": True,
++    "shared_index_unchanged_during_checkpoint": True,
++    "private_commit": git("rev-parse", "HEAD").decode().strip(), "patch_sha256": digest(patch),
++    "scope": "ST01-ST03 actual production terrain previews, bounded cache and focused native fixture. Preceding editor interactions, vehicle work and shared index preserved."
++}
++(OUT / "source-checkpoint.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
++print(json.dumps({key: value for key, value in receipt.items() if key != "files"}, indent=2))

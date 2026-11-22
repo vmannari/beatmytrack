@@ -19,10 +19,11 @@ static func build(kit: Node3D, objects: Array) -> NightPropEffects:
 	root.externally_ticked=not kit.editor_preview
 	var rows: Array=[[],[],[],[]]
 	var bushes: int=0; var fires: int=0; var lamps: int=0
+	var kinds: Array = load("res://track/prop_night.gd").KINDS
 	var soft_index: int=-1
 	for object: Dictionary in objects:
 		if object.kind in CreatorCatalog.SOFT: soft_index+=1
-		if object.kind not in PropNight.KINDS: continue
+		if object.kind not in kinds: continue
 		var scale: float=float(object.get("scale",1.0)); var turn: float=deg_to_rad(float(object.rotation))
 		var point:=Vector2(object.position[0],object.position[1])
 		var center:=Vector3(point.x,0.014,-point.y)

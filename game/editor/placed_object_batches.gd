@@ -41,7 +41,7 @@ func refresh(kit: NativeTrackVisual, track: NativeTrack, sliced: bool, current: 
 		var kind: String = object.kind
 		if kind in ["tyre_stack","tyre_wall"]: continue
 		# Preserve the original lamp glow orientation, movable nodes and damage phases.
-		if kind in CreatorCatalog.SOFT or kind in ["oil","puddle","jump","speed_bump"] or (kind == "light" and kit.theme_id == "night_city"):
+		if kind in CreatorCatalog.SOFT or kind in CreatorObjects.GROUND_HAZARDS or kind in ["jump","speed_bump"] or (kind == "light" and kit.theme_id == "night_city"):
 			var entry: Dictionary = individuals.get(index,{})
 			if entry.get("source",{}) != object:
 				var node := NativeTrackVisual.new()

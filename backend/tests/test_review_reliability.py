@@ -33,6 +33,7 @@ def test_full_manifest_upgrade_verifies(domain, physics, purpose, rules):
     version = upload(domain)
     with domain.factory() as session:
         row = session.get(TrackVersion, version["version_id"])
+        row.state = "published"
         row.manifest = {**row.manifest, "physics_version": physics, "rules_key": rules}
         original = dict(row.manifest)
         session.commit()

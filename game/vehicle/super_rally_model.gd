@@ -3,7 +3,7 @@ extends RefCounted
 ## Simplified owner-supplied CC-BY Challenger; native immutable meshes, no rig/interior.
 ## Attribution: legal/challenger_hellcat_notices.txt; preprocessing: scripts/prepare_challenger.py.
 ## Presentation only: Rally-like canonical handling and wheel contacts stay unchanged.
-const KEY: String = "super-rally-hellcat-18/"
+const KEY: String = "super-rally-hellcat-23/"
 const NOSE_INPUT: Array[float] = [1.72,1.80,1.88,1.96,2.04,2.1171]
 const NOSE_OUTPUT: Array[float] = [1.72,1.90,2.080,2.145,2.205,2.2571]
 const NOSE_TANGENT: Array[float] = [1.0,2.25,1.20,0.80,0.70,0.65]
@@ -20,10 +20,12 @@ const AERO: Dictionary = {
 	"endurance":Vector4(0.99,1.13,2.30,0.23),"whale":Vector4(0.82,0.95,2.15,0.27),
 	"drag":Vector4(0.78,0.86,2.32,0.30),"splitwing":Vector4(0.89,1.04,1.98,0.17)}
 
-static func _patch(root: Node3D, name: String, sample: Callable, material: Material, hint: Vector3, columns: int = 48, rows: int = 16, holes: Array[Rect2] = [], normal_at: Callable = Callable()) -> void:
+static func _patch(root: Node3D, name: String, sample: Callable, material: Material, hint: Vector3, columns: int = 48, rows: int = 16, holes: Array[Rect2] = [], normal_at: Callable = Callable(), min_columns: int = 4) -> void:
 	var key: String = KEY+name+("/simple" if CompactKits.simple_parts else "/full")
 	if not meshes.has(key):
-		if CompactKits.simple_parts: columns = maxi(4,columns/2); rows = maxi(2,rows/2)
+		if CompactKits.simple_parts:
+			columns = maxi(min_columns,columns/2)
+			rows = 1 if rows == 1 else maxi(2,rows/2)
 		var xs: Array[float] = []; var ys: Array[float] = []
 		for index: int in range(columns+1): xs.append(index/float(columns))
 		for index: int in range(rows+1): ys.append(index/float(rows))
@@ -177,7 +179,7 @@ static func _asset(car: CarVisual, parent: Node3D, group: String, roles: Array[S
 		hood_profile.clear()
 		_asset_revision = KEY
 	var manifest: Dictionary = (load(ROOT+"manifest.json") as JSON).data
-	for item: Dictionary in manifest.tiers["simple" if car.simple_model else "full"]:
+	for item: Dictionary in manifest.tiers.simple:
 		if item.group != group or (not roles.is_empty() and item.role not in roles): continue
 		var path: String = ROOT+str(item.mesh)
 		if not assets.has(path): assets[path] = ResourceLoader.load(path,"ArrayMesh",ResourceLoader.CACHE_MODE_REPLACE)
@@ -201,7 +203,7 @@ static func build(car: CarVisual) -> void:
 	for group: String in ["body","window_seal","tail_left","tail_right","head_left","head_right"]: _asset(car,car.body,group)
 	# A plain exterior underside replaces the source's cabin floor slabs.
 	VisualGeometry.box(car.body,Vector3(1.48,0.018,3.50),Vector3(0,0.285,0),car.underside_material)
-	_box(car.body,"GrilleBacking",Vector3(0,0.70,-1.87),Vector3(1.52,0.22,0.009),_materials(car).dark,0.005)
+	_panel_returns(car.body,car.paint_materials.body,_materials(car).dark)
 	for side: float in [-1.0,1.0]:
 		for axle: float in [-1.28,1.28]:
 			var pivot := Node3D.new(); pivot.position = Vector3(side*0.83,0.37,axle); car.add_child(pivot)
@@ -212,8 +214,46 @@ static func build(car: CarVisual) -> void:
 			wheel(frame,side,str(car.customisation.rims))
 			if axle < 0.0: car.front_wheels.append(pivot)
 			car.register_rolling_wheel(pivot,0.37)
-			CompactKits.build_caliper(pivot,side)
+			_box(pivot,"SuperRallyBrakeCaliper"+str(side),Vector3(side*.059,.070,.13),Vector3(.047,.115,.065),CompactFinish.alloy(Color("a17245")),.015)
 	for category: String in ["hood","aero","body"]: kit(car,category)
+
+static func _panel_returns(root: Node3D, paint: Material, lining: Material) -> void:
+	# Follow the two roof drains with a narrow return below the panel seam.
+	var roof_rail: Array[Vector3] = [
+		Vector3(.540,1.268,-.231),Vector3(.542,1.313,-.141),Vector3(.541,1.334,-.084),
+		Vector3(.538,1.357,.070),Vector3(.535,1.364,.154),Vector3(.531,1.369,.315),
+		Vector3(.527,1.371,.473),Vector3(.521,1.368,.572),Vector3(.516,1.366,.669),
+		Vector3(.508,1.358,.806),Vector3(.500,1.342,.915),Vector3(.494,1.326,1.003),
+		Vector3(.489,1.307,1.069),Vector3(.487,1.290,1.081)]
+	_patch(root,"CowlChannel",func(u: float,v: float) -> Vector3:
+		var x := lerpf(-.674,.674,u)
+		return Vector3(x,.937+.014*pow(x/.674,2),lerpf(-.981,-.851,v)),
+		lining,Vector3.UP,16,1)
+	for side: float in [-1.0,1.0]:
+		# Seat the fender against the outboard wall of the lamp pocket.
+		_patch(root,"HeadlampFenderReturn"+str(side),func(u: float,v: float) -> Vector3:
+			var bow := sin(PI*v)
+			var a := u*PI*.5
+			var x := .748+.026*bow+(.050-.003*bow)*sin(a)
+			var y := lerpf(.598,.781,v)-.009*sin(a)
+			return Vector3(side*x,y,-2.101+.010*(1-bow)+.105*(1-cos(a))),
+			paint,Vector3.ZERO,10,16,[],func(u: float,v: float) -> Vector3:
+				return Vector3(side*sin(u*PI*.5),.16*(2*v-1),-cos(u*PI*.5)).normalized())
+		_patch(root,"CowlCornerReturn"+str(side),func(u: float,v: float) -> Vector3:
+			var z := lerpf(-.895,-.548,u)
+			var x := lerpf(.64,.808,v)
+			return Vector3(side*x,.942+.013*u+.006*v,z),
+			lining,Vector3.UP,8,1)
+		_patch(root,"TailShelfLiner"+str(side),func(u: float,v: float) -> Vector3:
+			return Vector3(side*lerpf(.608,.804,u),lerpf(.958,.996,v),lerpf(2.111,2.067,u)),
+			lining,Vector3.BACK,8,1)
+		_patch(root,"RoofRailReturn"+str(side),func(u: float,v: float) -> Vector3:
+			var station := u*(roof_rail.size()-1)
+			var i := mini(floori(station),roof_rail.size()-2)
+			var point := roof_rail[i].lerp(roof_rail[i+1],station-i)
+			point.x = side*(point.x + lerpf(-.016,.016,v))
+			point.y -= lerpf(.013,.018,v)
+			return point,lining,Vector3.UP,2*(roof_rail.size()-1),1)
 
 static func kit(car: CarVisual, category: String) -> void:
 	CompactKits.simple_parts = car.simple_model
@@ -377,28 +417,44 @@ static func _factory_wheel(root: Node3D, side: float) -> void:
 	var rotor := CompactFinish.alloy(Color("4c5659"))
 	rotor.roughness = 0.49
 	var dark := CompactFinish.rubber(Color("172025"))
-	var rim: Array[Vector2] = [Vector2(0.065,0.226),Vector2(0.069,0.248),Vector2(0.143,0.248),Vector2(0.157,0.242),Vector2(0.159,0.232),Vector2(0.150,0.224)]
-	CompactKitSurface.skin(root,KEY+"forged-barrel"+str(side),func(u: float,v: float) -> Vector3:
-		var q: Vector2 = CompactKitSurface.contour(rim,v,0.002)
-		return Vector3(side*q.x,sin(u*TAU)*q.y,cos(u*TAU)*q.y),barrel,64,8)
-	var lip: Array[Vector2] = [Vector2(0.146,0.242),Vector2(0.154,0.246),Vector2(0.160,0.240),Vector2(0.158,0.234),Vector2(0.151,0.233)]
-	CompactKitSurface.skin(root,KEY+"turned-rim-lip"+str(side),func(u: float,v: float) -> Vector3:
-		var q: Vector2 = CompactKitSurface.contour(lip,v,0.0015)
-		return Vector3(side*q.x,sin(u*TAU)*q.y,cos(u*TAU)*q.y),alloy,64,8)
+	var rim: Array[Vector2] = [Vector2(.141,.246),Vector2(.149,.247),Vector2(.156,.246),Vector2(.160,.240),Vector2(.158,.232)]
+	var rim_normals: Array[Vector2] = [Vector2(-.12,1),Vector2(.10,1),Vector2(.62,.78),Vector2(1,.12),Vector2(.82,-.57)]
+	_patch(root,"TurnedRim"+str(side),func(u: float,v: float) -> Vector3:
+		var station := v*(rim.size()-1)
+		var i := mini(floori(station),rim.size()-2)
+		var q := rim[i].lerp(rim[i+1],station-i)
+		return Vector3(side*q.x,sin(u*TAU)*q.y,cos(u*TAU)*q.y),alloy,Vector3.ZERO,72,8,[],func(u: float,v: float) -> Vector3:
+		var station := v*(rim_normals.size()-1)
+		var i := mini(floori(station),rim_normals.size()-2)
+		var n := rim_normals[i].lerp(rim_normals[i+1],station-i).normalized()
+		return Vector3(side*n.x,sin(u*TAU)*n.y,cos(u*TAU)*n.y))
+	_patch(root,"InnerBarrel"+str(side),func(u: float,v: float) -> Vector3:
+		return Vector3(side*lerpf(.028,.149,v),sin(u*TAU)*.247,cos(u*TAU)*.247),
+		barrel,Vector3.ZERO,48,1,[],func(u: float,_v: float) -> Vector3:
+			return Vector3(0,-sin(u*TAU),-cos(u*TAU)))
 	_patch(root,"ventilated-brake-disc"+str(side),func(u: float,v: float) -> Vector3:
 		var r: float = lerpf(0.076,0.185,v)
-		return Vector3(side*0.092,sin(u*TAU)*r,cos(u*TAU)*r),rotor,Vector3(side,0,0),64,4)
+		return Vector3(side*0.092,sin(u*TAU)*r,cos(u*TAU)*r),rotor,Vector3(side,0,0),48,1)
+	_patch(root,"InboardBrakeHat"+str(side),func(u: float,v: float) -> Vector3:
+		return Vector3(side*-.091,sin(u*TAU)*.272*v,cos(u*TAU)*.272*v),
+		barrel,Vector3(-side,0,0),48,1)
 	for spoke: int in range(5):
 		for fork: float in [-1.0,1.0]:
 			var base: float = spoke*TAU/5.0
-			CompactKitSurface.solid(root,KEY+"forged-spoke"+str(side)+str(spoke)+str(fork),func(u: float,v: float) -> Vector3:
-				var r: float = lerpf(0.061,0.236,u)
+			# The hub and the rim enclose both ends of the forged spoke.
+			var surface := func(u: float,v: float) -> Vector3:
+				var r: float = lerpf(0.061,0.240,u)
 				var angle: float = base+fork*(0.055+0.095*smoothstep(0.1,1.0,u))+0.055*sin(u*PI)
 				var breadth: float = lerpf(0.012,0.009,u)
-				var x: float = lerpf(0.119,0.153,pow(u,0.72))
+				var x: float = lerpf(0.124,0.151,pow(u,0.72))
 				var section: Array[Vector2] = [Vector2(-breadth,-0.008),Vector2(breadth,-0.008),Vector2(breadth,0.006),Vector2(-breadth,0.006)]
 				var q: Vector2 = CompactKitSurface.contour(section,v,0.002)
-				return Vector3(side*(x+q.y),sin(angle)*r+cos(angle)*q.x,cos(angle)*r-sin(angle)*q.x),alloy,16,8)
+				return Vector3(side*(x+q.y),sin(angle)*r+cos(angle)*q.x,cos(angle)*r-sin(angle)*q.x)
+			var normal_at := func(u: float,v: float) -> Vector3:
+				var along: Vector3 = surface.call(minf(1,u+0.0001),v) - surface.call(maxf(0,u-0.0001),v)
+				var across: Vector3 = surface.call(u,fposmod(v+0.0001,1.0)) - surface.call(u,fposmod(v-0.0001,1.0))
+				return along.cross(across).normalized()*side
+			_patch(root,"forged-spoke"+str(side)+str(spoke)+str(fork),surface,alloy,Vector3.ZERO,6,8,[],normal_at,3)
 	var hub := CompactKits._cylinder(root,0.072,0.025,Vector3(side*0.126,0,0),alloy,32)
 	hub.rotation.z = PI*0.5
 	for bolt: int in range(5):

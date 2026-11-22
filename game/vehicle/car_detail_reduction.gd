@@ -79,7 +79,7 @@ static func groups(car: CarVisual, holders: Variant=null) -> Array:
 			var material: Material=part.get_active_material(surface)
 			state[surface]=["other",material.resource_path if material!=null else "",material.get_class() if material!=null else "none"]
 			if material is ShaderMaterial and material.shader!=null:
-				state[surface].append(material.shader.code.sha256_text())
+				state[surface].append(preload("res://vehicle/car_surface_shader_allowlist.gd").frame_signature(material.shader))
 		var source: String=mesh_key(part.mesh)
 		var protected_part: bool=part.top_level or part in car.brake_lights or part in car.front_wheels or part in car.rear_wheels or part in car.rolling_wheels
 		protected_part=protected_part or frame.global_transform.basis.determinant()<=0.0 or part.visibility_range_begin!=0.0 or part.visibility_range_end!=0.0

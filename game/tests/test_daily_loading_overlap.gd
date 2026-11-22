@@ -192,8 +192,8 @@ func run() -> void:
 				var event_page: EventPage
 				if mutation.begins_with("event_"):
 					event_page = EventPage.new(); app.add_child(event_page)
-					app._selected_preparation_track = track
-					app._selected_preparation_event = {"kind":"daily","page":weakref(event_page),"pin":Preparation.Event.pin(app,"daily",event_page),"expires":Time.get_ticks_msec()+100000}
+					app._selection_controller()._track = track
+					app._selection_controller()._event = {"kind":"daily","page":weakref(event_page),"pin":Preparation.Event.pin(app,"daily",event_page),"expires":Time.get_ticks_msec()+100000}
 				if mutation == "source": track.metadata.cloud_entry = {"id":"test","version_id":"daily-overlap","content_hash":"original"}
 				if mutation == "day": client.response.data.day += 1
 				if mutation == "failure": client.response.ok = false

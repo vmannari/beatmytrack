@@ -22,10 +22,9 @@ func run() -> void:
 		await process_frame
 	app._publishing_slots_foreground = false
 	app._garage_preloader.set_process(false)
-	var generation: int = app._selected_preparation_generation
 	app._cancel_selected_preparation()
 	app._cancel_selected_preparation()
-	check(app._selected_preparation_generation == generation+2,"empty cancellation still invalidates every previous generation")
+	check(app.selected_preparation == null,"empty cancellation leaves the selected-track controller cold")
 	var tab := InputEventKey.new()
 	tab.keycode = KEY_TAB
 	tab.physical_keycode = KEY_TAB

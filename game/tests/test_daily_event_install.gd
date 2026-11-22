@@ -29,11 +29,11 @@ func run() -> void:
 	var entry: Dictionary={"id":"cloud_daily_selected","track_id":"daily_selected","version_id":"00000000-0000-4000-8000-000000000001","content_hash":body.sha256_text(),"cache_path":path,"name":"Selected Daily","creator":"Fixture","theme":"pine","points":source.points}
 	var page:=Events.Daily.new(); page.entry=entry; page._sample_msec=Time.get_ticks_msec(); app.add_child(page)
 	app._prepare_selected_event("daily",page,entry)
-	app._selected_preparation_event.due=0
+	app._selection_controller()._event.due=0
 	var deadline: int=Time.get_ticks_msec()+45000
-	while app._selected_preparation_pending and Time.get_ticks_msec()<deadline: await process_frame
+	while app._selection_controller()._pending and Time.get_ticks_msec()<deadline: await process_frame
 	var prepared: NativeTrack=app.selected_track
-	check(not app._selected_preparation_pending and prepared!=null and not prepared.metadata.get("metadata_only",false),"Daily prepares before its race tap")
+	check(not app._selection_controller()._pending and prepared!=null and not prepared.metadata.get("metadata_only",false),"Daily prepares before its race tap")
 	check(app._selected_event_track(entry)==prepared,"Daily handler selects the hydrated exact object")
 	await app._start_race(prepared,false,false,{},null,{"day":page._server_now/86400,"version_id":entry.version_id})
 	check(app.game!=null and app.game.preparation_complete,"selected Daily reaches the actual native Game")

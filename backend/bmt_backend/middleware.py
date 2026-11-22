@@ -5,8 +5,6 @@ import hashlib
 import logging
 import threading
 import time
-import uuid
-import zlib
 from collections import OrderedDict
 from contextlib import AsyncExitStack, nullcontext
 from functools import lru_cache
@@ -18,18 +16,16 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse
 from starlette.routing import compile_path, get_route_path
 
 from .client_address import ClientAddress, anonymous_network
-from .identity_models import RateBucket
-
-DISCOVERY_BODY_STALL_SECONDS = 2.0
-CONTROL_BODY_SECONDS = 5.0
-CONTROL_BODY_STALL_SECONDS = 2.0
 from .discovery_guard import costly
+from .identity_models import RateBucket
 from .json_data import parse_json as parse_body
 from .observability import dependency_failure, failure_site
+from .request_body import BoundedBody
+from .request_lifetime import RequestLeases
+from .request_response import RequestResponse
 from .security import digest
 
 log = logging.getLogger("bmt.requests")
@@ -347,47 +343,13 @@ class RequestBoundary:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         started = time.monotonic()
-        request_id = str(uuid.uuid4())
-        scope.setdefault("state", {})["request_id"] = request_id
-        status = 500
-        response_started = False
-        acquired = False
-        acquired_pool = None
-        discovery_receiving = False
-        discovery_network_receive_key = None
-        discovery_receive_key = None
+        response = RequestResponse(scope, receive, send)
+        request_id = response.request_id
+        response_send = response.send
+        error = response.error
+        leases = RequestLeases(self, scope)
         identity_admitted = False
-        control_receive_key = None
-        body_complete = False
-        wire_bytes, decoded_bytes, response_bytes = 0, 0, 0
-
-        async def response_send(message):
-            nonlocal status, response_bytes, response_started
-            if message["type"] == "http.response.start":
-                response_started = True
-                status = message["status"]
-                message["headers"] += [
-                    (b"x-request-id", request_id.encode()),
-                    (b"x-content-type-options", b"nosniff"),
-                ]
-                if not body_complete and scope.get("http_version") in ("1.0", "1.1"):
-                    # Rejections before draining a body must also release the
-                    # transport slot, even if the sender keeps its socket open.
-                    message["headers"].append((b"connection", b"close"))
-                if not any(name.lower() == b"x-server-time" for name, _ in message["headers"]):
-                    message["headers"].append((b"x-server-time", str(int(time.time())).encode()))
-                if not any(name.lower() == b"cache-control" for name, _ in message["headers"]):
-                    message["headers"].append((b"cache-control", b"no-store"))
-                if status in (429, 503) and not any(name.lower() == b"retry-after" for name, _ in message["headers"]):
-                    message["headers"].append((b"retry-after", b"60" if status == 429 else b"5"))
-            elif message["type"] == "http.response.body":
-                response_bytes += len(message.get("body",b""))
-            await send(message)
-
-        async def error(code, message, headers=None):
-            return await JSONResponse({"detail": message, "request_id": request_id}, status_code=code, headers=headers)(
-                scope, receive, response_send
-            )
+        body_reader = BoundedBody()
 
         async def database_error(exc):
             dependency_failure(log, exc, request_id, "database")
@@ -525,12 +487,12 @@ class RequestBoundary:
                 limit = min(limit, 16384)
                 try:
                     await asyncio.wait_for(self.discovery_receivers.acquire(), timeout=0.1)
-                    discovery_receiving = True
-                    discovery_receive_key = ("player", scope["state"]["budget_player_id"]) if identity_admitted else ("peer", peer)
-                    if discovery_receive_key in self.discovery_receiving_keys:
-                        discovery_receive_key = None
+                    leases.discovery_receiving = True
+                    leases.discovery_receive_key = ("player", scope["state"]["budget_player_id"]) if identity_admitted else ("peer", peer)
+                    if leases.discovery_receive_key in self.discovery_receiving_keys:
+                        leases.discovery_receive_key = None
                         return await error(503, "DISCOVERY_UPLOAD_BUSY", {"Retry-After": "1"})
-                    self.discovery_receiving_keys.add(discovery_receive_key)
+                    self.discovery_receiving_keys.add(leases.discovery_receive_key)
                     if not identity_admitted:
                         receive_network = anonymous_network(peer)
                         if (self.discovery_anonymous_receiving >= 4
@@ -538,24 +500,24 @@ class RequestBoundary:
                             return await error(503, "DISCOVERY_UPLOAD_BUSY", {"Retry-After": "1"})
                         self.discovery_anonymous_receiving += 1
                         self.discovery_network_receivers[receive_network] = self.discovery_network_receivers.get(receive_network, 0)+1
-                        discovery_network_receive_key = receive_network
+                        leases.discovery_network_receive_key = receive_network
                 except (asyncio.TimeoutError, TimeoutError):
                     return await error(503, "REQUEST_VALIDATION_BUSY")
             elif upload:
                 try:
-                    acquired_pool = (self.telemetry_parsers if path == "/v1/telemetry/batches" else
+                    leases.acquired_pool = (self.telemetry_parsers if path == "/v1/telemetry/batches" else
                                      self.discovery_parsers if discovery
                                      else self.parsers)
-                    await asyncio.wait_for(acquired_pool.acquire(), timeout=0.1)
-                    acquired = True
+                    await asyncio.wait_for(leases.acquired_pool.acquire(), timeout=0.1)
+                    leases.acquired = True
                 except (asyncio.TimeoutError, TimeoutError):
                     return await error(503, "REQUEST_VALIDATION_BUSY")
             control = body_allowed and not upload
             prefetched = None
             if control:
-                control_receive_key = self.acquire_control_receiver(peer,
+                leases.control_receive_key = self.acquire_control_receiver(peer,
                     scope["state"].get("budget_player_id") if identity_admitted else None)
-                if control_receive_key is None:
+                if leases.control_receive_key is None:
                     # A complete, already buffered request must still work when
                     # another sender behind the same NAT holds its receive slots.
                     # Give it only one event and a 20ms wait; never wait for a tail.
@@ -565,58 +527,30 @@ class RequestBoundary:
                         return await error(503, "CONTROL_UPLOAD_BUSY", {"Retry-After": "1"})
                     if prefetched["type"] != "http.request" or prefetched.get("more_body", False):
                         return await error(503, "CONTROL_UPLOAD_BUSY", {"Retry-After": "1"})
-            inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding == b"gzip" else None
-            body = bytearray()
-            wire_bytes = 0
             try:
-                body_deadline = time.monotonic() + (CONTROL_BODY_SECONDS if control else 5 if small_discovery else 30)
-                while True:
-                    remaining = max(0, body_deadline - time.monotonic())
-                    stall = CONTROL_BODY_STALL_SECONDS if control else DISCOVERY_BODY_STALL_SECONDS if discovery else remaining
-                    if prefetched is not None:
-                        message, prefetched = prefetched, None
-                    else:
-                        message = await asyncio.wait_for(receive(), min(stall, remaining))
-                    if message["type"] == "http.disconnect":
-                        return
-                    chunk = message.get("body", b"")
-                    if chunk and not body_allowed:
-                        return await error(400, "REQUEST_BODY_NOT_ALLOWED")
-                    wire_bytes += len(chunk)
-                    if wire_bytes > limit:
-                        return await error(413, "PAYLOAD_TOO_LARGE")
-                    if inflater is not None:
-                        try:
-                            chunk = inflater.decompress(chunk, limit-len(body)+1)
-                        except zlib.error:
-                            return await error(400, "INVALID_GZIP")
-                    body.extend(chunk)
-                    if health and body:
-                        return await error(400, "HEALTH_REQUEST_BODY_NOT_ALLOWED")
-                    if len(body) > limit:
-                        return await error(413, "PAYLOAD_TOO_LARGE")
-                    if not message.get("more_body", False):
-                        body_complete = True
-                        break
-            except (asyncio.TimeoutError, TimeoutError):
-                return await error(408, "REQUEST_BODY_TIMEOUT")
-            if inflater is not None and (not inflater.eof or inflater.unused_data or inflater.unconsumed_tail):
-                return await error(400, "INVALID_GZIP")
-            decoded_bytes = len(body)
-            self.release_control_receiver(control_receive_key)
-            control_receive_key = None
+                body = await body_reader.read(receive, encoding=encoding, limit=limit, body_allowed=body_allowed,
+                    health=health, control=control, discovery=discovery, small_discovery=small_discovery,
+                    prefetched=prefetched)
+            except HTTPException as denied:
+                response.body_complete = body_reader.complete
+                return await error(denied.status_code, denied.detail, denied.headers)
+            if body is None:
+                return
+            response.body_complete = body_reader.complete
+            self.release_control_receiver(leases.control_receive_key)
+            leases.control_receive_key = None
             if small_discovery:
                 try:
-                    acquired_pool = self.discovery_small_parsers
-                    await asyncio.wait_for(acquired_pool.acquire(), timeout=0.1)
-                    acquired = True
+                    leases.acquired_pool = self.discovery_small_parsers
+                    await asyncio.wait_for(leases.acquired_pool.acquire(), timeout=0.1)
+                    leases.acquired = True
                 except (asyncio.TimeoutError, TimeoutError):
                     return await error(503, "REQUEST_VALIDATION_BUSY")
                 self.discovery_receivers.release()
-                self.discovery_receiving_keys.discard(discovery_receive_key)
-                self.release_anonymous_receiver(discovery_network_receive_key)
-                discovery_network_receive_key = None
-                discovery_receiving = False
+                self.discovery_receiving_keys.discard(leases.discovery_receive_key)
+                self.release_anonymous_receiver(leases.discovery_network_receive_key)
+                leases.discovery_network_receive_key = None
+                leases.discovery_receiving = False
             if body:
                 if headers.get(b"content-type", b"").split(b";")[0].strip().lower() != b"application/json":
                     return await error(415, "JSON_REQUIRED")
@@ -663,24 +597,11 @@ class RequestBoundary:
             # Exception text/traceback can contain credentials or submitted
             # values. The structured logger keeps only its type and request ID.
             log.error("request_failed", extra={"request_id": request_id, "exception_type": type(exc).__name__, "failure_site": failure_site(exc)})
-            if response_started:
+            if response.response_started:
                 raise
             return await error(500, "INTERNAL_ERROR")
         finally:
-            self.release_control_receiver(control_receive_key)
-            # Include Pydantic validation, the endpoint, storage and response
-            # serialization: releasing after json.loads did not bound live trees.
-            scope.get("state", {}).pop("bounded_json", None)
-            if scope.get("state", {}).pop("discovery_query_admitted", False):
-                self.discovery_queries.release()
-            if acquired:
-                acquired_pool.release()
-            if discovery_receiving:
-                self.discovery_receivers.release()
-                self.discovery_receiving_keys.discard(discovery_receive_key)
-                self.release_anonymous_receiver(discovery_network_receive_key)
-            if scope.get("state", {}).pop("discovery_search_admitted", False):
-                self.discovery_expensive.release()
+            leases.release()
             # Template paths only: never log ID tokens, credentials, raw paths or query strings.
             self.http_costs.observe(
                     {
@@ -688,10 +609,10 @@ class RequestBoundary:
                         "request_id": request_id,
                         "method": scope["method"],
                         "route": self.route_template(scope),
-                        "status": status,
+                        "status": response.status,
                         "duration_ms": round((time.monotonic() - started) * 1000, 2),
-                        "request_wire_bytes":wire_bytes,
-                        "request_decoded_bytes":decoded_bytes,
-                        "response_wire_bytes":response_bytes,
+                        "request_wire_bytes":body_reader.wire_bytes,
+                        "request_decoded_bytes":body_reader.decoded_bytes,
+                        "response_wire_bytes":response.response_bytes,
                     }
             )

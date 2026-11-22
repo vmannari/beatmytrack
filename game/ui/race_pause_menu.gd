@@ -166,7 +166,7 @@ func _help() -> void:
 func _settings() -> void:
 	close_settings()
 	drawer.hide()
-	settings_overlay = preload("res://ui/race_settings_overlay.gd").new()
+	settings_overlay = load("res://ui/race_settings_overlay.gd").new()
 	settings_overlay.game = hud.get_parent()
 	settings_overlay.closed.connect(show_main)
 	add_child(settings_overlay)

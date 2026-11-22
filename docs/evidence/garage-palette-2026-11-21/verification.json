@@ -1,0 +1,410 @@
+{
+  "requirements": {
+    "GP01": "Restore the earlier dark Garage palette.",
+    "GP02": "Keep the Garage within its existing object geometry budget."
+  },
+  "appearance": "Restored the earlier wall, shutter, pegboard, cabinet, floor and turntable colours. Removed the painted wall, shutter and floor graphics and the contrasting turntable collar. Retained the current lighting and the softer floor and turntable surfaces.",
+  "changed_sources": [
+    "game/ui/garage_environment.gd",
+    "game/ui/garage_furnishings.gd",
+    "game/ui/garage_surface_finish.gdshader",
+    "game/ui/garage_floor.gdshader",
+    "game/ui/garage_deck.gdshader"
+  ],
+  "prepared_assets": [
+    "game/assets/garage/workshop_v1.scn",
+    "game/assets/garage/workshop_v1.reduction.json",
+    "game/assets/garage/workshop_v1.provenance.json",
+    "game/assets/garage/previews_v1/provenance.json",
+    "game/assets/garage/selection_portraits_v1/provenance.json",
+    "game/core/build_identity.gd",
+    "game/project.godot"
+  ],
+  "comparison": "comparison.jpg",
+  "source_checkpoint": "build/garage-palette-2026-11-21/palette.bundle",
+  "geometry": {
+    "workshop_triangles": 17304,
+    "turntable_triangles": 1816,
+    "floor_and_contact_triangles": 14,
+    "total_triangles": 19134,
+    "workshop_mesh_instances": 109,
+    "workshop_unique_meshes": 96,
+    "mesh_arrays_transforms_and_lods_identical": true
+  },
+  "device_testing": "Physical Android testing was not performed.",
+  "byte_identical_baked_pngs": 15,
+  "identical_reduction_mesh_records": true,
+  "runs": {
+    "bake-workshop": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/bake_garage_architecture.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\bake-workshop",
+        "--output=res://assets/garage"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [
+        "game/assets/garage/workshop_v1.scn"
+      ],
+      "summary": [
+        "GARAGE_ARCHITECTURE_BAKE 0"
+      ],
+      "diagnostics": []
+    },
+    "budget": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/test_garage_environment_budget.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\budget",
+        "--reference-room=res://../build/garage-palette-2026-11-21/original/workshop_v1.scn"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "GARAGE_ENVIRONMENT_BUDGET 82 checks, 0 failures; workshop=17304 pedestal=1816 total=19134"
+      ],
+      "diagnostics": []
+    },
+    "geometry": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://../build/garage-palette-2026-11-21/compare_room.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\geometry"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "ROOM_COMPARISON before={ \"mesh_instances\": 109, \"unique_meshes\": 96, \"material_batches\": 103, \"lights\": 6 } after={ \"mesh_instances\": 109, \"unique_meshes\": 96, \"material_batches\": 103, \"lights\": 6 } identical_geometry=true identical_lods=true"
+      ],
+      "diagnostics": []
+    },
+    "reduction": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/test_garage_mesh_reduction.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\reduction"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "GARAGE_MESH_REDUCTION 494 checks, 0 failures"
+      ],
+      "diagnostics": []
+    },
+    "parser": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/check_model_refinement_parse.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\parser"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "PRODUCTION_PARSE 608 scripts, 0 failures"
+      ],
+      "diagnostics": []
+    },
+    "catalog": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://../scripts/bake_garage_previews.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\catalog",
+        "--output=res://assets/garage/previews_v1"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [],
+      "diagnostics": []
+    },
+    "portraits": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/bake_garage_selection_portraits.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\portraits"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "GARAGE_SELECTION_PORTRAITS 6 pictures, 24045 stable inputs"
+      ],
+      "diagnostics": []
+    },
+    "opening-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_garage_opening_reflections.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\opening-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "checks": 18,
+      "failures": 0,
+      "summary": [
+        "REFLECTION_PIXELS deck=46322 floor=22891"
+      ],
+      "diagnostics": []
+    },
+    "opening-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_garage_opening_reflections.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\opening-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "checks": 18,
+      "failures": 0,
+      "summary": [
+        "REFLECTION_PIXELS deck=43568 floor=22891"
+      ],
+      "diagnostics": []
+    },
+    "selection-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_garage_reflection_alignment.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\selection-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "checks": 50,
+      "failures": 0,
+      "summary": [],
+      "diagnostics": [
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/compact.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/electric.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/forklift.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/hovercraft.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/kart.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/super_rally.png'. Instead, import the image file as an Image resource and load it normally as a resource."
+      ]
+    },
+    "selection-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_garage_reflection_alignment.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\selection-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "checks": 50,
+      "failures": 0,
+      "summary": [],
+      "diagnostics": [
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/compact.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/electric.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/forklift.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/hovercraft.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/kart.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/super_rally.png'. Instead, import the image file as an Image resource and load it normally as a resource."
+      ]
+    },
+    "app-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_shared_car_pictures.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\app-gl",
+        "--evidence-root=C:/Codes/Godot/Beat my track/build/garage-palette-2026-11-21/app-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "checks": 69,
+      "failures": 0,
+      "summary": [],
+      "diagnostics": []
+    },
+    "app-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_shared_car_pictures.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-palette-2026-11-21\\app-mobile",
+        "--evidence-root=C:/Codes/Godot/Beat my track/build/garage-palette-2026-11-21/app-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "checks": 69,
+      "failures": 0,
+      "summary": [],
+      "diagnostics": []
+    }
+  },
+  "provenance_checks": {
+    "python scripts/check_garage_workshop.py": "GARAGE_WORKSHOP: exact scene and reduction plan, 29 current source hashes",
+    "python scripts/check_garage_previews.py": "GARAGE_PREVIEWS: 6 exact native images, 179 current source hashes",
+    "python scripts/check_garage_selection_pictures.py": "GARAGE_SELECTION_PICTURES {\"pictures\": 6, \"revision\": \"691760f39c17fe44276ac908a9fafd9e89ad21a840885f4606c28bf5bd144df9\", \"stable_bake_inputs\": 24045}"
+  }
+}

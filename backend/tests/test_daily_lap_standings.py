@@ -2,9 +2,9 @@ import pytest
 from test_daily_standings import auth, auth_app, feature, finish  # noqa: F401
 from test_daily_standings import daily as daily_fixture
 
+from bmt_backend.board_reads import board_manifest
 from bmt_backend.histogram_population import HistogramPopulation
 from bmt_backend.identity_models import Player
-from bmt_backend.runs import board_manifest
 from bmt_backend.track_models import digest
 from bmt_backend.track_of_day import step
 
@@ -125,3 +125,68 @@ def test_expanded_neighbours_fill_six_slots_at_both_edges(daily, monkeypatch, si
         assert data["player"]["time_ticks"] == 24
         assert data["comparison"]["candidate_ticks"] == candidate
         assert data["next_cursor"] is None
+
+
+@pytest.mark.parametrize("growing_snapshot", [False, True], ids=["compact", "growth"])
+def test_compact_next_page_seeks_without_rebuilding_frequencies(daily, monkeypatch, sign_in, growing_snapshot):
+    from sqlalchemy import event
+
+    from bmt_backend.daily_standings_models import DailyBest
+    from bmt_backend.daily_verified_laps import manifest
+    from bmt_backend.track_models import Board
+    d = daily
+    params = prepare(d, monkeypatch)
+    for name, ticks in (("Alice", 120), ("Bob", 100), ("Carol", 150)):
+        finish(d, ticks, name)
+    pinned = board_manifest(d.version, "compact")
+    daily_manifest = manifest(pinned, d.day)
+    day_board = digest({"version_id": d.version.id, **daily_manifest})
+    player = sign_in("DailyOnly")["player"]["id"]
+    with d.factory() as session:
+        session.add(Board(id=day_board, version_id=d.version.id, vehicle_id="compact", manifest=daily_manifest))
+        session.flush()
+        session.add(DailyBest(day=d.day, board_id=day_board, player_id=player, run_id="daily",
+                              time_ticks=22, achieved_at=d.day*86400))
+        session.commit()
+    grid = {"board_id": digest({"version_id": d.version.id, **pinned, "comparison_population": "all"})}
+    if growing_snapshot:
+        monkeypatch.setattr("bmt_backend.daily_verified_laps.SNAPSHOT_OWN_LIMIT", 3)
+        reference = [(d.identities[name]["player"]["id"], ticks)
+                     for name, ticks in (("Alice", 24), ("Bob", 20), ("Carol", 30))]
+        laps = HistogramPopulation.from_rows(reference, grid)
+    else:
+        laps = HistogramPopulation.from_frequencies([], own=None, stored_grid=grid)
+    monkeypatch.setattr("bmt_backend.histogram_snapshots.load_snapshot", lambda *args: ("fixed", {}, (laps, laps)))
+    path = "/v1/track-of-the-day/lap-standings"
+    def page(**extra):
+        return d.client.get(path, params={**params, "limit": 1, **extra})
+    first = page().json()
+    assert first["population"] == 4 and first["items"][0]["time_ticks"] == 20
+    queries = []
+    def capture(_conn, _cursor, sql, values, _ctx, _many):
+        if sql.lstrip().upper().startswith("SELECT") and "track_of_day_bests" in sql:
+            queries.append((sql, values))
+    event.listen(d.app.state.engine, "before_cursor_execute", capture)
+    try:
+        second = page(cursor=first["next_cursor"]).json()
+    finally:
+        event.remove(d.app.state.engine, "before_cursor_execute", capture)
+    assert [row["time_ticks"] for row in second["items"]] == [22]
+    assert len(queries) == 2
+    assert all("GROUP BY" not in sql and "LIMIT" in sql for sql, _ in queries)
+    with d.factory() as session:
+        if session.bind.dialect.name == "postgresql":
+            conn = session.connection()
+            # The tiny fixture fits on a single page. Check the available seek plans.
+            conn.exec_driver_sql("SET LOCAL enable_seqscan=off")
+            plans = [str(conn.exec_driver_sql("EXPLAIN " + sql, values).all()) for sql, values in queries]
+            assert any("ix_lap" in plan or "ix_news_lap_rank" in plan for plan in plans), plans
+            assert any("ix_daily_best_order" in plan for plan in plans), plans
+        session.get(DailyBest, (d.day, day_board, player)).time_ticks = 18
+        session.commit()
+    assert page(cursor=first["next_cursor"]).status_code == 422
+    assert page().json()["items"][0]["time_ticks"] == 18
+    with d.factory() as session:
+        session.get(Player, player).disabled = True
+        session.commit()
+    assert page().json()["population"] == 3

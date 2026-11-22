@@ -8,6 +8,7 @@ from .db import Base
 class DailyBest(Base):
     __tablename__ = "track_of_day_bests"
     __table_args__ = (Index("ix_daily_best_order", "day", "board_id", "time_ticks", "player_id"),
+                      Index("ix_daily_best_owner_board", "player_id", "board_id"),
                       CheckConstraint("time_ticks > 0 AND time_ticks <= 216000"))
     day: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     board_id: Mapped[str] = mapped_column(ForeignKey("boards.id"), primary_key=True)

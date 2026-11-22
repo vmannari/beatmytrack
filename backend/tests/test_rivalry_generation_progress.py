@@ -260,8 +260,7 @@ def test_publication_verifies_without_cancelling_the_owned_background_task(drive
     from bmt_backend.community import TERMS_VERSION
 
     app = drivers.app
-    app.state.settings = dataclasses.replace(app.state.settings, local_drafts_only=True,
-        godot_bin="isolated-controlled-generator")
+    app.state.settings = dataclasses.replace(app.state.settings, godot_bin="isolated-controlled-generator")
     accepted = drivers.client.post("/v1/community/terms", json={"version": TERMS_VERSION, "accepted": True},
                                    headers=auth(drivers.login))
     assert accepted.status_code == 200, accepted.text

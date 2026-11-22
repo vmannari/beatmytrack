@@ -6,9 +6,9 @@ static func build(node: Node3D, kit: Node, scale: float) -> void:
 	node.set_meta("burning_barrel_scale",scale)
 	if drum==null:
 		var tool:=SurfaceTool.new(); tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		CreatorPropVisual.append(tool,kit,"burning_barrel",Vector3.ZERO,1,0)
+		load("res://track/creator_prop_visual.gd").append(tool,kit,"burning_barrel",Vector3.ZERO,1,0)
 		tool.index(); drum=PropGeometry.commit(tool)
-	var body:=MeshInstance3D.new(); body.name="BurningDrum"; body.mesh=drum; body.material_override=PropNight.material()
+	var body:=MeshInstance3D.new(); body.name="BurningDrum"; body.mesh=drum; body.material_override=load("res://track/prop_night.gd").material()
 	body.scale=Vector3.ONE*scale; body.position.y=-0.55*scale
 	node.add_child(body)
 	var origin: Vector3=node.get_meta("prop_origin",node.position)

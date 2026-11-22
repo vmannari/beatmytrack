@@ -30,8 +30,18 @@ var race_road_packet: Dictionary = {}
 var persist_road_meshes: bool = true
 var cache_race_world: bool = false
 var persist_race_world: bool = true
+var _bundled_entry: Dictionary = {}
 var _world_disk_id: String = ""
+var _world_identity_job: RefCounted
 var world_built: bool = false
+
+func take_identity_job() -> RefCounted:
+	var job: RefCounted = _world_identity_job
+	_world_identity_job = null
+	return job
+
+func _exit_tree() -> void:
+	if _world_identity_job != null: _world_identity_job.cancel()
 
 func _build_is_current() -> bool:
 	return is_inside_tree() and (not build_current.is_valid() or build_current.call())
@@ -85,11 +95,11 @@ func update_light_props(state: VehicleState) -> void:
 		if desert_relief != null: at.y += desert_relief.height(Vector2(row[0],row[1]))
 		if node.position != at: node.position = at
 		if node.has_meta("burning_barrel_scale"): BurningBarrelVisual.present(node,row,at.y-0.014)
-		elif node.has_meta("breakable_kind"): BreakablePropVisual.present(node,row,integrity)
+		elif node.has_meta("breakable_kind"): preload("res://track/breakable_prop_state.gd").present(node,row,integrity)
 		else: node.rotation.z = float(row[4])*0.9
-	var fire: NightPropEffects=get_node_or_null("NightPropEffects")
+	var fire: Node=get_node_or_null("NightPropEffects")
 	if fire!=null: fire.sync_barrels(light_instances,state)
-	BreakablePropVisual.update_debris(self,state)
+	preload("res://track/breakable_prop_state.gd").update_debris(self,state)
 
 func restore(track: NativeTrack, bridge: BridgePresentation, menu_slices: bool = false) -> bool:
 	ground_support = bridge.road_surface
@@ -101,21 +111,35 @@ func restore(track: NativeTrack, bridge: BridgePresentation, menu_slices: bool =
 	colors = TrackTheme.palette(theme_id)
 	set_meta("spatial_mask_budget_bytes",track.cells.size()*(20 if desert_relief != null else 16))
 	var visual_version: String = VERSION if partition_static_meshes and uniform_terrain_regions else VERSION+"/"+str(partition_static_meshes)+"/"+str(uniform_terrain_regions)
-	var world_key: Array = [track.content_hash,visual_version,ContactShading.VERSION,CreatorPropVisual.VERSION,theme_id,colors,partition_night_ground]
+	var world_key: Array = [track.content_hash,visual_version,ContactShading.VERSION,preload("res://track/track_visual_identity.gd").PROP_VERSION,theme_id,colors,partition_night_ground]
 	var world_options: Array = [scenery_lods,piece_road_materials,preserve_relief_surfaces,_suppress_night_fx,VisualGeometry.optimize_model_geometry]
 	world_key.append(world_options)
 	var reuse_world: bool = cache_race_world and not editor_preview
 	if reuse_world:
 		var identity_started: int = Time.get_ticks_usec() if profile_build else 0
 		_world_disk_id = ""
-		if persist_race_world and persist_road_meshes:
+		var resident: bool = PREPARED_WORLDS.has_key(world_key)
+		if not resident and persist_race_world and persist_road_meshes:
+			var began: int = Time.get_ticks_usec() if profile_build else 0
+			_bundled_entry = preload("res://race/bundled_race_world.gd").read(track,world_key)
+			if profile_build:
+				build_costs.bundled_world_hit = not _bundled_entry.is_empty()
+				build_costs.bundled_world_read_us = Time.get_ticks_usec()-began
+		identity_started = Time.get_ticks_usec() if profile_build else 0
+		if persist_race_world and persist_road_meshes and not resident and _bundled_entry.is_empty():
 			var disk = load("res://track/prepared_world_disk_cache.gd")
-			_world_disk_id = await disk.identity_cooperative(world_key,world_options,self) if _menu_slices else disk.identity(world_key,world_options)
+			_world_identity_job = disk.start_identity_on_empty_cache(world_key,self) if _menu_slices else null
+			if _world_identity_job == null:
+				_world_disk_id = await disk.identity_cooperative(world_key,world_options,self) if _menu_slices else disk.identity(world_key,world_options)
 		if _menu_slices and not _build_is_current(): return false
 		if profile_build: build_costs.world_disk_identity_us = Time.get_ticks_usec()-identity_started
 		var restored: bool = await PREPARED_WORLDS.restore_cooperative(world_key,self) if _menu_slices else PREPARED_WORLDS.restore(world_key,self)
+		_bundled_entry = {}
 		if _menu_slices and not _build_is_current(): return false
 		if restored:
+			if _world_identity_job != null:
+				_world_identity_job.cancel()
+				_world_identity_job = null
 			race_road_packet = {}
 			world_built = true
 			return true

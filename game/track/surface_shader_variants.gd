@@ -18,6 +18,28 @@ static var cache: Dictionary = {}
 static var prepared_keys: Dictionary = {}
 static var _include_sources: Array[String] = []
 static var _include_revision: int = 0
+static var _packaged_sources: Dictionary = {}
+static var _checked_program_bank: bool = false
+
+static func use_race_programs() -> void:
+	if _checked_program_bank: return
+	_checked_program_bank = true
+	var bundle = preload("res://race/bundled_race_world.gd")
+	var method: String = bundle.native_renderer()
+	if method.is_empty(): return
+	var own_source: String = "res://track/surface_shader_variants.gd"
+	if FileAccess.file_exists(own_source):
+		if FileAccess.get_file_as_string(own_source).trim_prefix("\ufeff").replace("\r\n","\n").sha256_text() != bundle.CATALOG.SPECIALIZER_HASH: return
+	elif not bundle.sources_current(): return
+	var path: String = "res://race/baked_worlds/programs-"+method+".res"
+	if not ResourceLoader.exists(path): return
+	var bank: Resource = load(path)
+	if bank == null: return
+	var includes: Array[String] = []
+	for include: ShaderInclude in INCLUDES.values(): includes.append(include.code)
+	if bank.get_meta("includes","") == "\n".join(includes).sha256_text():
+		_packaged_sources = bank.get_meta("sources",{})
+
 static var preparations: int = 0
 static var prepared_hits: int = 0
 
@@ -43,6 +65,7 @@ static func specialize(material: ShaderMaterial, use_prepared: bool = true, fold
 	var include_sources: Array[String] = []
 	for include: ShaderInclude in INCLUDES.values(): include_sources.append(include.code)
 	if include_sources != _include_sources:
+		if not _include_sources.is_empty(): _packaged_sources.clear()
 		_include_sources = include_sources
 		_include_revision += 1
 		prepared_keys.clear()
@@ -51,6 +74,8 @@ static func specialize(material: ShaderMaterial, use_prepared: bool = true, fold
 	signature.append(material.get_shader_parameter("terrain_region_channel"))
 	signature.append(material.get_shader_parameter("terrain_slots"))
 	var prepared_key: String = str(signature)
+	if use_prepared and not prepared_keys.has(prepared_key) and _packaged_sources.has(prepared_key):
+		_remember_source(prepared_key,_packaged_sources[prepared_key])
 	if use_prepared and prepared_keys.has(prepared_key) and cache.has(prepared_keys[prepared_key]):
 		material.set_meta("surface_dynamic_material",dynamic)
 		material.shader = cache[prepared_keys[prepared_key]] as Shader
@@ -154,6 +179,12 @@ static func specialize(material: ShaderMaterial, use_prepared: bool = true, fold
 		var fixed_names: Array[String] = FLAGS.duplicate()
 		for flag: String in MATERIAL_FLAGS: fixed_names.append("fixed_"+flag)
 		source = preload("res://track/surface_shader_pruning.gd").reduce(source,fixed_names)
+	var key: String = _remember_source(prepared_key,source)
+	material.set_meta("surface_dynamic_material",dynamic)
+	material.shader = cache[key] as Shader
+	if night_wear != null: material.set_shader_parameter("night_asphalt_wear",night_wear)
+
+static func _remember_source(prepared_key: String, source: String) -> String:
 	var key: String = source.sha256_text()
 	if not cache.has(key):
 		var shader := Shader.new()
@@ -164,6 +195,4 @@ static func specialize(material: ShaderMaterial, use_prepared: bool = true, fold
 		cache[key] = shader
 	if prepared_keys.size() >= 64: prepared_keys.erase(prepared_keys.keys()[0])
 	prepared_keys[prepared_key] = key
-	material.set_meta("surface_dynamic_material",dynamic)
-	material.shader = cache[key] as Shader
-	if night_wear != null: material.set_shader_parameter("night_asphalt_wear",night_wear)
+	return key

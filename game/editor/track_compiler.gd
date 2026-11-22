@@ -6,6 +6,7 @@ const VERSION: String = "creator-compiler-27"
 const CELL_SIZE: float = 0.5
 static var bases: Dictionary = {}
 const PREPARED = preload("res://editor/prepared_track_cache.gd")
+const APPEND_RASTER = preload("res://editor/road_append_raster.gd")
 
 
 
@@ -45,26 +46,50 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 	var road_route: PackedVector2Array = road_samples.points
 	var road_widths: PackedFloat32Array = road_samples.widths
 	var section_key: Array = [document.pieces,document.surface,document.theme]
+	var cache_sections: bool = preview_cache.get("enabled",false)
+	var previous_key: Array = preview_cache.get("sections_key",[])
+	var old_sections: Array = preview_cache.get("sections",[])
+	var old_partners: Array = preview_cache.get("section_partners",[])
+	var append_only: bool = previous_key.size() == 3 and old_sections.size() < document.pieces.size() and old_partners.size() == old_sections.size()*2 and previous_key.slice(1) == section_key.slice(1) and previous_key[0] == document.pieces.slice(0,old_sections.size())
+	var changed_sections := PackedInt32Array()
 	var sections: Array[Dictionary] = []
 	var bridges: Array = []
-	if preview_cache.get("sections_key",[]) == section_key:
+	var topology: Dictionary = {}
+	if previous_key == section_key:
 		sections.assign(preview_cache.sections)
 		bridges = preview_cache.bridges.duplicate(true)
 	else:
-		var topology: Dictionary = RoadPieces.prepare_endpoints(document.pieces)
+		topology = RoadPieces.prepare_endpoints(document.pieces)
+		topology.compiled_sections = {}
 		for piece_index: int in range(document.pieces.size()):
 			if _cancelled(cancelled): return null
 			var piece: Dictionary = document.pieces[piece_index]
-			var geometry: Dictionary = RoadPieces.section_geometry(document.pieces,piece_index,topology)
-			sections.append({"points":geometry.points,"widths":geometry.widths,"width":float(piece.width),"bridge":piece.kind == "bridge","surface":RoadPieces.material(piece,document)})
+			var mouth: int = piece_index*2
+			var reused: bool = append_only and piece_index < old_sections.size() and old_partners[mouth] == topology.partners[mouth] and old_partners[mouth+1] == topology.partners[mouth+1]
+			var geometry: Dictionary
+			if reused:
+				geometry = old_sections[piece_index].geometry
+				sections.append(old_sections[piece_index])
+			else:
+				geometry = RoadPieces.section_geometry(document.pieces,piece_index,topology)
+				changed_sections.append(piece_index)
+				var section: Dictionary = {"points":geometry.points,"widths":geometry.widths,"width":float(piece.width),"bridge":piece.kind == "bridge","surface":RoadPieces.material(piece,document)}
+				if cache_sections:
+					var bounds := Rect2(geometry.points[0],Vector2.ZERO)
+					for point: Vector2 in geometry.points: bounds = bounds.expand(point)
+					section.bounds = bounds.grow(_raster_radius(geometry.widths))
+					section.geometry = geometry
+				sections.append(section)
+			topology.compiled_sections[piece_index] = geometry
 			if piece.kind == "bridge":
 				var span: Dictionary = piece.duplicate(true)
 				if RoadPieces.has_materials(document): span.surface = RoadPieces.material(piece,document)
 				else: span.erase("surface")
 				bridges.append(span)
-		if preview_cache.get("enabled",false):
+		if cache_sections:
 			preview_cache.sections_key = section_key.duplicate(true)
-			preview_cache.sections = sections.duplicate(true); preview_cache.bridges = bridges.duplicate(true)
+			preview_cache.sections = sections; preview_cache.bridges = bridges.duplicate(true)
+			preview_cache.section_partners = topology.partners
 	var radius: float = widths[0] * 0.5
 	var extent := Vector2.ZERO
 	for point: Vector2 in route + road_route:
@@ -86,9 +111,38 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 	for object: Dictionary in document.objects:
 		if object.kind in ["dirt","water"]: terrain_objects.append(object)
 	var raster_key: Array = [document.base_track,base.content_hash if base != null else "",grid,extent,cell_size,document.layout,document.pieces,document.surface,document.paint,terrain_objects]
-	if raster_key == preview_cache.get("key",[]):
+	var old_raster: Array = preview_cache.get("key",[])
+	var local: Dictionary = {}
+	if append_only and old_raster.size() == raster_key.size() and old_raster[6] == previous_key[0] and not RoadPieces.has_materials(document):
+		var previous_grid: Vector2i = old_raster[2]
+		if document.paint.is_empty() or preview_cache.paint_exclusion.size() == previous_grid.x*previous_grid.y:
+			local = APPEND_RASTER.plan(raster_key,old_raster,old_sections,sections,changed_sections)
+	if raster_key == old_raster:
 		cells = preview_cache.cells.duplicate()
 		paint_exclusion = preview_cache.get("paint_exclusion",PackedByteArray()).duplicate()
+	elif not local.is_empty():
+		var dirty: Rect2i = local.dirty
+		var patch := PackedInt32Array()
+		patch.resize(dirty.get_area())
+		patch.fill(1)
+		var patch_extent: Vector2 = extent-Vector2(dirty.position)*cell_size
+		var patch_mask := PackedInt32Array()
+		if not document.paint.is_empty(): patch_mask = patch.duplicate()
+		_stamp_objects({"objects":terrain_objects},patch,dirty.size,patch_extent,cell_size,true)
+		var road_kind: int = 2 if document.layout.get("surface",document.surface) == "dirt" else 0
+		if dirty.has_area() and not road_route.is_empty():
+			_raster_road(road_route,road_widths,road_kind,patch,dirty.size,patch_extent,cell_size,true,patch_mask,cancelled)
+		for index: int in local.sections:
+			if _cancelled(cancelled): return null
+			var section: Dictionary = sections[index]
+			_raster_road(section.points,section.widths,2 if section.surface == "gravel" else 0,patch,dirty.size,patch_extent,cell_size,false,patch_mask,cancelled)
+		var patch_exclusion := PackedByteArray()
+		if dirty.has_area() and not document.paint.is_empty():
+			patch_exclusion = _paint(document.paint,patch,dirty.size,patch_extent,cell_size,patch_mask,cancelled)
+		if _cancelled(cancelled): return null
+		cells = APPEND_RASTER.apply(preview_cache.cells,old_raster[2],grid,local,patch,1)
+		if document.paint.is_empty(): paint_exclusion.resize(cells.size())
+		else: paint_exclusion = APPEND_RASTER.apply(preview_cache.paint_exclusion,old_raster[2],grid,local,patch_exclusion,0)
 	else:
 		# A raster hit already has complete cells, and a base track supplies its
 		# own grid. Allocate a fresh filled grid only for an uncached blank map.
@@ -107,10 +161,12 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 		if RoadPieces.has_materials(document): RoadPieces.stamp_materials(document,cells,grid,extent,cell_size,0.0,road_mask,cancelled)
 		paint_exclusion = _paint(document.paint,cells,grid,extent,cell_size,road_mask,cancelled)
 		if _cancelled(cancelled): return null
-		if preview_cache.get("enabled",false):
-			preview_cache.key = raster_key.duplicate(true)
-			preview_cache.cells = cells.duplicate()
-			preview_cache.paint_exclusion = paint_exclusion.duplicate()
+	if preview_cache.get("enabled",false) and raster_key != old_raster:
+		preview_cache.key = raster_key.duplicate(true)
+		preview_cache.cells = cells.duplicate()
+		preview_cache.paint_exclusion = paint_exclusion.duplicate()
+		if preview_cache.get("measure_append",false):
+			preview_cache["append_metrics"] = {"rebuilt_sections":changed_sections.size(),"raster_sections":local.get("sections",sections).size(),"raster_cells":local.dirty.get_area() if not local.is_empty() else cells.size(),"grid_cells":cells.size(),"local":not local.is_empty()}
 	var scenery_cells: PackedInt32Array = cells.duplicate()
 	_stamp_objects(document,cells,grid,extent,cell_size,false)
 	var deck := PackedInt32Array()
@@ -145,7 +201,7 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 		checkpoints.append([center.x-half.x,center.y-half.y,half.x*2.0,half.y*2.0])
 	var forward: Vector2 = (route[1]-route[0]).normalized()
 	var finish_center: Vector2 = route[0]
-	var frame: Dictionary = RoadPieces.road_frame(document.pieces,finish_center,forward)
+	var frame: Dictionary = RoadPieces.road_frame(document.pieces,finish_center,forward,topology)
 	if not frame.is_empty():
 		forward = frame.tangent
 		finish_center = frame.point
@@ -172,12 +228,19 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 	if _cancelled(cancelled): return null
 	var compiled: NativeTrack = NativeTrack.from_data(data,document_hash(document,str(data.provenance.base_hash)),cells,deck,paint_exclusion,cancelled)
 	if _cancelled(cancelled): return null
+	if compiled != null and not topology.is_empty():
+		compiled.set_meta("compiler_road_topology",{"pieces":document.pieces.duplicate(true),"data":topology})
 	if preview_cache.get("enabled",false):
 		PREPARED.remember(document,compiled,preview_cache); PREPARED.trim_auxiliary(preview_cache)
 	return compiled
 
 static func document_hash(document: Dictionary, base_hash: String) -> String:
 	return (VERSION+"\n"+base_hash+"\n"+JSON.stringify(JSON.parse_string(JSON.stringify(document)),"",true)).sha256_text()
+
+static func _raster_radius(widths: PackedFloat32Array) -> float:
+	var maximum: float = 0.0
+	for width: float in widths: maximum = maxf(maximum,width)
+	return maximum*0.5+1.0
 
 
 static func _stamp_perimeter(cells: PackedInt32Array, grid: Vector2i) -> void:
@@ -198,7 +261,7 @@ static func _stamp_perimeter(cells: PackedInt32Array, grid: Vector2i) -> void:
 
 static func _stamp_objects(document: Dictionary, cells: PackedInt32Array, grid: Vector2i, extent: Vector2, cell_size: float, terrain: bool) -> void:
 	for object: Dictionary in document.get("objects",[]):
-		if object.kind in ["tyre_stack","tyre_wall","oil","jump","speed_bump"] or object.kind in CreatorCatalog.DECORATIVE or object.kind in CreatorCatalog.SOFT: continue # Loose stacks are simulated, never baked into a wall.
+		if object.kind in ["tyre_stack","tyre_wall","oil","jump","speed_bump","gravel_trap"] or object.kind in CreatorCatalog.DECORATIVE or object.kind in CreatorCatalog.SOFT: continue # Runtime obstacles and drive-over props leave the underlying road intact.
 		if (object.kind in ["dirt","water"]) != terrain: continue
 		var center := Vector2(object.position[0],object.position[1])
 		var reach: float = CreatorObjects.size_of(object).length()*0.5

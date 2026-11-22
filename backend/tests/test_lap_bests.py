@@ -2,18 +2,18 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from alembic import command
+from historical_race_fixture import upgraded_race_database
 from lap_bests_oracle import legacy_best_lap_times
 from sqlalchemy import delete, event, select
 from test_domains import domain as domain_fixture
 from test_domains import public_course, race, submit, ticket
 
+from bmt_backend.board_reads import best_lap_times, comparison_populations
+from bmt_backend.db import make_session_factory
 from bmt_backend.histogram_snapshots import refresh_all_for_diagnostics, refresh_one
 from bmt_backend.identity_models import Player
 from bmt_backend.lap_bests import backfill_all_for_diagnostics, backfill_one
 from bmt_backend.maintenance import retain
-from bmt_backend.migrate import configuration, upgrade
-from bmt_backend.runs import best_lap_times, comparison_populations
 from bmt_backend.track_models import (
     Board,
     HistogramSnapshot,
@@ -134,27 +134,27 @@ def test_winning_source_retirement_repairs_only_its_driver(domain):
         assert session.get(LapPersonalBest,(board,domain.players["Alice"])).time_ticks == 20
 
 
-def test_migration_bounded_backfill_matches_legacy_and_survives_restart(domain):
+def test_migration_bounded_backfill_matches_legacy_and_survives_restart(domain, tmp_path):
     version,board = public_course(domain)
     race(domain,version,"Alice",frames=20)
     with domain.factory() as session:
         fact(session,board,domain.players["Alice"],laps=[1,19,30,30,45],total=125)
         session.commit()
         expected = sorted(session.execute(select(legacy_best_lap_times(board,session))).all())
-        provenance = session.execute(select(Run.id,Run.status,Run.lap_ticks)).all()
-    command.downgrade(configuration(domain.app.state.engine),"0023_operational_read_indexes")
-    upgrade(domain.app.state.engine)
-    with domain.factory() as session:
-        assert session.execute(select(Run.id,Run.status,Run.lap_ticks)).all()==provenance
-        assert session.get(LapBestState,board).complete is False
-        with pytest.raises(RuntimeError): best_lap_times(board,session)
-    batches=0
-    while backfill_one(domain.factory,limit=1)["worked"]: batches+=1
-    assert batches>=3
-    with domain.factory() as session:
-        assert sorted(session.execute(select(best_lap_times(board,session))).all())==expected
-        assert session.get(LapBestState,board).complete
-    assert backfill_one(domain.factory)["complete"]
+        provenance = session.execute(select(Run.id,Run.status,Run.lap_ticks).order_by(Run.id)).all()
+    with upgraded_race_database(domain, tmp_path, "0023_operational_read_indexes") as engine:
+        factory = make_session_factory(engine)
+        with factory() as session:
+            assert session.execute(select(Run.id,Run.status,Run.lap_ticks).order_by(Run.id)).all()==provenance
+            assert session.get(LapBestState,board).complete is False
+            with pytest.raises(RuntimeError): best_lap_times(board,session)
+        batches=0
+        while backfill_one(factory,limit=1)["worked"]: batches+=1
+        assert batches>=3
+        with factory() as session:
+            assert sorted(session.execute(select(best_lap_times(board,session))).all())==expected
+            assert session.get(LapBestState,board).complete
+        assert backfill_one(factory)["complete"]
 
 
 def test_reset_fences_backfill_and_does_not_revive_retained_artificial_history(domain):

@@ -13,13 +13,17 @@ class HeldRoad extends RefCounted:
 	var result: Variant
 	func cancel() -> void: aborted = true
 
-class TestApp extends "res://core/app.gd":
+class TestCoordinator extends "res://core/features/race.gd":
 	var started_roads: Array = []
 	var use_real_road: bool = false
-	func _start_race_road_job(track: NativeTrack) -> RefCounted:
-		var job: RefCounted = super._start_race_road_job(track) if use_real_road else HeldRoad.new()
+	func run_start_race_road_job(track: NativeTrack) -> RefCounted:
+		var job: RefCounted = super.run_start_race_road_job(track) if use_real_road else HeldRoad.new()
 		started_roads.append(job)
 		return job
+
+class TestApp extends "res://core/app.gd":
+	func _install_feature_resource(path: String, resource: Resource) -> Object:
+		return super._install_feature_resource(path,TestCoordinator if path == "res://core/features/race.gd" else resource)
 
 class HeldCloud extends "res://backend/cloud_tracks.gd":
 	signal release_ticket
@@ -69,10 +73,25 @@ func run() -> void:
 	app.selected_track = track
 	check(NativeTrackVisual.race_roads_need_preparation(track),"fixture requires road preparation")
 	var finished: Dictionary = {"done":false}
+	# First tap starts real CPU work before the held ticket. Later taps exercise
+	# the loaded coordinator with a worker we can keep pending deterministically.
 	launch(track,finished)
 	await wait_ticket(cloud,1)
-	check(app.started_roads.size() == 1 and not app.started_roads[0].done,"road preparation starts before the ticket reply")
-	var first: HeldRoad = app.started_roads[0]
+	var early: RefCounted = app.race_loading.cold_preparation
+	check(early != null and early.job != null,"cold online entry attaches work before the ticket reply")
+	var cold_job: RefCounted = early.job
+	app._close_race_loading()
+	cloud.release_ticket.emit()
+	while not finished.done or not cold_job.done: await process_frame
+	check(app.game == null and early.job == null and cold_job.aborted,"late cold ticket cannot install the abandoned race")
+	Selected.reap_discarded()
+	cloud.entered = 0
+	var coordinator: Node = app._feature_resource("res://core/features/race.gd")
+	finished = {"done":false}
+	launch(track,finished)
+	await wait_ticket(cloud,1)
+	check(coordinator.started_roads.size() == 1 and not coordinator.started_roads[0].done,"road preparation starts before the ticket reply")
+	var first: HeldRoad = coordinator.started_roads[0]
 	app._close_race_loading()
 	check(first.aborted,"closing loading cancels the in-flight road job immediately")
 	cloud.release_ticket.emit()
@@ -83,14 +102,14 @@ func run() -> void:
 	var retry: Dictionary = {"done":false}
 	launch(track,retry)
 	await wait_ticket(cloud,2)
-	check(app.started_roads.size() == 1,"a fast retry does not start a speculative worker before cleanup")
+	check(coordinator.started_roads.size() == 1,"a fast retry does not start a speculative worker before cleanup")
 	cloud.reply = {"ticket_id":"fixture-ticket"}
 	cloud.release_ticket.emit()
 	for frame: int in range(5): await process_frame
-	check(app.started_roads.size() == 1 and not retry.done and app.game == null,"fallback waits for the cancelled worker to retire")
+	check(coordinator.started_roads.size() == 1 and not retry.done and app.game == null,"fallback waits for the cancelled worker to retire")
 	app._close_race_loading()
 	while not retry.done: await process_frame
-	check(app.started_roads.size() == 1 and app.game == null,"navigation cancels the cleanup wait without starting another worker")
+	check(coordinator.started_roads.size() == 1 and app.game == null,"navigation cancels the cleanup wait without starting another worker")
 	first.done = true
 	first.result = {}
 	await process_frame
@@ -99,7 +118,7 @@ func run() -> void:
 	finished = {"done":false}
 	launch(track,finished)
 	await wait_ticket(cloud,3)
-	var second: HeldRoad = app.started_roads[-1]
+	var second: HeldRoad = coordinator.started_roads[-1]
 	cloud.reply = {}
 	cloud.release_ticket.emit()
 	while not finished.done: await process_frame
@@ -113,7 +132,7 @@ func run() -> void:
 	finished = {"done":false}
 	launch(track,finished)
 	await wait_ticket(cloud,4)
-	var third: HeldRoad = app.started_roads[-1]
+	var third: HeldRoad = coordinator.started_roads[-1]
 	cloud.reply = {"ticket_id":"fixture-ticket"}
 	cloud.release_ticket.emit()
 	for frame: int in range(5): await process_frame
@@ -128,7 +147,7 @@ func run() -> void:
 	finished = {"done":false}
 	launch(track,finished)
 	await wait_ticket(cloud,5)
-	var stale: HeldRoad = app.started_roads[-1]
+	var stale: HeldRoad = coordinator.started_roads[-1]
 	var original_vehicle: String = VehicleCatalog.selected
 	VehicleCatalog.selected = "pickup" if original_vehicle != "pickup" else "compact"
 	cloud.reply = {"ticket_id":"fixture-ticket"}
@@ -149,11 +168,11 @@ func run() -> void:
 	finished = {"done":false}
 	launch(track,finished)
 	await wait_ticket(cloud,6)
-	var existing_jobs: int = app.started_roads.size()
+	var existing_jobs: int = coordinator.started_roads.size()
 	cloud.reply = {"ticket_id":"fixture-ticket"}
 	cloud.release_ticket.emit()
 	for frame: int in range(5): await process_frame
-	check(app.started_roads.size() == existing_jobs and not finished.done,"matching save bake prevents a duplicate race builder")
+	check(coordinator.started_roads.size() == existing_jobs and not finished.done,"matching save bake prevents a duplicate race builder")
 	app._close_race_loading()
 	while not finished.done: await process_frame
 	check(not save_job.aborted and app.game == null,"cancelled race leaves the independent saved bake untouched")
@@ -165,8 +184,8 @@ func run() -> void:
 	await wait_ticket(cloud,7)
 	cloud.release_ticket.emit()
 	for frame: int in range(5): await process_frame
-	check(app.started_roads.size() == existing_jobs+1 and not finished.done,"unrelated save does not delay fallback road preparation")
-	var unrelated_race_job: HeldRoad = app.started_roads[-1]
+	check(coordinator.started_roads.size() == existing_jobs+1 and not finished.done,"unrelated save does not delay fallback road preparation")
+	var unrelated_race_job: HeldRoad = coordinator.started_roads[-1]
 	app._close_race_loading()
 	while not finished.done: await process_frame
 	check(unrelated_race_job.aborted and not save_job.aborted,"closing the race cancels its own worker only")
@@ -191,11 +210,11 @@ func run() -> void:
 	while Saved.job != null and Time.get_ticks_msec() < save_deadline: await process_frame
 	var saved_packet: Dictionary = preload("res://track/road_mesh_disk_cache.gd").read_arrays(save_key,Roads.key_for(real_track))
 	check(Saved.job == null and not Saved.baking_key(save_key) and not saved_packet.is_empty(),"completed save clears its identity and publishes valid reusable arrays")
-	app.use_real_road = true
+	coordinator.use_real_road = true
 	finished = {"done":false}
 	launch(real_track,finished)
 	await wait_ticket(cloud,8)
-	var real_job: RefCounted = app.started_roads[-1]
+	var real_job: RefCounted = coordinator.started_roads[-1]
 	var deadline: int = Time.get_ticks_msec()+60000
 	while not real_job.done and Time.get_ticks_msec() < deadline: await process_frame
 	check(real_job.done and not finished.done,"real road preparation completes while the ticket remains held")
@@ -207,18 +226,18 @@ func run() -> void:
 	while not finished.done: await process_frame
 	check(not staged.is_empty() and not FileAccess.file_exists(staged) and app.game == null,"ticket failure discards the completed staged artifact")
 	await dismiss_dialogs()
-	app.use_real_road = false
+	coordinator.use_real_road = false
 	app.selected_track = track
 	finished = {"done":false}
 	launch(track,finished)
 	await wait_ticket(cloud,9)
-	var fourth: HeldRoad = app.started_roads[-1]
+	var fourth: HeldRoad = coordinator.started_roads[-1]
 	fourth.result = {}
 	fourth.done = true
 	cloud.reply = {"ticket_id":"fixture-ticket"}
 	cloud.release_ticket.emit()
 	while not finished.done: await process_frame
-	check(is_instance_valid(app.game) and not fourth.aborted and app.started_roads.size() == 7,"completed overlapped work starts the race without a duplicate road job")
+	check(is_instance_valid(app.game) and not fourth.aborted and coordinator.started_roads.size() == 7,"completed overlapped work starts the race without a duplicate road job")
 	if is_instance_valid(app.game):
 		app.game.set_process(false)
 		app.game.set_physics_process(false)

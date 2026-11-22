@@ -45,8 +45,8 @@ func menu_reviews() -> void:
 		var legacy: ScrollContainer = app.editor_map_panel.find_child("EditorMenuScroll",true,false)
 		legacy.name = "LegacyMenuScroll"
 		var unchanged: Dictionary = app.document.duplicate(true)
-		preload("res://editor/editor_layout.gd").refresh(app,"road")
-		preload("res://editor/editor_layout.gd").arrange(app)
+		preload("res://editor/editor_layout.gd").refresh(app._editor_module,"road")
+		preload("res://editor/editor_layout.gd").arrange(app._editor_module)
 		check(app.document == unchanged and app.canvas.is_inside_tree(),"partial reload tolerates an older menu tree without changing the track")
 		legacy.name = "EditorMenuScroll"
 		app.editor_map_panel.show(); await frames(8); await shot("12-document-menu-"+str(dimensions.x))

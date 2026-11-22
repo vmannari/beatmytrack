@@ -1,6 +1,10 @@
 extends Node
 ## Menu shell and navigation state. Native feature composition loads on demand.
 
+var garage_state = preload("res://core/garage_state.gd").new()
+var modes = preload("res://core/competition_state.gd").new()
+var navigation = preload("res://core/navigation_state.gd").new()
+var race_state = preload("res://core/race_state.gd").new()
 var editor_state = preload("res://editor/editor_state.gd").new()
 
 var ObjectControls: Script:
@@ -16,24 +20,42 @@ var PublicationPrompt: Script:
 	get: return _feature_resource("res://ui/publication_dialog.gd")
 const RACE_LOAD_DEADLINE_SECONDS: float = 45.0
 const RACE_LOAD_DRAW_WAIT_MSEC: int = 2000
-var race_loading: RaceLoading
+var race_loading: RaceLoading:
+	get: return race_state.loading
+	set(value): race_state.loading = value
 var tutorial: Node
 var _tutorial_existing_save: bool = false
 var BUILTIN_IDS: Array[String] = BuiltinTracks.ids()
-var screen: String = "tracks"
+var screen: String:
+	get: return navigation.screen
+	set(value): navigation.screen = value
 var menu_open_costs: Dictionary = {}
-var root_ui: Control
+var root_ui: Control:
+	set(value):
+		root_ui = value
+		if is_instance_valid(_editor_module): _editor_module.mount = value
+		if _feature_resources.has("res://core/features/race.gd"): _feature_resources["res://core/features/race.gd"].mount = value
 var menu_body: Control
 var menu_body_slot: Control
 var menu_body_backgrounds: Array[Control] = []
 var outgoing_menu_page: Control
 var menu_neighbors: Dictionary = {}
-var _garage_parking: Control
-var _retained_garage: Control
-var _garage_preloader: Node
+var _garage_parking: Control:
+	get: return garage_state.parking
+	set(value): garage_state.parking = value
+var _retained_garage: Control:
+	get: return garage_state.page
+	set(value): garage_state.page = value
+var _garage_preloader: Node:
+	get: return garage_state.preloader
+	set(value):
+		garage_state.preloader = value
+		if is_instance_valid(value): _configure_garage_preloader(value)
 var _garage_picture_navigation: int=0
 var _retained_profile_car: Control
-var race_profile_enabled: bool = false
+var race_profile_enabled: bool:
+	get: return race_state.profile_enabled
+	set(value): race_state.profile_enabled = value
 var _rivalry_parking: Control
 var _retained_rivalry_page: Control
 var _retained_rivalry_scope: String = ""
@@ -64,14 +86,23 @@ var _daily_track_cache_scope: String = ""
 var rivalry_standings_view: Dictionary = {}
 var menu_edge_motion: Tween
 var menu_drag_offset: float = 0.0
-var content: VBoxContainer
+var content: VBoxContainer:
+	set(value):
+		content = value
+		if is_instance_valid(_editor_module): _editor_module.content = value
+		if _feature_resources.has("res://core/features/garage.gd"): _feature_resources["res://core/features/garage.gd"].content = value
 var menu_layer: CanvasLayer
-var game: Node
-var selected_track: NativeTrack
+var game: Node:
+	get: return race_state.game
+	set(value): race_state.game = value
+var selected_track: NativeTrack:
+	get: return navigation.selected_track
+	set(value): navigation.selected_track = value
 var library: TrackLibrary = TrackLibrary.new():
 	set(value):
 		library = value
 		if is_instance_valid(_editor_module): _editor_module.storage = value
+		if _feature_resources.has("res://core/features/race.gd"): _feature_resources["res://core/features/race.gd"].library = value
 var document: Dictionary:
 	get: return editor_state.document
 	set(value): editor_state.document = value
@@ -105,10 +136,22 @@ var share_button: Button:
 	get: return editor_state.share_button
 	set(value): editor_state.share_button = value
 var capture_path: String = ""
-var returning_to_editor: bool = false
-var ui_touch_scale: float = 1.0
-var ui_left_handed: bool = false
-var records := LocalRecords.new()
+var returning_to_editor: bool:
+	get: return race_state.returning_to_editor
+	set(value): race_state.returning_to_editor = value
+var ui_touch_scale: float:
+	get: return race_state.touch_scale
+	set(value): race_state.touch_scale = value
+var ui_left_handed: bool:
+	get: return race_state.left_handed
+	set(value): race_state.left_handed = value
+var records: LocalRecords = LocalRecords.new():
+	set(value):
+		records = value
+		if is_instance_valid(_editor_module): _editor_module.records = value
+		if _feature_resources.has("res://core/features/race.gd"): _feature_resources["res://core/features/race.gd"].records = value
+		if _feature_resources.has("res://core/features/garage.gd"): _feature_resources["res://core/features/garage.gd"].records = value
+		if is_instance_valid(_garage_preloader): _garage_preloader.records = value
 var editor_view: Dictionary:
 	get: return editor_state.view
 	set(value): editor_state.view = value
@@ -184,14 +227,28 @@ var _object_controls_target: String:
 var editor_inspector: VBoxContainer:
 	get: return editor_state.inspector
 	set(value): editor_state.inspector = value
-var browser_state: Dictionary = {}
+var browser_state: Dictionary:
+	get: return navigation.browser
+	set(value): navigation.browser = value
 var discovery_provider := TrackDiscoveryProvider.new()
-var track_catalog: TrackCatalog
-var pending_menu_notice: String = ""
+var track_catalog: TrackCatalog:
+	set(value):
+		track_catalog = value
+		if _feature_resources.has("res://core/features/race.gd"): _feature_resources["res://core/features/race.gd"].track_catalog = value
+		if _feature_resources.has("res://core/features/garage.gd"): _feature_resources["res://core/features/garage.gd"].track_catalog = value
+var pending_menu_notice: String:
+	get: return navigation.pending_notice
+	set(value): navigation.pending_notice = value
 var publication_notification: PanelContainer
-var _publication_request_active: bool = false
-var _publication_dialog: AcceptDialog
-var _queued_track_link: String = ""
+var _publication_request_active: bool:
+	get: return editor_state.publication_active
+	set(value): editor_state.publication_active = value
+var _publication_dialog: AcceptDialog:
+	get: return editor_state.publication_dialog
+	set(value): editor_state.publication_dialog = value
+var _queued_track_link: String:
+	get: return navigation.queued_track_link
+	set(value): navigation.queued_track_link = value
 var _track_link_generation: int = 0
 var editor_preview_cancel: RefCounted:
 	get: return editor_state.preview_cancel
@@ -210,7 +267,9 @@ var editor_compiled_cache: Array[Dictionary]:
 	set(value): editor_state.compiled_cache = value
 const EDITOR_COMPILED_BUDGET: int = 16 * 1024 * 1024
 var editor_memory = preload("res://core/app_memory.gd").new()
-var _editor_exiting: bool = false
+var _editor_exiting: bool:
+	get: return editor_state.exiting
+	set(value): editor_state.exiting = value
 var editor_commits:
 	get: return editor_session.commits
 	set(value): editor_session.commits = value
@@ -299,68 +358,101 @@ var startup_complete: bool = false
 var profile_root: String
 var guest_records: LocalRecords
 var guest_library: TrackLibrary
-var active_profile: String = ""
-var cloud: Node
+const ProfileCoordinator = preload("res://core/profile_coordinator.gd")
+var profiles: ProfileCoordinator
+var active_profile: String:
+	get: return profiles.current.scope if profiles != null else ""
+var cloud: Node:
+	set(value):
+		cloud = value
+		if is_instance_valid(_editor_module): _editor_module.cloud = value
+		if _feature_resources.has("res://core/features/race.gd"): _feature_resources["res://core/features/race.gd"].cloud = value
+		if is_instance_valid(_race_loader): _race_loader.cloud = value
+		if _feature_resources.has("res://core/features/garage.gd"): _feature_resources["res://core/features/garage.gd"].cloud = value
 var lifecycle: TrackLifecycle:
 	set(value):
 		lifecycle = value
 		if is_instance_valid(_editor_module): _editor_module.publication = value
-var test_library_snapshot: TrackLibrary
-var test_scope_snapshot: String = ""
-var test_vehicle_snapshot: String = "compact"
+		if _feature_resources.has("res://core/features/race.gd"): _feature_resources["res://core/features/race.gd"].lifecycle = value
+		if _feature_resources.has("res://core/features/garage.gd"): _feature_resources["res://core/features/garage.gd"].lifecycle = value
+var test_library_snapshot: TrackLibrary:
+	get: return editor_state.test_library
+	set(value): editor_state.test_library = value
+var test_scope_snapshot: String:
+	get: return editor_state.test_scope
+	set(value): editor_state.test_scope = value
+var test_vehicle_snapshot: String:
+	get: return editor_state.test_vehicle
+	set(value): editor_state.test_vehicle = value
 var cloud_root_override: String = ""
-var cloud_ticket: Dictionary = {}
-var cloud_starting: bool = false:
-	set(value):
-		if cloud_starting == value: return
-		cloud_starting = value
-		if is_inside_tree(): _wake_optional_work.call_deferred()
-var _result_game_id: int = 0
+var cloud_ticket: Dictionary:
+	get: return race_state.ticket
+	set(value): race_state.ticket = value
+var cloud_starting: bool:
+	get: return race_state.starting
+	set(value): race_state.starting = value
+var _result_game_id: int:
+	get: return race_state.result_game_id
+	set(value): race_state.result_game_id = value
 var _challenge_return_ui: Control
 var _challenge_return_screen: String = ""
-var _navigation_generation: int = 0
-var _profile_draft_recovery: Dictionary = {}
+var _navigation_generation: int:
+	get: return navigation.generation
+	set(value): navigation.generation = value
 var rivalry: Node
-var race_area_mode: String = "rivalry"
-var rivalry_section: String = "overview"
-var rivalry_track: int = 0
-var rivalry_ghost_choice: int = 0
-var rivalry_racing: bool = false
-var rivalry_recording: Dictionary = {}
-var rivalry_result_pending: bool = false
+var race_area_mode: String:
+	get: return navigation.race_area
+	set(value): navigation.race_area = value
+var rivalry_section: String:
+	get: return modes.rivalry_section
+	set(value): modes.rivalry_section = value
+var rivalry_track: int:
+	get: return modes.rivalry_track
+	set(value): modes.rivalry_track = value
+var rivalry_ghost_choice: int:
+	get: return modes.rivalry_ghost_choice
+	set(value): modes.rivalry_ghost_choice = value
+var rivalry_racing: bool:
+	get: return modes.rivalry_racing
+	set(value): modes.rivalry_racing = value
+var rivalry_recording: Dictionary:
+	get: return modes.rivalry_recording
+	set(value): modes.rivalry_recording = value
+var rivalry_result_pending: bool:
+	get: return modes.rivalry_result_pending
+	set(value): modes.rivalry_result_pending = value
 var rivalry_race_details: Dictionary = {}
 var rivalry_refresh_ticks: int = 0
 var challenges: ChallengesClient
-var challenge_racing: bool = false
-var challenge_practice: bool = false
-var challenge_recording: Dictionary = {}
-var challenge_result_view: bool = false
+var challenge_racing: bool:
+	get: return modes.challenge_racing
+	set(value): modes.challenge_racing = value
+var challenge_practice: bool:
+	get: return modes.challenge_practice
+	set(value): modes.challenge_practice = value
+var challenge_recording: Dictionary:
+	get: return modes.challenge_recording
+	set(value): modes.challenge_recording = value
+var challenge_result_view: bool:
+	get: return modes.challenge_result_view
+	set(value): modes.challenge_result_view = value
 var challenge_browsing: bool = false
 var challenge_seed: Dictionary = {}
 var challenge_invitation: String = ""
-var challenge_queued_invitation: String = ""
+var challenge_queued_invitation: String:
+	get: return modes.challenge_queued_invitation
+	set(value): modes.challenge_queued_invitation = value
 var challenge_links: Node
 var challenge_refresh_ticks: int = 0
 var product_telemetry: Node
 var client_quality: Node
-var _telemetry_race_started: bool = false
-var _telemetry_race_finished: bool = false
-var SELECTED_PREPARATION: Script:
-	get: return _feature_resource("res://race/selected_track_preparation.gd")
-var _selected_preparation_job: RefCounted
-var _selected_preparation_track: NativeTrack
-var _selected_preparation_browser: WeakRef
-var _selected_preparation_scope: String = ""
-var _selected_preparation_navigation: int = 0
-var _selected_preparation_vehicle: String = ""
-var _selected_preparation_serial: int = 0
-var _selected_preparation_generation: int = 0
-var _selected_preparation_pending: bool = false
-var _selected_preparation_entry: Dictionary = {}
-var _selected_preparation_pin: Array = []
-var _selected_preparation_source: Dictionary = {}
-var _selected_preparation_queued: bool = false
-var _selected_preparation_event: Dictionary = {}
+var _telemetry_race_started: bool:
+	get: return race_state.telemetry_started
+	set(value): race_state.telemetry_started = value
+var _telemetry_race_finished: bool:
+	get: return race_state.telemetry_finished
+	set(value): race_state.telemetry_finished = value
+var selected_preparation: Node
 var _publishing_slot_check_at: int = 0
 var _publishing_slots_foreground: bool = true
 
@@ -380,6 +472,9 @@ func _notification(what: int) -> void:
 			race_ad_breaks.flush_progress()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:
 		_publishing_slots_foreground = true
+		if is_instance_valid(header_car_cache):
+			header_car_cache.restore_selected()
+			header_car_cache.resume_pending()
 		if race_ad_breaks != null: race_ad_breaks.observe_time(false)
 		_refresh_creation_slots(true)
 		if appearance_sync != null and _background_work_allowed() and screen == "garage": appearance_sync.refresh_if_stale()
@@ -421,11 +516,7 @@ func _exit_tree() -> void:
 	_finish_preview_thread()
 
 func _finish_preview_thread() -> void:
-	if editor_preview_thread != null:
-		if editor_preview_cancel != null: editor_preview_cancel.cancel()
-		editor_preview_thread.wait_to_finish()
-		editor_preview_thread = null
-	editor_preview_document = {}
+	editor_state.finish_preview()
 
 func _process(_delta: float) -> void:
 	if race_ad_breaks != null:
@@ -439,15 +530,13 @@ func _process(_delta: float) -> void:
 	_poll_selected_preparation()
 	if screen == "create" or is_instance_valid(_retained_garage) or (is_instance_valid(_garage_preloader) and _garage_preloader.has_work()) or editor_memory.pressure_requested: editor_memory.tick(self)
 	if _feature_resources.has("res://core/features/editor.gd"):
-		_feature_resources["res://core/features/editor.gd"].run_poll_editor_frame(self)
+		_feature_resources["res://core/features/editor.gd"].run_poll_editor_frame()
 
 func _queue_editor_preview() -> void:
-	_feature_resource("res://core/features/editor.gd").run_queue_editor_preview(self)
-
-func _objects_only_edit() -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_objects_only_edit(self)
+	_feature_resource("res://core/features/editor.gd").run_queue_editor_preview()
 
 func _ready() -> void:
+	race_state.work_policy_changed.connect(_wake_optional_work.call_deferred)
 	preload("res://backend/menu_snapshot_writer.gd").shared().background_allowed = _background_work_allowed
 	get_tree().node_added.connect(_popup_node_added)
 	GameLanguage.instance().configure(records.path.get_base_dir().path_join("language.json"))
@@ -624,7 +713,11 @@ func _ready() -> void:
 	# Account/Race become usable without constructing an unrelated native Garage.
 	# First Garage entry prepares one live showroom; carousel photos are cached.
 	_show_screen("restoring")
-	if capture_path.is_empty(): await online.start_session()
+	if capture_path.is_empty():
+		if online.configured and not online.client.has_saved_session():
+			online.start_session()
+		else:
+			await online.start_session()
 	# Account restoration selects its own track through _select_player_storage.
 	# Compile Guest's remembered creation only when Guest remains the owner.
 	if active_profile.is_empty(): _restore_selected_track(startup_fallback)
@@ -632,7 +725,6 @@ func _ready() -> void:
 	# only after the active profile is known, before the remaining picture work.
 	GameSoundtrack.instance().show_menu()
 	_garage_preloader=preload("res://ui/garage_preloader.gd").new()
-	_garage_preloader.app=self
 	add_child(_garage_preloader)
 	# Missing custom pictures use a 2D silhouette. Native header preparation
 	# belongs to an explicit Garage visit, never first-menu readiness.
@@ -695,14 +787,14 @@ func _show_screen(next: String) -> void:
 	if screen == "rivalry" and is_instance_valid(content): _remember_rivalry_standings(content)
 	_close_race_loading()
 	if challenge_racing and challenge_result_view and next not in ["challenges","challenge_create"] and is_instance_valid(game):
-		remove_child(game)
+		game.get_parent().remove_child(game)
 		game.queue_free()
 		game = null
 		challenge_racing = false
 		challenge_result_view = false
 	if not is_instance_valid(game) and (startup_complete or next != "restoring"): GameSoundtrack.instance().show_menu()
 	if rivalry_racing and rivalry_section in ["race_results", "result"] and next not in ["rivalry","challenge_create"] and is_instance_valid(game):
-		remove_child(game)
+		game.get_parent().remove_child(game)
 		game.queue_free()
 		game = null
 		rivalry_racing = false
@@ -738,8 +830,11 @@ func _show_screen(next: String) -> void:
 	screen = next
 	if screen == "store": _telemetry_observe("store_opened",{},str(_navigation_generation))
 	canvas = null
+	editor_world = null
+	object_browser = null
 	editor_status = null
 	test_button = null
+	publish_button = null
 	share_button = null
 	if is_instance_valid(root_ui):
 		if is_instance_valid(_retained_profile_car) and root_ui.is_ancestor_of(_retained_profile_car):
@@ -869,6 +964,7 @@ func _show_screen(next: String) -> void:
 	if header_car_cache != null:
 		car_picker.request_pictures = header_car_cache.request_pictures
 		header_car_cache.bind_records(records)
+		header_car_cache.restore_selected()
 	car_picker.records = records
 	car_picker.vehicle_selected.connect(_select_header_vehicle)
 	account_button.add_child(car_picker)
@@ -1100,6 +1196,7 @@ func _slide_menu_page(direction: int, drag_offset: float = 0.0) -> void:
 	menu_page_motion = create_tween().set_parallel(true)
 	menu_page_motion.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var duration: float = clampf(0.32 * (1.0 - absf(drag_offset) / absf(distance)), 0.18, 0.32)
+	if screen == "garage" and is_zero_approx(drag_offset): duration = 0.12
 	menu_page_motion.tween_property(menu_body, "position:x", 0.0, duration)
 	menu_page_motion.tween_property(outgoing_menu_page, "position:x", -distance, duration)
 	menu_page_motion.chain().tween_callback(_finish_menu_page_slide)
@@ -1189,13 +1286,13 @@ func _daily_cache_scope() -> String:
 	return online.client.base_url()+"/"+(str(online.client.player.get("id","")) if online.client.signed_in() else "guest")
 
 func _load_daily_limits(track: NativeTrack, vehicle: String, request: Dictionary) -> RefCounted:
-	return await _feature_resource("res://core/features/race.gd").run_load_daily_limits(self ,track, vehicle, request)
+	return await _feature_resource("res://core/features/race.gd").run_load_daily_limits(track, vehicle, request)
 
 func _daily_results() -> void:
-	_feature_resource("res://core/features/race.gd").run_daily_results(self)
+	_feature_resource("res://core/features/race_results.gd").run_daily_results(self)
 
 func _retry_daily_race() -> void:
-	await _feature_resource("res://core/features/race.gd").run_retry_daily_race(self)
+	await _feature_resource("res://core/features/race.gd").run_retry_daily_race()
 
 func _keep_race_mode_rail_fixed(page: Control) -> void:
 	if not is_instance_valid(race_mode_transition_rail) or not menu_body.is_ancestor_of(page): return
@@ -1413,7 +1510,7 @@ func _commit_menu_neighbor(direction: int) -> void:
 	_navigation_generation += 1
 	_cancel_rivalry_entry()
 	if rivalry_racing and rivalry_section in ["race_results", "result"] and neighbor.screen != "rivalry" and is_instance_valid(game):
-		remove_child(game)
+		game.get_parent().remove_child(game)
 		game.queue_free()
 		game = null
 		rivalry_racing = false
@@ -1589,25 +1686,20 @@ func _configure_result_comparisons() -> void:
 	discovery_provider.comparisons.configure(online.client,discovery_provider.snapshot_cache.path+".comparisons.json",scope)
 
 func _select_player_storage() -> void:
+	if profiles == null:
+		profiles = ProfileCoordinator.new(profile_root,guest_records,guest_library)
+		profiles.changing.connect(_profile_changing)
+		profiles.selected.connect(_profile_selected)
 	var identity: String = str(online.client.player.get("id", "")) if online.client.signed_in() else ""
-	var scope: String = (online.client._base_url + "/" + identity).sha256_text() if not identity.is_empty() else ""
-	if scope == active_profile:
-		library.owner_name = online.player_name() if not identity.is_empty() else "Guest"
-		return
-	# Save the outgoing editor under its original owner before selecting Guest or
-	# another account. A running race already retains its preference_records.
-	var profile_save_error: String = ""
-	if not document.is_empty() and library != null:
-		var binding: Dictionary = cloud._read(library.directory.path_join(".backend").path_join(str(document.id)+".json")) if cloud != null else {}
-		if binding.get("source_fingerprint") != TrackLibrary.draft_fingerprint(document):
-			if library.save_wip(document) != OK:
-				_profile_draft_recovery[active_profile] = document.duplicate(true)
-				profile_save_error = "The previous draft could not be saved. It remains in memory for that account; check available storage."
-			else: _profile_draft_recovery.erase(active_profile)
+	var binding: Dictionary = cloud._read(library.directory.path_join(".backend").path_join(str(document.get("id",""))+".json")) if cloud != null and not document.is_empty() else {}
+	profiles.select(online.client.base_url(),identity,online.player_name() if not identity.is_empty() else "Guest",document,binding)
+
+func _profile_changing() -> void:
 	_flush_editor_writes()
 	_navigation_generation += 1
 	_finish_preview_thread()
-	active_profile = scope
+
+func _profile_selected(context: ProfileCoordinator.Context, recovered_document: Dictionary, notice: String) -> void:
 	if challenges != null:
 		challenges.reset()
 		challenge_seed = {}
@@ -1616,20 +1708,11 @@ func _select_player_storage() -> void:
 		rivalry.test_population = false
 		rivalry.reset()
 		rivalry_result_pending = false
-	if scope.is_empty():
-		records = guest_records
-		library = guest_library
-	else:
-		var directory: String = profile_root.path_join("players").path_join(scope)
-		DirAccess.make_dir_recursive_absolute(directory)
-		records = LocalRecords.new(directory.path_join("records.json"))
-		library = TrackLibrary.new(directory.path_join("tracks"))
-	records.load_records()
+	records = context.records
+	library = context.library
 	GameSoundtrack.instance().bind_records(records)
 	GameSoundtrack.instance().apply_settings(records.settings)
-	library.owner_name = online.player_name() if not identity.is_empty() else "Guest"
-	document = {}
-	if _profile_draft_recovery.has(scope): document = _profile_draft_recovery[scope].duplicate(true)
+	document = recovered_document
 	history.clear()
 	redo_history.clear()
 	editor_view.clear()
@@ -1637,10 +1720,11 @@ func _select_player_storage() -> void:
 	browser_state.clear()
 	track_catalog = null
 	discovery_provider = TrackDiscoveryProvider.new()
+	if is_instance_valid(_race_loader): _race_loader.discovery_provider = discovery_provider
 	if not is_instance_valid(game): test_document_snapshot = {}
 	test_return_to_drafts = false
 	returning_to_editor = false
-	pending_menu_notice = profile_save_error
+	pending_menu_notice = notice
 	_restore_selected_track()
 	VehicleCatalog.selected = VehicleCatalog.valid_id(str(records.settings.get("selected_car", "compact")))
 	ui_touch_scale = float(records.settings.get("touch_scale", 1.0))
@@ -1741,41 +1825,28 @@ func _menu_track_selected(track: NativeTrack) -> void:
 	for neighbor: Dictionary in menu_neighbors.values():
 		if neighbor.screen == "garage": _refresh_cached_menu_page("garage",neighbor.content)
 
+func _selection_controller() -> Node:
+	return _feature_resource("res://core/features/selected_track.gd")
+
 func _prepare_selected_track(track: NativeTrack, browser: Control) -> void:
-	_feature_resource("res://core/features/selected_track.gd").run_prepare_selected_track(self ,track, browser)
+	_selection_controller().prepare_track(track,browser)
 
 func _prepare_selected_event(kind: String, page: Control, entry: Dictionary, source: Dictionary = {}) -> void:
-	_feature_resource("res://core/features/selected_track.gd").run_prepare_selected_event(self,kind,page,entry,source)
+	_selection_controller().prepare_event(kind,page,entry,source)
 
 func _selected_event_track(entry: Dictionary) -> NativeTrack:
 	# Selecting presentation must not initialize the background compiler.
 	return load("res://race/selected_event.gd").track_for(self,entry)
 
-func _selected_preparation_obsolete(generation: int) -> bool:
-	return _feature_resource("res://core/features/selected_track.gd").run_selected_preparation_obsolete(self ,generation)
-
-func _begin_selected_geometry(generation: int, entry: Dictionary, source: Dictionary) -> void:
-	_feature_resource("res://core/features/selected_track.gd").run_begin_selected_geometry(self ,generation, entry, source)
-
 func _poll_selected_preparation() -> void:
-	if not _selected_preparation_pending: return
-	_feature_resource("res://core/features/selected_track.gd").run_poll_selected_preparation(self)
+	if selected_preparation != null: selected_preparation.poll()
 
 func _cancel_selected_preparation() -> void:
-	_selected_preparation_generation += 1
-	if _selected_preparation_job != null: SELECTED_PREPARATION.cancel(_selected_preparation_job)
-	_selected_preparation_job = null
-	_selected_preparation_pending = false
-	_selected_preparation_track = null
-	_selected_preparation_browser = null
-	_selected_preparation_entry = {}
-	_selected_preparation_pin = []
-	_selected_preparation_source = {}
-	_selected_preparation_queued = false
-	_selected_preparation_event = {}
+	if selected_preparation != null: selected_preparation.cancel()
 
 func _await_selected_preparation(track: NativeTrack, loading_id: int, scope: String, navigation: int, starting_screen: String, vehicle: String, selection: NativeTrack) -> bool:
-	return await _feature_resource("res://core/features/selected_track.gd").run_await_selected_preparation(self ,track, loading_id, scope, navigation, starting_screen, vehicle, selection)
+	if selected_preparation == null: return not _race_preparation_changed(loading_id,scope,navigation,starting_screen,vehicle,selection)
+	return await selected_preparation.await_ready(track,loading_id,scope,navigation,starting_screen,vehicle,selection)
 
 func _open_race_area() -> void:
 	if race_area_mode == "rivalry": _open_rivalry()
@@ -1821,7 +1892,7 @@ func _challenges(parent: VBoxContainer = null) -> void:
 
 func _clear_challenge_game() -> void:
 	if is_instance_valid(game):
-		remove_child(game)
+		game.get_parent().remove_child(game)
 		game.queue_free()
 		game = null
 	challenge_racing = false
@@ -1960,7 +2031,7 @@ func _abort_challenge_start(loading_id: int = 0) -> void:
 
 func _reset_rivalry_entry_view() -> void:
 	if rivalry_racing and rivalry_section in ["race_results","result"] and is_instance_valid(game):
-		remove_child(game)
+		game.get_parent().remove_child(game)
 		game.queue_free()
 		game = null
 		rivalry_racing = false
@@ -2234,50 +2305,19 @@ func _start_rivalry_race(index: int, choice: int) -> void:
 	await _feature_resource("res://core/features/rivalry.gd").run_start_rivalry_race(self ,index, choice)
 
 func _ensure_garage_parking() -> void:
-	if not is_instance_valid(_garage_parking):
-		_garage_parking = VBoxContainer.new()
-		_garage_parking.name = "RetainedGarage"
-		_garage_parking.process_mode = Node.PROCESS_MODE_DISABLED
-		menu_layer.add_child(_garage_parking)
-		menu_layer.move_child(_garage_parking,0)
-		MenuStyle.fill(_garage_parking)
-		_set_menu_preview_input(_garage_parking,true)
-		_garage_parking.hide()
+	garage_state.ensure_parking(menu_layer,_set_menu_preview_input)
 
 func _park_garage() -> void:
-	if not is_instance_valid(_retained_garage): return
-	if is_instance_valid(_retained_garage.get("_preview_service")): _retained_garage._preview_service.suspend_previews()
-	_ensure_garage_parking()
-	_garage_parking.hide()
-	if _retained_garage.get_parent() != _garage_parking:
-		_retained_garage.reparent(_garage_parking,false)
-	# Reparenting between inherited hidden branches need not emit visibility_changed.
-	_retained_garage.showroom._reflection_visibility()
+	garage_state.suspend(menu_layer,_set_menu_preview_input)
 
 func _garage_residency() -> Dictionary:
-	var result: Dictionary = {"image_gpu_bytes":0,"viewport_gpu_bytes":0,"scene_bytes":0,"preview_io_cpu_bytes":0}
-	var seen: Dictionary = {}
-	if is_instance_valid(_garage_preloader): result.merge(_garage_preloader.residency(seen))
-	if not is_instance_valid(_retained_garage): return result
-	for card: Control in _retained_garage.thumbnails.values():
-		var image: TextureRect = card.get("_image")
-		if image == null or image.texture == null or seen.has(image.texture.get_instance_id()): continue
-		seen[image.texture.get_instance_id()] = true
-		result.image_gpu_bytes += image.texture.get_width()*image.texture.get_height()*4
-	for viewport: SubViewport in _retained_garage.find_children("*","SubViewport",true,false):
-		result.viewport_gpu_bytes += viewport.size.x*viewport.size.y*8
-	result.scene_bytes = load("res://track/prepared_world_cache.gd")._resource_bytes(_retained_garage,{})
-	if is_instance_valid(_retained_garage.get("_preview_service")) and (_retained_garage._preview_service.worker != null or not _retained_garage._preview_service.pending_writes.is_empty()): result.preview_io_cpu_bytes = 16*1024*1024
-	return result
+	return garage_state.residency()
 
 func _trim_hidden_garage() -> void:
 	if is_instance_valid(_garage_preloader): _garage_preloader.evict()
 	if not is_instance_valid(_retained_garage) or _retained_garage.is_visible_in_tree(): return
 	_discard_suspended_menu()
-	var retired: Control = _retained_garage
-	_retained_garage = null
-	retired.get_parent().remove_child(retired)
-	retired.queue_free()
+	garage_state.dispose_hidden()
 	for direction: int in menu_neighbors.keys():
 		if menu_neighbors[direction].screen!="garage": continue
 		var body: Control=menu_neighbors[direction].body
@@ -2318,8 +2358,9 @@ var _header_capture_navigation: int = -1
 
 func _header_car_read_allowed() -> bool:
 	# Existing pictures need only a bounded PNG read and texture upload. Do not
-	# wait for account restoration or unrelated menu data before displaying them.
-	return _publishing_slots_foreground and not is_instance_valid(game) and not is_instance_valid(race_loading) and not is_instance_valid(_feature_loading)
+	# wait for foreground, account restoration or unrelated menu data. Android
+	# can suspend frame processing; restore_selected also runs before showing UI.
+	return not is_instance_valid(game) and not is_instance_valid(race_loading) and not is_instance_valid(_feature_loading)
 
 func _header_car_work_allowed() -> bool:
 	return startup_complete and _publishing_slots_foreground and not is_instance_valid(game) and _background_work_allowed() and screen != "restoring"
@@ -2365,19 +2406,21 @@ func _refresh_account_car() -> void:
 		if profile != null: profile.refresh_car()
 
 func _garage(parent: Control = null) -> void:
-	_feature_resource("res://core/features/garage.gd").run_garage(self ,parent)
+	if is_instance_valid(_garage_preloader) and not is_instance_valid(_retained_garage):
+		_garage_preloader.request_entry_assets()
+	_feature_resource("res://core/features/garage.gd").run_garage(parent)
 
 func _start_garage_free_drive() -> void:
-	await _feature_resource("res://core/features/garage.gd").run_start_garage_free_drive(self)
+	await _feature_resource("res://core/features/garage.gd").run_start_garage_free_drive()
 
 func _leave_garage_free_drive() -> void:
-	_feature_resource("res://core/features/garage.gd").run_leave_garage_free_drive(self)
+	_feature_resource("res://core/features/garage.gd").run_leave_garage_free_drive()
 
 func _race_news_story(story: Dictionary) -> void:
-	await _feature_resource("res://core/features/garage.gd").run_race_news_story(self ,story)
+	await _feature_resource("res://core/features/garage.gd").run_race_news_story(story)
 
 func _news_race_changed(loading_id: int, scope: String, navigation: int, vehicle: String, selection: NativeTrack) -> bool:
-	return _feature_resource("res://core/features/garage.gd").run_news_race_changed(self ,loading_id, scope, navigation, vehicle, selection)
+	return _feature_resource("res://core/features/garage.gd").run_news_race_changed(loading_id, scope, navigation, vehicle, selection)
 
 func _settings() -> void:
 	_feature_resource("res://core/features/settings.gd").run_settings(self)
@@ -2441,192 +2484,117 @@ func _start_new_document() -> void:
 	_feature_resource("res://core/features/creator.gd").run_start_new_document(self)
 
 func _editor() -> void:
-	_feature_resource("res://core/features/editor.gd").run_editor(self)
-
-func _fit_editor_header(overlay: Control, header: HBoxContainer, track_title: Label, history_panel: PanelContainer, actions: HBoxContainer) -> void:
-	_feature_resource("res://core/features/editor.gd").run_fit_editor_header(self ,overlay, header, track_title, history_panel, actions)
-
-func _editor_box() -> StyleBoxFlat:
-	return _feature_resource("res://core/features/editor.gd").run_editor_box(self)
-
-func _layout_editor_surface_toolbar() -> void:
-	_feature_resource("res://core/features/editor.gd").run_layout_editor_surface_toolbar(self)
-
-func _layout_editor_feedback() -> void:
-	_feature_resource("res://core/features/editor.gd").run_layout_editor_feedback(self)
+	_feature_resource("res://core/features/editor.gd").run_editor()
 
 func _editor_fit_area() -> Rect2:
 	# A queued fit may outlive the departing page by one deferred callback.
 	if not is_instance_valid(canvas): return Rect2()
-	return _feature_resource("res://core/features/editor.gd").run_editor_fit_area(self)
-
-func _editor_panel(parent: Control, node_name: String) -> PanelContainer:
-	return _feature_resource("res://core/features/editor.gd").run_editor_panel(self ,parent, node_name)
+	return _feature_resource("res://core/features/editor.gd").run_editor_fit_area()
 
 func _apply_editor_safe_area(overlay: Control) -> void:
-	_feature_resource("res://core/features/editor.gd").run_apply_editor_safe_area(self ,overlay)
+	_feature_resource("res://core/features/editor.gd").run_apply_editor_safe_area(overlay)
 
 func _editor_hint(message: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_editor_hint(self ,message)
+	_feature_resource("res://core/features/editor.gd").run_editor_hint(message)
 
 func _update_editor_save_state() -> void:
-	_feature_resource("res://core/features/editor.gd").run_update_editor_save_state(self)
-
-func _retry_editor_save() -> void:
-	_feature_resource("res://core/features/editor.gd").run_retry_editor_save(self)
-
-func _editor_tool() -> String:
-	return _feature_resource("res://core/features/editor.gd").run_editor_tool(self)
-
-func _capture_pending_tool() -> Dictionary:
-	return _feature_resource("res://core/features/editor.gd").run_capture_pending_tool(self)
+	_feature_resource("res://core/features/editor.gd").run_update_editor_save_state()
 
 func _stash_pending_tool() -> void:
-	_feature_resource("res://core/features/editor.gd").run_stash_pending_tool(self)
-
-func _restore_pending_tool(tool: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_restore_pending_tool(self ,tool)
-
-func _pending_state_has_work(tool: String, state: Dictionary) -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_pending_state_has_work(self ,tool, state)
+	_feature_resource("res://core/features/editor.gd").run_stash_pending_tool()
 
 func _has_pending_editor_work() -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_has_pending_editor_work(self)
+	return _feature_resource("res://core/features/editor.gd").run_has_pending_editor_work()
 
 func _discard_editor_previews() -> void:
-	_feature_resource("res://core/features/editor.gd").run_discard_editor_previews(self)
-
-func _commit_editor_previews() -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_commit_editor_previews(self)
-
-func _resolve_editor_previews(after: Callable, message: String = "Confirm or discard the pending previews before selecting an issue.") -> void:
-	_feature_resource("res://core/features/editor.gd").run_resolve_editor_previews(self ,after, message)
+	_feature_resource("res://core/features/editor.gd").run_discard_editor_previews()
 
 func _editor_category(value: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_editor_category(self ,value)
-
-func _context_button(label: String, glyph: String, action: Callable, chosen: bool = false) -> Button:
-	return _feature_resource("res://core/features/editor.gd").run_context_button(self ,label, glyph, action, chosen)
+	_feature_resource("res://core/features/editor.gd").run_editor_category(value)
 
 func _build_editor_tools() -> void:
-	_feature_resource("res://core/features/editor.gd").run_build_editor_tools(self)
-
-func _set_piece_material(surface: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_set_piece_material(self ,surface)
+	_feature_resource("res://core/features/editor.gd").run_build_editor_tools()
 
 func _change_piece(key: String, delta: float) -> void:
-	_feature_resource("res://core/features/editor.gd").run_change_piece(self ,key, delta)
-
-func _delete_piece() -> void:
-	_feature_resource("res://core/features/editor.gd").run_delete_piece(self)
+	_feature_resource("res://core/features/editor.gd").run_change_piece(key, delta)
 
 func _practice_start(track: NativeTrack) -> Vector2:
-	return _feature_resource("res://core/features/editor.gd").run_practice_start(self ,track)
-
-func _practice_heading(track: NativeTrack) -> float:
-	return _feature_resource("res://core/features/editor.gd").run_practice_heading(self ,track)
+	return _feature_resource("res://core/features/editor.gd").run_practice_start(track)
 
 func _update_editor_issues() -> void:
-	_feature_resource("res://core/features/editor.gd").run_update_editor_issues(self)
-
-func _update_test_access() -> void:
-	_feature_resource("res://core/features/editor.gd").run_update_test_access(self)
+	_feature_resource("res://core/features/editor.gd").run_update_editor_issues()
 
 func _focus_issue() -> void:
-	_feature_resource("res://core/features/editor.gd").run_focus_issue(self)
+	_feature_resource("res://core/features/editor.gd").run_focus_issue()
 
 func _commit_selection() -> void:
-	_feature_resource("res://core/features/editor.gd").run_commit_selection(self)
+	_feature_resource("res://core/features/editor.gd").run_commit_selection()
 
 func _delete_selection() -> void:
-	_feature_resource("res://core/features/editor.gd").run_delete_selection(self)
+	_feature_resource("res://core/features/editor.gd").run_delete_selection()
 
 func _rotate_object() -> void:
-	_feature_resource("res://core/features/editor.gd").run_rotate_object(self)
-
-func _object_property_editing(property: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_object_property_editing(self ,property)
-
-func _build_object_controls(active: bool, browsing: bool) -> void:
-	_feature_resource("res://core/features/editor.gd").run_build_object_controls(self ,active, browsing)
+	_feature_resource("res://core/features/editor.gd").run_rotate_object()
 
 func _edit_object_control(property: String, value: Variant) -> void:
-	_feature_resource("res://core/features/editor.gd").run_edit_object_control(self ,property, value)
-
-func _object_rotation() -> float:
-	return _feature_resource("res://core/features/editor.gd").run_object_rotation(self)
+	_feature_resource("res://core/features/editor.gd").run_edit_object_control(property, value)
 
 func _set_object_rotation(value: float) -> void:
-	_feature_resource("res://core/features/editor.gd").run_set_object_rotation(self ,value)
+	_feature_resource("res://core/features/editor.gd").run_set_object_rotation(value)
 
 func _object_rotation_dialog() -> void:
-	_feature_resource("res://core/features/editor.gd").run_object_rotation_dialog(self)
+	_feature_resource("res://core/features/editor.gd").run_object_rotation_dialog()
 
 func _scale_object(delta: float) -> void:
-	_feature_resource("res://core/features/editor.gd").run_scale_object(self ,delta)
+	_feature_resource("res://core/features/editor.gd").run_scale_object(delta)
 
 func _resize_speed_bump(delta: float) -> void:
-	_feature_resource("res://core/features/editor.gd").run_resize_speed_bump(self ,delta)
-
-func _fit_speed_bump() -> void:
-	_feature_resource("res://core/features/editor.gd").run_fit_speed_bump(self)
+	_feature_resource("res://core/features/editor.gd").run_resize_speed_bump(delta)
 
 func _duplicate_object() -> void:
-	_feature_resource("res://core/features/editor.gd").run_duplicate_object(self)
+	_feature_resource("res://core/features/editor.gd").run_duplicate_object()
 
 func _remember() -> void:
-	_feature_resource("res://core/features/editor.gd").run_remember(self)
+	_feature_resource("res://core/features/editor.gd").run_remember()
 
 func _set_document_value(key: String, value: Variant) -> void:
-	_feature_resource("res://core/features/editor.gd").run_set_document_value(self ,key, value)
+	_feature_resource("res://core/features/editor.gd").run_set_document_value(key, value)
 
 func _undo() -> void:
-	_feature_resource("res://core/features/editor.gd").run_undo(self)
+	_feature_resource("res://core/features/editor.gd").run_undo()
 
 func _redo() -> void:
-	_feature_resource("res://core/features/editor.gd").run_redo(self)
-
-func _restore_editor_history() -> void:
-	_feature_resource("res://core/features/editor.gd").run_restore_editor_history(self)
-
-func _refresh_editor() -> void:
-	_feature_resource("res://core/features/editor.gd").run_refresh_editor(self)
-
-func _editor_copy_is_current(snapshot: Dictionary, storage: TrackLibrary, relative_path: String, disk_hash: String) -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_editor_copy_is_current(self ,snapshot, storage, relative_path, disk_hash)
+	_feature_resource("res://core/features/editor.gd").run_redo()
 
 func _apply_editor_writes() -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and editor_writes.completed.is_empty(): return
-	_feature_resource("res://core/features/editor.gd").run_apply_editor_writes(self)
+	_feature_resource("res://core/features/editor.gd").run_apply_editor_writes()
 
 func _apply_editor_commits() -> void:
 	if not _feature_resources.has("res://core/features/editor.gd"): return
-	_feature_resource("res://core/features/editor.gd").run_apply_editor_commits(self)
+	_feature_resource("res://core/features/editor.gd").run_apply_editor_commits()
 
 func _flush_editor_writes() -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and editor_writes.pending.is_empty() and editor_writes.thread == null and editor_writes.completed.is_empty(): return
-	_feature_resource("res://core/features/editor.gd").run_flush_editor_writes(self)
+	_feature_resource("res://core/features/editor.gd").run_flush_editor_writes()
 
 func _save_draft(background_preview: bool = false) -> Error:
-	return _feature_resource("res://core/features/editor.gd").run_save_draft(self ,background_preview)
+	return _feature_resource("res://core/features/editor.gd").run_save_draft(background_preview)
 
 func _test_document() -> void:
-	await _feature_resource("res://core/features/editor.gd").run_test_document(self)
-
-func _publish_current_document() -> void:
-	await _feature_resource("res://core/features/editor.gd").run_publish_current_document(self)
+	await _feature_resource("res://core/features/editor.gd").run_test_document()
 
 func _share_dialog() -> void:
-	_feature_resource("res://core/features/editor.gd").run_share_dialog(self)
+	_feature_resource("res://core/features/editor.gd").run_share_dialog()
 
 func _export_file() -> void:
-	_feature_resource("res://core/features/editor.gd").run_export_file(self)
+	_feature_resource("res://core/features/editor.gd").run_export_file()
 
 func _import_dialog() -> void:
-	_feature_resource("res://core/features/editor.gd").run_import_dialog(self)
+	_feature_resource("res://core/features/editor.gd").run_import_dialog()
 
 func _accept_import(imported: Dictionary) -> void:
-	_feature_resource("res://core/features/editor.gd").run_accept_import(self ,imported)
+	_feature_resource("res://core/features/editor.gd").run_accept_import(imported)
 
 func _notice(message: String) -> void:
 	var dialog := preload("res://ui/fault_dialog.gd").new()
@@ -2649,9 +2617,15 @@ func _own_dialog(dialog: AcceptDialog) -> void:
 	if dialog is FileDialog:
 		dialog.file_selected.connect(func(_path: String) -> void: dialog.queue_free())
 
-var test_return_to_drafts: bool = false
-var test_document_snapshot: Dictionary = {}
-var _practice_editor_context: Dictionary = {}
+var test_return_to_drafts: bool:
+	get: return editor_state.test_return_to_drafts
+	set(value): editor_state.test_return_to_drafts = value
+var test_document_snapshot: Dictionary:
+	get: return editor_state.test_document
+	set(value): editor_state.test_document = value
+var _practice_editor_context: Dictionary:
+	get: return race_state.practice_editor
+	set(value): race_state.practice_editor = value
 var _race_menu_processing: Dictionary = {}
 
 func _race_menu_visible(value: bool) -> void:
@@ -2666,37 +2640,41 @@ func _race_menu_visible(value: bool) -> void:
 		if _race_menu_processing.get("root",0) == identity: root_ui.process_mode = _race_menu_processing.mode
 		_race_menu_processing.clear()
 	root_ui.visible = value
-var _draft_test_save_context: Dictionary = {}
-var _draft_test_save_dialog: AcceptDialog
+var _draft_test_save_context: Dictionary:
+	get: return editor_state.test_save_context
+	set(value): editor_state.test_save_context = value
+var _draft_test_save_dialog: AcceptDialog:
+	get: return editor_state.test_save_dialog
+	set(value): editor_state.test_save_dialog = value
 
 func _open_race_loading(track: NativeTrack = null, practice: bool = false, elimination: bool = false) -> RaceLoading:
-	return RaceLoadingFlow.run_open_race_loading(self ,track, practice, elimination)
+	return _loading_controller().run_open_race_loading(track, practice, elimination)
 
-func _present_race_loading() -> bool:
-	return await RaceLoadingFlow.run_present_race_loading(self)
+func _present_race_loading(batch_submitted: bool = false) -> bool:
+	return await _loading_controller().run_present_race_loading(batch_submitted)
 
 func _race_loading_matches(expected_id: int) -> bool:
-	return RaceLoadingFlow.run_race_loading_matches(self ,expected_id)
+	return _loading_controller().run_race_loading_matches(expected_id)
 
 func _race_preparation_changed(expected_id: int, scope: String, navigation: int, starting_screen: String, vehicle: String, selection: NativeTrack) -> bool:
-	return RaceLoadingFlow.run_race_preparation_changed(self ,expected_id, scope, navigation, starting_screen, vehicle, selection)
+	return _loading_controller().run_race_preparation_changed(expected_id, scope, navigation, starting_screen, vehicle, selection)
 
 func _race_loading_timed_out(expected_id: int) -> void:
-	RaceLoadingFlow.run_race_loading_timed_out(self ,expected_id)
+	_loading_controller().run_race_loading_timed_out(expected_id)
 
 func _close_race_loading(expected_id: int = 0) -> void:
 	if not is_instance_valid(race_loading): return
-	RaceLoadingFlow.run_close_race_loading(self ,expected_id)
+	_loading_controller().run_close_race_loading(expected_id)
 
 func _prepare_metadata_race(track: NativeTrack, from_editor: bool, offline_only: bool, issued: Dictionary, daily_request: Dictionary = {}, prepared_loading: RaceLoading = null) -> void:
-	await _feature_resource("res://core/features/race.gd").run_prepare_metadata_race(self ,track, from_editor, offline_only, issued, daily_request, prepared_loading)
+	await _feature_resource("res://core/features/race.gd").run_prepare_metadata_race(track, from_editor, offline_only, issued, daily_request, prepared_loading)
 
 func _start_race_road_job(track: NativeTrack) -> RefCounted:
-	return _feature_resource("res://core/features/race.gd").run_start_race_road_job(self ,track)
+	return _feature_resource("res://core/features/race.gd").run_start_race_road_job(track)
 
 func _start_race(track: NativeTrack, from_editor: bool, offline_only: bool = false, rivalry_issued: Dictionary = {}, prepared_loading: RaceLoading = null, daily_request: Dictionary = {}) -> void:
 	if not _feature_resources.has("res://core/features/race.gd") or not _feature_resources.has("res://core/game.tscn"):
-		if not RaceLoadingFlow.can_start(self,track,from_editor,prepared_loading): return
+		if not _loading_controller().can_start(track,from_editor,prepared_loading): return
 		var shell_loading: bool = not is_instance_valid(prepared_loading)
 		prepared_loading = prepared_loading if is_instance_valid(prepared_loading) else _open_race_loading(track,from_editor,not daily_request.is_empty())
 		var loading_id: int = prepared_loading.get_instance_id()
@@ -2708,6 +2686,14 @@ func _start_race(track: NativeTrack, from_editor: bool, offline_only: bool = fal
 		var current: Callable = func() -> bool: return is_inside_tree() and not is_queued_for_deletion() and not _race_preparation_changed(loading_id,scope,navigation,starting_screen,vehicle,selection)
 		cloud_starting = true
 		await _present_race_loading()
+		if not from_editor and current.call() and not track.metadata.get("metadata_only",false):
+			load("res://race/bundled_race_world.gd").prefetch(track,prepared_loading)
+		var can_prepare_cpu: bool = offline_only or (track.metadata.has("cloud_version") and online != null and online.client != null and online.client.signed_in())
+		if can_prepare_cpu and not from_editor and daily_request.is_empty() and rivalry_issued.is_empty() and not track.metadata.get("metadata_only",false) and current.call():
+			var bundle = load("res://race/bundled_race_world.gd")
+			if (selected_preparation == null or not selected_preparation.is_preparing()) and (not track.metadata.get("creator_document",{}).get("pieces",[]).is_empty() or bundle.available(track,bundle.renderer_for_track(track))):
+				var early: RefCounted = load("res://race/cold_race_preparation.gd").new()
+				if early.begin(track,prepared_loading,current): prepared_loading.cold_preparation = early
 		for path: String in ["res://core/features/race.gd","res://core/game.tscn"]:
 			if not current.call(): return
 			if await _await_feature_resource(path,current) == null:
@@ -2722,35 +2708,35 @@ func _start_race(track: NativeTrack, from_editor: bool, offline_only: bool = fal
 		# original deadline, so resource work cannot renew that admission window.
 		if shell_loading: prepared_loading.get_node("RaceLoadingDeadline").start(RACE_LOAD_DEADLINE_SECONDS)
 		cloud_starting = false
-	await _feature_resource("res://core/features/race.gd").run_start_race(self ,track, from_editor, offline_only, rivalry_issued, prepared_loading, daily_request)
+	await _feature_resource("res://core/features/race.gd").run_start_race(track, from_editor, offline_only, rivalry_issued, prepared_loading, daily_request)
 
 func _race_installation_current(loading_id: int, scope: String, navigation: int, starting_screen: String, vehicle: String, selection: NativeTrack) -> bool:
-	return _feature_resource("res://core/features/race.gd").run_race_installation_current(self ,loading_id, scope, navigation, starting_screen, vehicle, selection)
+	return _feature_resource("res://core/features/race.gd").run_race_installation_current(loading_id, scope, navigation, starting_screen, vehicle, selection)
 
 func _discard_preparing_game(prepared_game: Node) -> void:
-	_feature_resource("res://core/features/race.gd").run_discard_preparing_game(self ,prepared_game)
+	_feature_resource("res://core/features/race.gd").run_discard_preparing_game(prepared_game)
 
 func _prepare_night_lighting(loading_id: int, prepared_game: Node) -> Dictionary:
-	return await _feature_resource("res://core/features/race.gd").run_prepare_night_lighting(self ,loading_id, prepared_game)
+	return await _feature_resource("res://core/features/race.gd").run_prepare_night_lighting(loading_id, prepared_game)
 
 func _edit_here(position: Vector2) -> void:
-	_feature_resource("res://core/features/race.gd").run_edit_here(self ,position)
+	_feature_resource("res://core/features/race.gd").run_edit_here(position)
 
 func _leave_race() -> void:
-	_feature_resource("res://core/features/race.gd").run_leave_race(self)
+	_feature_resource("res://core/features/race.gd").run_leave_race()
 
 func _resume_practice_editor() -> bool:
-	return _feature_resource("res://core/features/race.gd").run_resume_practice_editor(self)
+	return _feature_resource("res://core/features/race.gd").run_resume_practice_editor()
 
 func _results() -> void:
-	_feature_resource("res://core/features/race.gd").run_results(self)
+	_feature_resource("res://core/features/race_results.gd").run_results(self)
 
 func _ad_play_active() -> bool:
 	if not startup_complete or not _publishing_slots_foreground or cloud_starting or screen in ["create","drafts"] or returning_to_editor: return false
 	return not is_instance_valid(game) or (not bool(game.get("paused")) and not bool(game.get("attempt_practice")))
 
 func _try_race_ad(finished_game: int, panel: Control) -> void:
-	await _feature_resource("res://core/features/race.gd").run_try_race_ad(self ,finished_game, panel)
+	await _feature_resource("res://core/features/race_results.gd").run_try_race_ad(self ,finished_game, panel)
 
 func _remote_config_changed() -> void:
 	if game_configuration != null and game_configuration.negotiated and race_ad_breaks != null:
@@ -2793,22 +2779,22 @@ func _ad_blocking_changed(value: bool) -> void:
 		_ad_input_blocker.grab_focus()
 
 func _save_result_upload(completed_game: Node, ticket_data: Dictionary, frames: Variant, publish_version: String, rewinds: Array) -> void:
-	_feature_resource("res://core/features/race.gd").run_save_result_upload(self ,completed_game, ticket_data, frames, publish_version, rewinds)
+	_feature_resource("res://core/features/race.gd").run_save_result_upload(completed_game, ticket_data, frames, publish_version, rewinds)
 
 func _results_continue(results: Control, parent: Control) -> void:
-	_feature_resource("res://core/features/race.gd").run_results_continue(self ,results, parent)
+	_feature_resource("res://core/features/race_results.gd").run_results_continue(self ,results, parent)
 
 func _next_result_race(recommendation: Dictionary) -> void:
-	_feature_resource("res://core/features/race.gd").run_next_result_race(self ,recommendation)
+	_feature_resource("res://core/features/race_results.gd").run_next_result_race(self ,recommendation)
 
 func _result_capacity_available() -> bool:
-	return _feature_resource("res://core/features/race.gd").run_result_capacity_available(self)
+	return _feature_resource("res://core/features/race.gd").run_result_capacity_available()
 
 func _retry_race(offline_only: bool = false) -> void:
-	await _feature_resource("res://core/features/race.gd").run_retry_race(self ,offline_only)
+	await _feature_resource("res://core/features/race.gd").run_retry_race(offline_only)
 
 func _prepare_race_rating(track: NativeTrack) -> void:
-	_feature_resource("res://core/features/race.gd").run_prepare_race_rating(self ,track)
+	_feature_resource("res://core/features/race.gd").run_prepare_race_rating(track)
 
 static func track_title(track: NativeTrack) -> String:
 	return str(track.metadata.get("title", track.metadata.get("name", track.identity.replace("_"," ").to_upper())))
@@ -2830,11 +2816,8 @@ func _capture() -> void:
 	get_tree().quit(0 if error == OK else 1)
 
 
-func _build_paint_tools() -> void:
-	_feature_resource("res://core/features/editor.gd").run_build_paint_tools(self)
-
 func _editor_help() -> void:
-	_feature_resource("res://core/features/editor.gd").run_editor_help(self)
+	_feature_resource("res://core/features/editor.gd").run_editor_help()
 
 func _input(event: InputEvent) -> void:
 	# Tab is a GUI navigation key and never reaches unhandled_key_input.
@@ -2844,86 +2827,67 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if screen != "create" or is_instance_valid(game): return
-	_feature_resource("res://core/features/editor.gd").run_unhandled_key_input(self ,event)
+	_feature_resource("res://core/features/editor.gd").run_unhandled_key_input(event)
 
 func _save_track_explicit() -> void:
-	_feature_resource("res://core/features/editor.gd").run_save_track_explicit(self)
+	_feature_resource("res://core/features/editor.gd").run_save_track_explicit()
 
 func _save_track_now() -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_save_track_now(self)
+	return _feature_resource("res://core/features/editor.gd").run_save_track_now()
 
 func _editor_has_unsaved_changes() -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_editor_has_unsaved_changes(self)
+	return _feature_resource("res://core/features/editor.gd").run_editor_has_unsaved_changes()
 
 func _request_editor_exit() -> void:
-	_feature_resource("res://core/features/editor.gd").run_request_editor_exit(self)
-
-func _return_from_editor() -> void:
-	_feature_resource("res://core/features/editor.gd").run_return_from_editor(self)
+	_feature_resource("res://core/features/editor.gd").run_request_editor_exit()
 
 func _confirm_editor_departure(after: Callable, allow_discard: bool = true) -> void:
-	_feature_resource("res://core/features/editor.gd").run_confirm_editor_departure(self ,after, allow_discard)
+	_feature_resource("res://core/features/editor.gd").run_confirm_editor_departure(after, allow_discard)
 
-func _prepare_editor_load() -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_prepare_editor_load(self)
-
-var draft_return_screen: String = "biome"
+var draft_return_screen: String:
+	get: return navigation.draft_return
+	set(value): navigation.draft_return = value
 
 func _open_drafts() -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
-	_feature_resource("res://core/features/editor.gd").run_open_drafts(self)
-
-func _open_drafts_after_resolution() -> void:
-	_feature_resource("res://core/features/editor.gd").run_open_drafts_after_resolution(self)
+	_feature_resource("res://core/features/editor.gd").run_open_drafts()
 
 func _drafts() -> void:
-	_feature_resource("res://core/features/editor.gd").run_drafts(self)
+	_feature_resource("res://core/features/editor.gd").run_drafts()
 
 func _fork_track_draft(source: Dictionary) -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
-	_feature_resource("res://core/features/editor.gd").run_fork_track_draft(self ,source)
-
-func _read_draft_for_action(id: String) -> Dictionary:
-	return _feature_resource("res://core/features/editor.gd").run_read_draft_for_action(self ,id)
+	_feature_resource("res://core/features/editor.gd").run_fork_track_draft(source)
 
 func _test_saved_draft(id: String) -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
-	await _feature_resource("res://core/features/editor.gd").run_test_saved_draft(self ,id)
+	await _feature_resource("res://core/features/editor.gd").run_test_saved_draft(id)
 
 func _complete_draft_test() -> void:
-	_feature_resource("res://core/features/editor.gd").run_complete_draft_test(self)
+	_feature_resource("res://core/features/editor.gd").run_complete_draft_test()
 
 func _draft_test_save_is_current(context: Dictionary) -> bool:
-	return _feature_resource("res://core/features/editor.gd").run_draft_test_save_is_current(self ,context)
+	return _feature_resource("res://core/features/editor.gd").run_draft_test_save_is_current(context)
 
 func _retry_draft_test_save(context: Dictionary) -> void:
-	_feature_resource("res://core/features/editor.gd").run_retry_draft_test_save(self ,context)
+	_feature_resource("res://core/features/editor.gd").run_retry_draft_test_save(context)
 
 func _show_draft_test_save_recovery() -> void:
-	_feature_resource("res://core/features/editor.gd").run_show_draft_test_save_recovery(self)
+	_feature_resource("res://core/features/editor.gd").run_show_draft_test_save_recovery()
 
 func _return_from_draft_test_save(context: Dictionary) -> void:
-	_feature_resource("res://core/features/editor.gd").run_return_from_draft_test_save(self ,context)
+	_feature_resource("res://core/features/editor.gd").run_return_from_draft_test_save(context)
 
 func _clear_draft_test_save_recovery() -> void:
-	_feature_resource("res://core/features/editor.gd").run_clear_draft_test_save_recovery(self)
+	_feature_resource("res://core/features/editor.gd").run_clear_draft_test_save_recovery()
 
 func _publish_saved_draft(id: String) -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
-	_feature_resource("res://core/features/editor.gd").run_publish_saved_draft(self ,id)
-
-func _close_publication_prompt(source: Dictionary, original_scope: String, storage: TrackLibrary, navigation: int) -> void:
-	_feature_resource("res://core/features/editor.gd").run_close_publication_prompt(self ,source, original_scope, storage, navigation)
-
-func _confirm_saved_publication(id: String, loaded: Dictionary, original_scope: String, storage: TrackLibrary, navigation: int, notice: AcceptDialog) -> void:
-	await _feature_resource("res://core/features/editor.gd").run_confirm_saved_publication(self ,id, loaded, original_scope, storage, navigation, notice)
+	_feature_resource("res://core/features/editor.gd").run_publish_saved_draft(id)
 
 func _open_published_track(receipt: Dictionary) -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
-	_feature_resource("res://core/features/editor.gd").run_open_published_track(self ,receipt)
-
-func _prepare_creator_test(source: Dictionary, prepared: NativeTrack = null) -> bool:
-	return await _feature_resource("res://core/features/editor.gd").run_prepare_creator_test(self ,source, prepared)
+	_feature_resource("res://core/features/editor.gd").run_open_published_track(receipt)
 
 func _lifecycle_changed() -> void:
 	if is_instance_valid(publication_notification): publication_notification.set_entries(lifecycle.publication_notifications())
@@ -2949,56 +2913,38 @@ func _dismiss_publication_notification(item: Dictionary) -> void:
 		_notice(lifecycle.last_error)
 
 func _view_publication_notification(item: Dictionary) -> void:
-	_feature_resource("res://core/features/editor.gd").run_view_publication_notification(self ,item)
+	_feature_resource("res://core/features/editor.gd").run_view_publication_notification(item)
 
 func _confirm_delete_draft(id: String, title: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_confirm_delete_draft(self ,id, title)
-
-func _load_track_dialog() -> void:
-	_feature_resource("res://core/features/editor.gd").run_load_track_dialog(self)
+	_feature_resource("res://core/features/editor.gd").run_confirm_delete_draft(id, title)
 
 func _load_saved_document(id: String) -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
-	_feature_resource("res://core/features/editor.gd").run_load_saved_document(self ,id)
-
-func _editor_track_preview() -> NativeTrack:
-	return _feature_resource("res://core/features/editor.gd").run_editor_track_preview(self)
+	_feature_resource("res://core/features/editor.gd").run_load_saved_document(id)
 
 func _compile_editor_preview(source: Dictionary, cancelled: Callable = Callable()) -> NativeTrack:
 	if _editor_module == null: _feature_resource("res://core/features/editor.gd")
-	return _editor_module.run_compile_editor_preview(self,source,cancelled)
+	return _editor_module.run_compile_editor_preview(source,cancelled)
 
 func _compile_editor_preview_uncached(source: Dictionary, cancelled: Callable = Callable()) -> NativeTrack:
 	if _editor_module == null: _feature_resource("res://core/features/editor.gd")
-	return _editor_module.run_compile_editor_preview_uncached(self,source,cancelled)
+	return _editor_module.run_compile_editor_preview_uncached(source,cancelled)
 
 func _compile_editor_with_masks(source: Dictionary, cancelled: Callable = Callable()) -> NativeTrack:
 	if _editor_module == null: _feature_resource("res://core/features/editor.gd")
-	return _editor_module.run_compile_editor_with_masks(self,source,cancelled)
-
-func _confirm_delete_track(id: String, title: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_confirm_delete_track(self ,id, title)
-
-func _delete_user_track(id: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_delete_user_track(self ,id)
+	return _editor_module.run_compile_editor_with_masks(source,cancelled)
 
 func _choose_object(kind: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_choose_object(self ,kind)
-
-func _container_colour(color: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_container_colour(self ,color)
+	_feature_resource("res://core/features/editor.gd").run_choose_object(kind)
 
 func _open_object_population() -> void:
-	_feature_resource("res://core/features/editor.gd").run_open_object_population(self)
+	_feature_resource("res://core/features/editor.gd").run_open_object_population()
 
 func _close_object_population(applied: bool) -> void:
-	_feature_resource("res://core/features/editor.gd").run_close_object_population(self ,applied)
+	_feature_resource("res://core/features/editor.gd").run_close_object_population(applied)
 
 func _object_placement(value: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_object_placement(self ,value)
-
-func _choose_hazard(kind: String) -> void:
-	_feature_resource("res://core/features/editor.gd").run_choose_hazard(self ,kind)
+	_feature_resource("res://core/features/editor.gd").run_object_placement(value)
 
 const CREATION_BIOME_DESCRIPTIONS: Dictionary = {
 	"pine":"Sunlit grass and asphalt make a versatile setting for your track. Add trees, buildings and other objects to make it your own.",
@@ -3027,7 +2973,7 @@ func _notify_creation_slots(id: String) -> void:
 	await _feature_resource("res://core/features/creator.gd").run_notify_creation_slots(self ,id)
 
 func _rename_track() -> void:
-	_feature_resource("res://core/features/editor.gd").run_rename_track(self)
+	_feature_resource("res://core/features/editor.gd").run_rename_track()
 
 func _telemetry_observe(name: String, properties: Dictionary = {}, once_key: String = "") -> void:
 	if name in ["race_attempt","race_started","race_finished","race_abandoned","race_retried"] and (returning_to_editor or (is_instance_valid(game) and bool(game.get("attempt_practice")))): return
@@ -3123,12 +3069,6 @@ func _select_vehicle(index: int) -> void:
 	_prime_free_race_comparisons()
 	if saved != OK: _notice("Car selected for this session. Could not save preference: " + error_string(saved))
 
-func _build_surface_toolbar() -> void:
-	_feature_resource("res://core/features/editor.gd").run_build_surface_toolbar(self)
-
-func _surface_point_controls() -> void:
-	_feature_resource("res://core/features/editor.gd").run_surface_point_controls(self)
-
 
 # Feature scripts are loaded on first use, never during shell parsing.
 var _feature_resources: Dictionary = {}
@@ -3147,12 +3087,118 @@ func _install_feature_resource(path: String, resource: Resource) -> Object:
 	if path.begins_with("res://core/features/"):
 		var controller: Node = resource.new()
 		controller.name = "AppFeature_"+path.get_file().get_basename()
+		if path == "res://core/features/selected_track.gd":
+			controller.app = self
+			selected_preparation = controller
 		if path == "res://core/features/editor.gd":
 			controller.editor_state = editor_state
+			controller.navigation = navigation
+			controller.race_state = race_state
+			controller.mount = root_ui
+			controller.content = content
+			controller.records = records
+			controller.client = online.client if online != null else null
+			controller.cloud = cloud
+			controller.start_practice = _start_race
+			controller.leave_race = _leave_race
+			controller.own_dialog = _own_dialog
+			controller.telemetry = _telemetry_observe
+			controller.creation_slots = _notify_creation_slots
+			controller.new_document = _new_document
+			controller.menu_navigation_requested.connect(_navigate_menu_page)
 			controller.storage = library
 			controller.publication = lifecycle
 			controller.notice_requested.connect(_notice)
 			controller.navigation_requested.connect(_show_screen)
+
+		if path == "res://core/features/race.gd":
+			controller.editor_state = editor_state
+			controller.race_state = race_state
+			controller.navigation = navigation
+			controller.modes = modes
+			controller.mount = root_ui
+			controller.client = online.client if online != null else null
+			controller.game_scene = func() -> PackedScene: return GAME_SCENE
+			controller.can_start = func(track: NativeTrack, from_editor: bool, loading: RaceLoading) -> bool: return _loading_controller().can_start(track,from_editor,loading)
+			controller.begin_daily = func(track: NativeTrack, vehicle: String, request: Dictionary, loading: Node) -> RefCounted: return load("res://race/daily_start_preparation.gd").begin(self,track,vehicle,request,loading)
+			controller.profile_owner = func() -> RefCounted: return profiles.current if profiles != null else null
+			controller.cloud = cloud
+			controller.lifecycle = lifecycle
+			controller.library = library
+			controller.records = records
+			controller.rivalry = rivalry
+			controller.challenges = challenges
+			controller.tutorial = tutorial
+			controller.product_telemetry = product_telemetry
+			controller.client_quality = client_quality
+			controller.race_ad_breaks = race_ad_breaks
+			controller.track_catalog = track_catalog
+			controller.actions.await_selected_preparation = _await_selected_preparation
+			controller.actions.challenges = _challenges
+			controller.actions.clear_draft_test_save_recovery = _clear_draft_test_save_recovery
+			controller.actions.close_race_loading = _close_race_loading
+			controller.actions.complete_draft_test = _complete_draft_test
+			controller.actions.daily_cache_scope = _daily_cache_scope
+			controller.actions.draft_test_save_is_current = _draft_test_save_is_current
+			controller.actions.ensure_track_catalog = _ensure_track_catalog
+			controller.actions.leave_garage_free_drive = _leave_garage_free_drive
+			controller.actions.lifecycle_changed = _lifecycle_changed
+			controller.actions.notice = _notice
+			controller.actions.open_race_loading = _open_race_loading
+			controller.actions.own_dialog = _own_dialog
+			controller.actions.present_race_loading = _present_race_loading
+			controller.actions.race_loading_matches = _race_loading_matches
+			controller.actions.race_menu_visible = _race_menu_visible
+			controller.actions.race_preparation_changed = _race_preparation_changed
+			controller.actions.receive_challenge = _receive_challenge
+			controller.actions.receive_track_link = _receive_track_link
+			controller.actions.results = _results
+			controller.actions.rivalry = _rivalry
+			controller.actions.rivalry_ghost = _rivalry_ghost
+			controller.actions.show_draft_test_save_recovery = _show_draft_test_save_recovery
+			controller.actions.show_screen = _show_screen
+			controller.actions.stop_menu_page_motion = _stop_menu_page_motion
+			controller.actions.telemetry_begin_attempt = _telemetry_begin_attempt
+			controller.actions.telemetry_observe = _telemetry_observe
+			controller.actions.telemetry_track_properties = _telemetry_track_properties
+			controller.actions.update_editor_issues = _update_editor_issues
+
+		if path == "res://core/features/garage.gd":
+			controller.garage_state = garage_state
+			controller.navigation = navigation
+			controller.race_state = race_state
+			controller.modes = modes
+			controller.client = online.client if online != null else null
+			controller.track_title = track_title
+			controller.preview_allowed = func() -> bool: return _publishing_slots_foreground and _background_work_allowed() and not header_car_cache.capture_active() and (menu_page_motion==null or not menu_page_motion.is_running())
+			controller.opening_allowed = func() -> bool: return _publishing_slots_foreground and _background_work_allowed() and not editor_memory.pressure_requested
+			controller.records = records
+			controller.cloud = cloud
+			controller.lifecycle = lifecycle
+			controller.header_car_cache = header_car_cache
+			controller.achievements = achievements
+			controller.cosmetic_economy = cosmetic_economy
+			controller.product_telemetry = product_telemetry
+			controller.content = content
+			controller.track_catalog = track_catalog
+			controller.actions.close_race_loading = _close_race_loading
+			controller.actions.discard_preparing_game = _discard_preparing_game
+			controller.actions.ensure_track_catalog = _ensure_track_catalog
+			controller.actions.leave_race = _leave_race
+			controller.actions.notice = _notice
+			controller.actions.open_account = _open_account
+			controller.actions.open_library = _open_library
+			controller.actions.open_race_loading = _open_race_loading
+			controller.actions.present_race_loading = _present_race_loading
+			controller.actions.race_installation_current = _race_installation_current
+			controller.actions.race_menu_visible = _race_menu_visible
+			controller.actions.race_preparation_changed = _race_preparation_changed
+			controller.actions.receive_challenge = _receive_challenge
+			controller.actions.receive_track_link = _receive_track_link
+			controller.actions.select_vehicle = _select_vehicle
+			controller.actions.share_track_link = _share_track_link
+			controller.actions.start_race = _start_race
+			controller.actions.stop_menu_page_motion = _stop_menu_page_motion
 		_feature_resources[path] = controller
 		add_child(controller)
 	else: _feature_resources[path] = resource
@@ -3241,3 +3287,43 @@ func _close_feature_loading() -> void:
 var _initial_menu_presented: bool = false
 func _initial_menu_drawn() -> void:
 	_initial_menu_presented = true
+
+var _race_loader: Node
+func _loading_controller() -> Node:
+	if is_instance_valid(_race_loader): return _race_loader
+	_race_loader = RaceLoadingFlow.new()
+	_race_loader.name = "RaceLoadingController"
+	_race_loader.navigation = navigation
+	_race_loader.race_state = race_state
+	_race_loader.client = online.client if online != null else null
+	_race_loader.cloud = cloud
+	_race_loader.tutorial = tutorial
+	_race_loader.lifecycle = lifecycle
+	_race_loader.product_telemetry = product_telemetry
+	_race_loader.discovery_provider = discovery_provider
+	_race_loader.track_title = track_title
+	_race_loader.stop_menu_motion = _stop_menu_page_motion
+	_race_loader.notice = _notice
+	_race_loader.show_screen = _show_screen
+	_race_loader.discard_game = _discard_preparing_game
+	_race_loader.menu_visible = _race_menu_visible
+	add_child(_race_loader)
+	return _race_loader
+
+func _configure_garage_preloader(loader: Node) -> void:
+	loader.garage_state = garage_state
+	loader.race_state = race_state
+	loader.navigation = navigation
+	loader.records = records
+	loader.header_cache = header_car_cache
+	loader.achievements = achievements
+	loader.foreground = _publishing_slots_foreground
+	loader.profile_scope = func() -> String: return active_profile
+	loader.startup_ready = func() -> bool: return startup_complete
+	loader.menu_presented = func() -> bool: return _initial_menu_presented
+	loader.menu_content_size = func() -> Vector2: return menu_body_slot.size if is_instance_valid(menu_body_slot) else Vector2.ZERO
+	loader.background_allowed = _background_work_allowed
+	loader.foreground_allowed = func() -> bool: return _publishing_slots_foreground
+	loader.pressure_requested = func() -> bool: return editor_memory.pressure_requested
+	loader.motion_running = func() -> bool: return menu_page_motion != null and menu_page_motion.is_running()
+	loader.identity_busy = func() -> bool: return online != null and online.busy

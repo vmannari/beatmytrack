@@ -18,11 +18,10 @@ PATHS = (
 )
 
 
-@pytest.mark.parametrize("local_drafts_only", [True, False])
-def test_retired_routes_cannot_resume_remote_authoring(auth_app, sign_in, monkeypatch, local_drafts_only):
+def test_retired_routes_cannot_resume_remote_authoring(auth_app, sign_in, monkeypatch):
     signed = sign_in("retirement-owner", analytics=False)
     peer = create_app(
-        replace(auth_app.state.settings, environment="test", local_drafts_only=local_drafts_only),
+        replace(auth_app.state.settings, environment="test"),
         engine=auth_app.state.engine, identity_verifier=auth_app.state.identity_verifier,
     )
     with peer.state.session_factory() as db:

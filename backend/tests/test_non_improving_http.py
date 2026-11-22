@@ -32,7 +32,7 @@ def test_native_non_improving_upload_against_http(tmp_path):
 
         @app.post("/v1/skip-fixture")
         def seed(session: DB, player: Auth):
-            from bmt_backend.runs import board_manifest
+            from bmt_backend.board_reads import board_manifest
             track = Track(owner_id=player.id, official=True)
             session.add(track)
             session.flush()

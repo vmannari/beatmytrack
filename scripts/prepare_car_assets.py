@@ -145,7 +145,6 @@ if not args.verify:
     ):
         engine("bake-bases", "res://tests/bake_modular_car_bases.gd")
         engine("bake-kits", "res://tests/bake_modular_car_kits.gd")
-        engine("bake-garage", "res://tests/bake_garage_cars.gd")
         engine("bake-header", "res://tests/bake_header_simple_compact.gd")
     if run(
         "pictures-before",

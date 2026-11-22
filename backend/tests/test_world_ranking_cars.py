@@ -377,7 +377,8 @@ def test_public_car_enrollment_free_resumes_and_complete_only_freeze(ranking_dom
 
 
 @pytest.mark.parametrize("count", [1, 16, 127, 128])
-def test_sql_awards_match_integer_rules_at_evidence_boundary(auth_app, monkeypatch, count):
+def test_sql_awards_match_integer_rules_at_evidence_boundary(ranking_domain, monkeypatch, count):
+    auth_app = ranking_domain.app
     settings, _ = seed_multi(auth_app, monkeypatch, {"compact": list(range(1000, 1000+count))},
         bonuses={"compact": 12500}, seed_strength=2100)
     settings = replace(settings, world_ranking_batch_size=256)

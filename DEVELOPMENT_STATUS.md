@@ -1,3 +1,117 @@
+<!-- SUPER-RALLY-FIT-20261121 -->
+## Super Rally panel fit and shading refined (2026-11-21)
+
+The stock car drops from 23,096 to 22,800 triangles. The bonnet highlights are smoother, and fitted returns close the main gaps at the lamps, intake, glass, tail panel and inner wheel. Both desktop renderers pass the prepared Garage and race checks. [Matched views and measurements](docs/SUPER_RALLY_FIT.md).
+<!-- /SUPER-RALLY-FIT-20261121 -->
+
+<!-- SUPER-RALLY-23K-20261121 -->
+## Super Rally at 23,096 racing triangles (2026-11-21)
+
+The stock car saves 4,078 triangles (15.01%). Shading is continuous at 116 corrected body, bonnet and trim positions. The Garage and race pass on both desktop renderers. All 1,434 Super Rally assembly checks and 1,188 prepared-asset checks pass. [Matched views and surface measurements](docs/SUPER_RALLY_23K.md).
+<!-- /SUPER-RALLY-23K-20261121 -->
+
+<!-- GARAGE-WORKSHOP-LIGHTING-20261119 -->
+## Garage display lighting (2026-11-19)
+
+GL01–GL02 bring a lower side light across the car so the bonnet contour, wheel rims and grille are easier to read. The finished room includes the concurrent wall, floor and platform material updates. Its 19,134 environment triangles match the starting scene, including the 17,304-triangle workshop. Mesh arrays and distance levels match exactly. All six cars were reviewed on desktop Compatibility and Mobile. Physical Android testing remains pending. [Matched Garage views](docs/evidence/garage-workshop-lighting-2026-11-19/garage-comparison.png) · [Checks and commands](docs/evidence/garage-workshop-lighting-2026-11-19/verification.json)
+<!-- /GARAGE-WORKSHOP-LIGHTING-20261119 -->
+
+<!-- SUPER-RALLY-27K-20261119 -->
+## Super Rally reduced to 27,174 racing triangles (2026-11-19)
+The stock Super Rally drops from 32,024 to 27,174 triangles (15.14%). The bonnet and projector meshes stay byte-identical. The Garage and race pass on both desktop renderers, with all 1,434 Super Rally module checks and 1,188 prepared-asset checks passing. [Model comparison, surface measurements and verification](docs/SUPER_RALLY_27K.md).
+<!-- /SUPER-RALLY-27K-20261119 -->
+
+<!-- EDITOR-ROAD-CONSTRUCTION -->
+## Local road construction refresh (2026-11-19)
+
+RC01–RC03 derive dirty road tiles from changed footprints and joins, filter road sources before generating their geometry, and prepare roads alongside terrain. The 81-piece desktop test prepares 28 sources and settles in 2.32 s, down from 4.25 s in Compatibility. Exact road meshes pass in three biomes, running editor 24/0 per desktop renderer, road-tile regression 809/0, compile 109/0, workflow 253/0 and parser 608/0. Physical Android testing remains pending. [Measurements and validation](docs/EDITOR_ROAD_CONSTRUCTION.md).
+<!-- /EDITOR-ROAD-CONSTRUCTION -->
+
+<!-- SINGLE-CAR-TIER-20261119 -->
+## One racing model per car (2026-11-19)
+The Garage and race now share one model tier across all six cars. Full-detail stock models, kits and separate Garage references have been removed. Super Rally falls from 37,834 to 32,024 stock triangles (15.36%). The other five racing counts are unchanged. Tests cover all fitted kits and both desktop renderers. [Model counts, surface measurements and comparison](docs/SINGLE_CAR_TIER.md).
+<!-- /SINGLE-CAR-TIER-20261119 -->
+
+<!-- EDITOR-INCREMENTAL-ROAD-APPEND -->
+## Incremental road placement (2026-11-19)
+
+IA01–IA03 reuse the prior road length, unchanged road sections and existing terrain raster. On the 79-piece test, the append rebuilt two section geometries and updated 2,904 of 238,128 raster cells. Rapid approvals draw on the canvas immediately and share one detailed refresh while autosave and history continue. Exact compilation 109/0, running editor 23/0 per desktop renderer, existing workflow 253/0 and parser 608/0 pass. The latest detailed scene still has full-track stages, and Android testing remains pending. [Changes and verification](docs/EDITOR_INCREMENTAL_ROAD_APPEND.md).
+<!-- /EDITOR-INCREMENTAL-ROAD-APPEND -->
+
+<!-- SUPER-RALLY-TRIANGLES-20261118 -->
+## Super Rally triangle budget and projector smoothness (2026-11-18)
+SR15-01 through SR15-04 reduce the stock Super Rally from 45,150 to 37,834 racing triangles and from 80,892 to 67,726 in full detail. The native body and bonnet stay byte-identical in both tiers. Projector facet normal jumps fall below 0.001 degrees. The complete prepared preflight passes 2,267 checks. Both desktop renderers pass the Garage, race and window probes. Physical Android testing remains pending. [Comparisons, measurements and checks](docs/SUPER_RALLY_TRIANGLES.md).
+<!-- /SUPER-RALLY-TRIANGLES-20261118 -->
+
+<!-- VEHICLE-SURFACE-REFINEMENT-20261118 -->
+## Tyres, rear optics and Hovercraft skirt refined (2026-11-18)
+VS01-VS04 refine the accepted six models. Five wheeled cars retain their complete geometry and the racing Hovercraft drops from 19,934 to 19,406 triangles. All 520 kit modules and all distance-level triangle tables match their earlier budgets. The actual Garage and race passed 56 checks on each desktop renderer. [Before and after views, counts and checks](docs/VEHICLE_SURFACE_REFINEMENT.md).
+<!-- /VEHICLE-SURFACE-REFINEMENT-20261118 -->
+
+<!-- HOVER-RETAINED-20261118 -->
+## Previous five cars restored and redesigned Hovercraft retained (2026-11-18)
+HR01-HR03 supersede the six-car rollout after owner review. Rally, Super Rally, Volt, Kart and Forklift return to their pre-redesign models and kits in both detail tiers. Hovercraft keeps the new hull, canopy and fans. The actual Garage and race passed 56 checks on each desktop renderer. [Current lineup and checks](docs/HOVER_RETAINED.md).
+<!-- /HOVER-RETAINED-20261118 -->
+
+<!-- COMPETITION-CAR-REDESIGN-20261118 -->
+## Six playable vehicles rebuilt from original geometry (2026-11-18)
+CR01-CR04 replace the stock bodies in both detail tiers, refit road-car kits and rebuild Garage, race and menu assets. The Kart retains its animated driver. All 8,917 module checks, 2,267 prepared-asset checks and 194 presentation checks pass. The actual Garage and race pass 56 checks on each desktop renderer. The closest racing masters use 62.1% more triangles across the roster and full-detail masters use 32.5% fewer. Physical Android testing and owner visual acceptance remain pending. [Designs, native comparisons, costs and checks](docs/COMPETITION_CAR_REDESIGN.md).
+<!-- /COMPETITION-CAR-REDESIGN-20261118 -->
+
+## Focused road repair and camera-safe drafts · 18 November 2026
+
+AR01–AR05 repair the highlighted end, offer the endpoint picker for a distant gap, separate preview controls at low zoom, and preserve unfinished paint and object runs through camera gestures. Desktop Compatibility and Mobile passed 125 checks each. Four curves closed a circuit in eight road actions, and Test → Edit here preserved the document and history. The stock Rally now clears the movable tyre stacks on Ellipse and completes six practice laps and five scored laps with zero collisions. Android hardware and novice timing await testing. [Plan, before/after captures and test results](docs/track_editor_ux_plan.md)
+
+<!-- GARAGE-REDUCED-WASH-20261118 -->
+## Garage cleanliness samples the reduced car (2026-11-18)
+GRW01–GRW03 reuse the displayed reduced car's wash-picking meshes, with 18 ray stations per axis to avoid mask-grid alignment. Exterior checks pass 54 per tier, Super Wash 299 and production parsing 599. The actual Garage tests confirm the dirty gate samples the active car before any wash input. The Forklift and Kart grading assertions also fail with the preceding sampler. Physical Android testing remains pending. [Changes and verification](docs/GARAGE_REDUCED_WASH_2026_11_18.md).
+<!-- /GARAGE-REDUCED-WASH-20261118 -->
+
+<!-- EDITOR-ROAD-PICKER -->
+## Road endpoint picker (2026-11-18)
+RP01–RP03 open a circular picker of all seven road pieces on a double-click or double-tap at an open end. The chosen piece previews from that exact position, direction and width. The existing check mark places one undoable piece. Native 173 Compatibility and 173 desktop Mobile checks passed, alongside 253 editor workflow checks and 599 production scripts parsed. The short-screen header and check-mark overlap findings were fixed. Desktop captures and a reversible private checkpoint are available. Physical Android testing remains pending. [Changes and validation](docs/EDITOR_ROAD_PICKER.md).
+<!-- /EDITOR-ROAD-PICKER -->
+
+<!-- CAR-MODEL-QUALITY-20261118 -->
+## Rally bonnet and Hovercraft canopy refined (2026-11-18)
+Reviewed both detail tiers of all six stock cars. The Rally gets a continuous bonnet with separately painted panels, and the Hovercraft gets a fitted canopy, gasket and sill. Racing triangles fall by 742 and full-detail triangles fall by 5,808 across the roster. Both desktop renderers pass the actual Garage and race checks. The complete prepared set passes in a pinned snapshot. A concurrent race/effect change leaves a live cache refresh pending. Physical Android testing remains pending. [Review and validation](docs/CAR_MODEL_QUALITY_2026_11_18.md).
+<!-- /CAR-MODEL-QUALITY-20261118 -->
+
+<!-- EDITOR-ART-LABELS-20261118 -->
+## Original editor category artwork and quieter footer restored (2026-11-18)
+AL01-AL02 restore the original illustrated road/terrain-stack/tree category icons on the owner-preferred left rail, superseding monoline replacements. Routine road instructions no longer occupy the footer; tool/category names stay readable and normal tools use one 64-unit row. Explicit camera/hint/error feedback and preparation/Retry remain. Compact art fits above captions. Native503/0 per desktop renderer, parser598/0, 21 before/after views and six stable source/asset inputs pass. Initial hidden-label geometry failures and unsuccessful eager sizing remain recorded; resetting hidden feedback to its themed minimum resolves them without changing bounds assertions. Existing art, object workflows, geometry, persistence and concurrent work/index are preserved with an exact private checkpoint. Android/player and prior broader findings remain; no owner-save/process, service mutation, confirmed import/export or deployment action. Standard retention, no task pin. [Changes, views and validation](docs/EDITOR_ART_LABELS_2026_11_18.md).
+<!-- /EDITOR-ART-LABELS-20261118 -->
+
+<!-- PROFILE-PICTURE-BACKGROUND-20261118 -->
+## Profile car pictures restore before display and on resume (2026-11-18)
+PCB01-PCB03 remove the foreground-only saved-PNG gate and restore only the selected correctly keyed picture before the header's first draw and directly on focus/resume. Queued/in-flight duplicate reads retire; remaining pictures stay asynchronous. Captures retain foreground/idle policy and race/loading exclusions remain. Focused22/0 headless and23/0 per desktop renderer, startup/shared16/0 per renderer, equipped45/0 Compatibility and parser598/0 pass. Exact task-start App controls fail the four intended first-picture/resume assertions; former read-gate controls fail two. Desktop saved restores sample2–5.2ms; no Android latency claim. Native placeholder/restored views, initial fixture/verifier findings and a reversible private source checkpoint are retained. Preceding/concurrent work and shared index are preserved; standard retention, no task pin. Reload/owner/physical-device acceptance remains; no device test, owner-save/process, live service, export or deployment action. [Changes, commands, views and limits](docs/PROFILE_PICTURE_BACKGROUND_2026_11_18.md).
+<!-- /PROFILE-PICTURE-BACKGROUND-20261118 -->
+
+<!-- EDITOR-CATEGORY-RAIL-20261117 -->
+## Previous editor category menu restored (2026-11-17)
+EN01-EN02 restore the owner-preferred left Road/Surfaces/Objects icon-and-caption menu, superseding MW01's rejected footer tabs. Context actions centre across the full footer and Fit view avoids the rail. Standard 86x76 cards retain their appearance; short landscapes use whole-unit heights and compact glyphs above the 48-unit target floor. Object Done/Add more, secondary selectors and thin right options remain. Native513/0 per desktop renderer and parser598/0 pass across 1280x720,960x540,960x432; 28 before/after views retained. Initial two one-pixel rounding failures are preserved with their fix. Stable source fence, exact private checkpoint and standard retention preserve concurrent work/index. Android/player and earlier geometry/localization/render-transition acceptance remain; no owner-save/process, live service, confirmed import/export or deployment action. [Changes, views and validation](docs/EDITOR_CATEGORY_RAIL_2026_11_17.md).
+<!-- /EDITOR-CATEGORY-RAIL-20261117 -->
+
+<!-- EDITOR-WORKFLOWS-20261117 -->
+## Minimal editor menu workflows (2026-11-17)
+MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](docs/EDITOR_WORKFLOWS_2026_11_17.md).
+<!-- /EDITOR-WORKFLOWS-20261117 -->
+
+<!-- EDITOR-STRIP-20261117 -->
+## Right editor windows replaced by thin icon strips (2026-11-17)
+ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](docs/EDITOR_STRIP_2026_11_17.md).
+<!-- /EDITOR-STRIP-20261117 -->
+
+<!-- ROAD-QUERY-OPTIMIZATION-20261117 -->
+## Further exact road coverage and boundary optimisation (2026-11-17)
+RQO01-RQO04 port full coverage searches and asphalt probes with original bridge tests, editor tiles and custom support overrides. Final Star checkpoints1.300to0.835s(-35.8%); cumulative original3.364to0.822s(-75.6%). Coverage77%/boundary68%; comparable private race entry11.494to10.867s(-5.5%). Complete query2497/0, layouts710/0+cumulative686/0, mesh25973/0, rules266/0, hairpin65/0, bridge259/0, cache90/0, driving72/0 and warning252/0 pass. App16/0 and exact road pixels3/0 per desktop renderer pass in stable snapshots. Live592/0 parse is stable; final598/0 retains one concurrent input rejection and liveApp16/0 attempts retain4/2/4 source rejections. Initial three signed-zero failures and broad seed fallback are retained; ambiguous final zero bounds now use the exact script path. Target50% whole loading remains open. Final scoped runtime/native fence, reversible private checkpoint and standard retention preserve concurrent work/index. Windows and both Android libraries/16KiB alignment pass; no device/FPS claim. Reload, owner and phone acceptance remain. [Measurements, checks, views, commands and limits](docs/ROAD_QUERY_OPTIMIZATION_2026_11_17.md).
+<!-- /ROAD-QUERY-OPTIMIZATION-20261117 -->
+
+<!-- EDITOR-SURFACE-TEXTURES-20261117 -->
+## Surface cards show actual in-game materials (2026-11-17)
+ST01-ST03 replace illustrated surface icons with production terrain/hazard previews for the active biome, preserving centred captions and card styling. One-shot renders copy editor lighting and reuse a bounded 20-entry/4 MiB estimated cache; temporary viewports are released. Native App841/0 per desktop renderer, surfaces53/0 and parser598/0 pass. Twenty final views cover five biomes at two sizes; each renderer records20 captures/100 cache hits. Initial fixture-theme/class-cache findings are retained. The task patch isolates three controller assignments from a concurrent service refactor; preceding work and shared index are preserved. Owner appearance, physical Android responsiveness/readability and player acceptance remain. No terrain assets/shaders, geometry, persistence, owner-save/process, live service, export or deployment action. [Implementation, views, checks and limits](docs/EDITOR_SURFACE_TEXTURES_2026_11_17.md).
+<!-- /EDITOR-SURFACE-TEXTURES-20261117 -->
+
 <!-- CHALLENGER-REAR-SURFACE-20261117 -->
 ## Challenger rear shelf and trunk seams refined (2026-11-17)
 RRS01-RRS04 use a shared offline bumper profile, tangent roll, conforming joins and a fitted trunk deck with 2.5 mm native shut lines. Revision 18 refreshes the real native bank and consumers. Shelf variation 4.36/4.40 mm to below 0.001 mm, normal error below 0.006 degrees and trunk gaps 208/243 to zero. Rear16/0, seam8/0, allocation17/0 and contours172/0 pass. Raw reduced49,944 to49,910, full80,790 to80,892 (+0.13%); production45,150. Fitted316/0+144/0, modules1436/0, physics3677/0, wash1655/0, driving72/0, parser583/0 and complete prepared551-resource2267/0 pass. Both desktop renderers qualify 64 final views, opacity30/0 and App13/0 each. Stable 26,910-input fence,64 imports and six current portraits pass. Initial projection, fixture and corner-opening controls remain recorded; an initial Mobile shutdown warning has a clean fresh verbose repeat. Three-source reversible private checkpoint and standard retention preserve concurrent work and shared index. Reload, owner appearance and physical Android/FPS acceptance remain pending. [Changes, views, commands and limits](docs/CHALLENGER_REAR_SURFACE_2026_11_17.md).

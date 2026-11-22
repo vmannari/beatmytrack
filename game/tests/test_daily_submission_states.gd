@@ -10,14 +10,18 @@ class Service extends Node:
 	var authenticated: bool = true
 	var job: Dictionary = {}
 	var reads: Array[String] = []
+	var calls: Array[String] = []
+	var reason := ""
 	func signed_in() -> bool: return authenticated
 	func base_url() -> String: return "http://daily-submission.invalid"
 	func cancel_public_reads(_owner: int) -> void: pass
 	func upload_job(ticket: String) -> Dictionary:
 		reads.append(ticket)
 		return job.duplicate(true)
-	func request_api(_path: String, _method: int, _body: Dictionary, _key: String, _auth: bool) -> Dictionary:
-		return {"ok":false,"status":503}
+	func request_api(path: String, _method: int, _body: Dictionary, _key: String, _auth: bool) -> Dictionary:
+		calls.append(path)
+		if path.begins_with("/track-of-the-day/limits?"): return {"ok":true}
+		return {"ok":false,"status":409,"data":{"detail":reason}} if not reason.is_empty() else {"ok":false,"status":503}
 	func request_public(_path: String, _owner: int) -> Dictionary:
 		return {"ok":false,"status":503}
 
@@ -70,6 +74,16 @@ func run() -> void:
 	check(board._submission.text == "Saved on this device","older servers without Daily upload retain the local result")
 	for label: Node in board.find_children("*","Label",true,false):
 		check("Not submitted to the verified leaderboard" not in label.text,"submitted attempts have no contradictory local-only caption")
+	service.reason = "NO_FLYING_LAP_TIMES"
+	board.refresh()
+	check(not board._expired and board._status.text == "No flying laps yet.","empty car keeps results available")
+	service.calls.clear()
+	service.reason = "DAILY_LIMITS_CONTRACT_CHANGED"
+	board.refresh()
+	check(service.calls.size() == 3 and service.calls[1].begins_with("/track-of-the-day/limits?") and not board._expired,"contract mismatch refreshes the pinned limits once")
+	service.reason = "TRACK_OF_DAY_CHANGED"
+	board.refresh()
+	check(board._expired,"real rollover expires the result standings")
 	board.queue_free()
 	service.queue_free()
 	await process_frame

@@ -1,7 +1,7 @@
 extends SceneTree
 ## KCP01-KCP03: back support, neutral wrists and legs around the fairing.
 const OUT: String = "res://../docs/evidence/kart-driver-polish-2026-11-12"
-const DRIVER: ArrayMesh = preload("res://assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
+const DRIVER: ArrayMesh = preload("res://../docs/evidence/car-simplification-2026-11-13/before/game/assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
 const BASE = preload("res://vehicle/modular_car_base.gd")
 var checks: int = 0
 var failures: int = 0

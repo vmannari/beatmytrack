@@ -20,7 +20,7 @@ func run() -> void:
 			car.editable_kits=VehicleCustomisation.supported(id)
 			var parts: Dictionary=VehicleCustomisation.defaults()
 			var stock: Array[String]=Assets.paths(id,simple,parts)
-			check(stock[0]==preload("res://vehicle/modular_car_base.gd").path_for(car) if simple else stock[0]==preload("res://ui/garage_car_cache.gd").DIRECTORY+car.model_id+".scn","stock restoration path "+id+str(simple))
+			check(stock[0]==preload("res://vehicle/modular_car_base.gd").path_for(car),"stock restoration path "+id+str(simple))
 			for category: String in VehicleCustomisation.CATEGORIES:
 				parts[category]=VehicleCustomisation.options(category,id)[1][0]
 			var fitted: Array[String]=Assets.paths(id,simple,parts)

@@ -23,7 +23,22 @@ struct Triangle {
     double offset = 0, height_offset = 0;
     bool has_height = false;
     Rect2 bounds;
+    // Outward unit normals for conservative rejection before polygon clipping.
+    std::array<Vector2,3> outward;
+    bool bounded = false;
 };
+inline bool separated(const Triangle &a,const Triangle &b) {
+    if (!a.bounded || !b.bounded) return false;
+    const Vector2 *av=a.polygon.ptr(),*bv=b.polygon.ptr();
+    // Stay well clear of both floating-point and polygon-grid rounding. Edges
+    // that meet, nearly meet or overlap still use the original engine operation.
+    for (int i=0;i<3;++i) {
+        const Vector2 normal=a.outward[i];
+        if (normal.dot(bv[0]-av[i])>0.125f && normal.dot(bv[1]-av[i])>0.125f &&
+            normal.dot(bv[2]-av[i])>0.125f) return true;
+    }
+    return false;
+}
 inline double clamp(double x, double lo, double hi) { return std::max(lo,std::min(hi,x)); }
 inline Vector3 world(Vector2 p) { return Vector3(p.x,0,-p.y); }
 inline Polygon lower_half(const Polygon &polygon, Vector2 gradient, double offset) {
@@ -77,6 +92,15 @@ struct Clip {
             if (t.polygon.size()!=3) return false;
             t.gradient=data.get("gradient",Vector2()); t.offset=data.get("offset",0.0);
             t.bounds=data.get("bounds",Rect2());
+            const Vector2 *v=t.polygon.ptr();
+            t.bounded=true;
+            for (int j=0;j<3;++j) {
+                if (std::max(std::abs(v[j].x),std::abs(v[j].y))>32768) t.bounded=false;
+                Vector2 edge=v[(j+1)%3]-v[j];
+                Vector2 normal=Vector2(-edge.y,edge.x).normalized();
+                float inside=normal.dot(v[(j+2)%3]-v[j]);
+                t.outward[j]=std::abs(inside)<0.125f?Vector2():(inside>0?-normal:normal);
+            }
             t.has_height=data.has("height_gradient");
             t.height_gradient=data.get("height_gradient",Vector2()); t.height_offset=data.get("height_offset",0.0);
             if (!t.bounds.position.is_finite() || !t.bounds.size.is_finite() || !t.gradient.is_finite() || !std::isfinite(t.offset)) return false;
@@ -109,7 +133,7 @@ struct Clip {
             if (stop->check()) return {};
             if (other==index) continue;
             const Triangle &rival=triangles[other];
-            if (!source.bounds.intersects(rival.bounds)) continue;
+            if (!source.bounds.intersects(rival.bounds) || separated(source,rival) || separated(rival,source)) continue;
             Vector2 gradient=rival.gradient-source.gradient;
             double offset=rival.offset-source.offset;
             Polygon cutter;
@@ -136,13 +160,15 @@ struct Clip {
 inline Vector2 sand_uv(Vector2 point,const Polygon &points) {
     double best=std::numeric_limits<double>::infinity(),along=0;
     Vector2 result;
-    for (int64_t i=0;i<points.size()-1;++i) {
-        Vector2 delta=points[i+1]-points[i];
+    const Vector2 *p=points.ptr();
+    const int64_t count=points.size();
+    for (int64_t i=0;i<count-1;++i) {
+        Vector2 delta=p[i+1]-p[i];
         double length=delta.length();
         if (length<0.00001) continue;
         Vector2 direction=delta/float(length);
-        double projected=clamp((point-points[i]).dot(direction),0,length);
-        Vector2 nearest=points[i]+direction*float(projected);
+        double projected=clamp((point-p[i]).dot(direction),0,length);
+        Vector2 nearest=p[i]+direction*float(projected);
         double distance=point.distance_squared_to(nearest);
         if (distance<best) { best=distance; result=Vector2(float(along+projected),(point-nearest).dot(direction.orthogonal())); }
         along+=length;
@@ -152,8 +178,10 @@ inline Vector2 sand_uv(Vector2 point,const Polygon &points) {
 inline Vector2 asphalt_uv(Vector2 point,const Polygon &points,Object *geometry) {
     double best=std::numeric_limits<double>::infinity();
     Vector2 result;
-    for (int64_t i=0;i<points.size()-1;++i) {
-        Vector2 a=points[i],b=points[i+1];
+    const Vector2 *p=points.ptr();
+    const int64_t count=points.size();
+    for (int64_t i=0;i<count-1;++i) {
+        Vector2 a=p[i],b=p[i+1];
         Vector2 nearest=closest(geometry,point,a,b);
         double distance=point.distance_squared_to(nearest);
         if (distance<best && a.distance_squared_to(b)>0.000001) {
@@ -178,6 +206,8 @@ struct BlendPiece {
 };
 struct Blend {
     std::map<int,BlendPiece> pieces;
+    int cached_piece = -1;
+    std::map<Vector2,Color> colors;
     Object *geometry;
     bool load(const Dictionary &data) {
         Dictionary points=data.get("points",Dictionary()),outlines=data.get("outlines",Dictionary()),
@@ -228,6 +258,10 @@ struct Blend {
     Color color(Vector2 point,int index) {
         Color encoded(1,0.5,0.5,0);
         auto found=pieces.find(index); if (found==pieces.end()) return encoded;
+        if (found->second.candidates.empty()) return encoded;
+        if (cached_piece!=index) { colors.clear(); cached_piece=index; }
+        auto cached=colors.find(point);
+        if (cached!=colors.end()) return cached->second;
         int other_index=-1;double other_strength=0;
         for (int other:found->second.candidates) {
             double value=strength(point,other);
@@ -240,6 +274,8 @@ struct Blend {
             constexpr double tau=6.28318530717958647692;
             encoded=Color(float(0.5+std::cos(tau*uv.x/10.0)*0.5),float(0.5+std::sin(tau*uv.x/10.0)*0.5),float(clamp(double(uv.y)/32.0+0.5,0,1)),float(weight));
         }
+        // Triangle corners recur throughout the tessellation of a single piece.
+        if (colors.size()<32768) colors.emplace(point,encoded);
         return encoded;
     }
 };

@@ -12,8 +12,8 @@ class ProfileApp extends "res://core/app.gd":
 	var forced_extra: bool = false
 	var covered_draws: int = 0
 	var forced_extra_us: int = 0
-	func _present_race_loading() -> bool:
-		var result: bool = await super._present_race_loading()
+	func _present_race_loading(batch_submitted: bool = false) -> bool:
+		var result: bool = await super._present_race_loading(batch_submitted)
 		covered_draws += 1
 		if result and "--force-extra-covered-draw" in OS.get_cmdline_user_args() and not forced_extra and is_instance_valid(game) and game.preparation_complete and is_instance_valid(game.car_weathering) and game.car_weathering._render_warming:
 			var expected: int = 0

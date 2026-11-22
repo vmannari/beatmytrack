@@ -67,7 +67,7 @@ static func key_for(track: NativeTrack) -> String:
 	var digest := HashingContext.new(); digest.start(HashingContext.HASH_SHA256); digest.update(var_to_bytes(geometry))
 	return digest.finish().hex_encode()
 
-static func prepare_worker(track: NativeTrack, planning: bool = false) -> Dictionary:
+static func prepare_worker(track: NativeTrack, planning: bool = false, lookup: Dictionary = {}) -> Dictionary:
 	# Called on main before starting a job: never initialize the heavy script
 	# graph concurrently on a worker. Pass verified CPU hits directly to it.
 	if not planning and not track.metadata.get("metadata_only",false):
@@ -80,13 +80,14 @@ static func prepare_worker(track: NativeTrack, planning: bool = false) -> Dictio
 		guard.unlock()
 		var stored: Dictionary = preload("res://track/road_mesh_disk_cache.gd").read_arrays(disk_key_for(track),key)
 		if not stored.is_empty(): return stored
-	construction_script = load("res://track/native_track_visual.gd")
+		lookup["miss_key"] = key
+	construction_script = load("res://track/creator_road_geometry.gd")
 	return {}
 
-static func prepare(track: NativeTrack, force: bool = false, cached_only: bool = false, cancelled: Callable = Callable(), planning: bool = false, update: Dictionary = {}) -> Dictionary:
+static func prepare(track: NativeTrack, force: bool = false, cached_only: bool = false, cancelled: Callable = Callable(), planning: bool = false, update: Dictionary = {}, miss_key: String = "", support: RefCounted = null, prepared_relief: RefCounted = null, retain_sections: bool = true) -> Dictionary:
 	if cancelled.is_valid() and cancelled.call(): return {}
 	if track.metadata.get("creator_document",{}).get("pieces",[]).is_empty(): return {}
-	var key: String = ("planning-2/" if planning else "")+key_for(track)
+	var key: String = ("planning-2/" if planning else "")+(key_for(track) if miss_key.is_empty() else miss_key)
 	guard.lock()
 	for entry: Dictionary in entries:
 		if entry.key == key:
@@ -94,29 +95,31 @@ static func prepare(track: NativeTrack, force: bool = false, cached_only: bool =
 	var uploaded: bool = gpu_keys.has(key)
 	guard.unlock()
 	if cached_only or (uploaded and not force): return {"key":key,"parts":[],"metadata":{}}
-	var stored: Dictionary = {} if planning else preload("res://track/road_mesh_disk_cache.gd").read_arrays(disk_key_for(track),key)
+	var stored: Dictionary = {} if planning or not miss_key.is_empty() else preload("res://track/road_mesh_disk_cache.gd").read_arrays(disk_key_for(track),key)
 	if not stored.is_empty(): return stored
-	var builder: Node3D = load("res://track/native_track_visual.gd").new()
+	var builder: Node3D = load("res://track/creator_road_geometry.gd").new()
 	builder.name = "RoadCPUBuilder"
+	builder.retain_section_work = retain_sections
 	builder.theme_id = TrackTheme.normalized(str(track.metadata.get("theme","pine")))
 	builder.colors = TrackTheme.palette(builder.theme_id)
-	builder.cache_road_meshes = false; builder.persist_road_meshes = false
+	builder.ground_support = support if support != null else preload("res://track/road_surface_height.gd").new(track)
+	builder.piece_road_materials = RoadPieces.has_materials(track.metadata.creator_document)
 	builder._capture_road_arrays = true
 	builder.planning_roads = planning and preload("res://editor/road_update.gd").reduced_verge(track)
 	builder.editor_road_update = update
 	builder.road_sections = load("res://editor/road_sections.gd").new()
 	if cancelled.is_valid(): builder.build_current = func() -> bool: return not cancelled.call()
-	builder._build_creator_roads(track)
+	builder.emit_road_geometry(track)
 	if cancelled.is_valid() and cancelled.call(): builder.free(); return {}
 	# Produce the final Desert road on the CPU. Match the old intermediate
 	# ArrayMesh encoding before deformation, then upload only the finished mesh.
 	if builder.theme_id == "desert":
-		var relief = preload("res://track/desert_road_relief.gd").new(track)
+		var relief: RefCounted = prepared_relief if prepared_relief != null else preload("res://track/desert_road_relief.gd").new(track)
 		for part: Dictionary in builder._prepared_road_parts:
 			if part.role != "road": continue
 			if cancelled.is_valid() and cancelled.call(): builder.free(); return {}
-			var relief_key: String = "relief/"+load("res://editor/road_sections.gd").digest([part.arrays,local_field(relief,part.arrays)])
-			var reused: Variant = builder.road_sections.read(relief_key)
+			var relief_key: String = "relief/"+load("res://editor/road_sections.gd").digest([part.arrays,local_field(relief,part.arrays)]) if retain_sections else ""
+			var reused: Variant = builder.road_sections.read(relief_key) if retain_sections else null
 			if reused is Array:
 				part.arrays = reused; part.relief_version = relief.VERSION; continue
 			var streams: Array = [unpack_intermediate(part.arrays,true)]
@@ -124,14 +127,15 @@ static func prepare(track: NativeTrack, force: bool = false, cached_only: bool =
 			if final_arrays.is_empty(): builder.free(); return {}
 			part.arrays = final_arrays[0]
 			part.relief_version = relief.VERSION
-			builder.road_sections.write(relief_key,part.arrays)
+			if retain_sections: builder.road_sections.write(relief_key,part.arrays)
 	if cancelled.is_valid() and cancelled.call(): builder.free(); return {}
 	var metadata: Dictionary = {}
 	for name: String in ["winter_smooth_sections","winter_deposits","desert_clod_count","desert_bank_sections"]:
 		if builder.has_meta(name): metadata[name] = builder.get_meta(name)
 	var parts: Array = []
 	for part: Dictionary in builder._prepared_road_parts:
-		var sections: Array = [part.arrays] if planning and part.has("tile") and builder.theme_id != "night_city" else load("res://editor/road_sections.gd").split(part.arrays,16.0 if builder.theme_id == "night_city" else 32.0)
+		var tile_size: float = 16.0 if builder.theme_id == "night_city" else 32.0
+		var sections: Array = [part.arrays] if planning and part.has("tile") and tile_size == 32.0 else preload("res://editor/road_sections.gd").split(part.arrays,tile_size)
 		for arrays: Array in sections:
 			var tile: Vector2i = preload("res://editor/road_update.gd").tile_of(arrays)
 			if update.has("tiles") and not update.tiles.has(tile): continue
@@ -142,6 +146,7 @@ static func prepare(track: NativeTrack, force: bool = false, cached_only: bool =
 			parts.append(section)
 	var packet: Dictionary = {"key":key,"parts":parts,"metadata":metadata,"section_hits":builder.road_sections.hits,"section_misses":builder.road_sections.misses,"reused":builder.road_sections.reused.duplicate(),"rebuilt":builder.road_sections.rebuilt.duplicate()}
 	if update.has("tiles"): packet["dirty_tiles"] = update.tiles
+	if builder.has_meta("editor_source_pieces"): packet["source_pieces"] = builder.get_meta("editor_source_pieces")
 	var size: int = 0
 	for part: Dictionary in packet.parts:
 		var arrays: Array = part.arrays
@@ -234,8 +239,8 @@ static func unpack_intermediate(arrays: Array, decode_normals: bool) -> Array:
 		result[Mesh.ARRAY_COLOR] = colors
 	return result
 
-static func run(cancelled: Callable, track: NativeTrack, prepared: Dictionary = {}) -> Dictionary:
-	var packet: Dictionary = with_winter_cover(prepared if not prepared.is_empty() else prepare(track,true,false,cancelled),track,cancelled).duplicate()
+static func run(cancelled: Callable, track: NativeTrack, prepared: Dictionary = {}, miss_key: String = "", support: RefCounted = null, prepared_relief: RefCounted = null) -> Dictionary:
+	var packet: Dictionary = with_winter_cover(prepared if not prepared.is_empty() else prepare(track,true,false,cancelled,false,{},miss_key,support,prepared_relief,false),track,cancelled).duplicate()
 	var disk: GDScript = preload("res://track/road_mesh_disk_cache.gd")
 	var receipt: Dictionary = disk.stage_arrays(disk_key_for(track),packet,cancelled)
 	if cancelled.is_valid() and cancelled.call():
@@ -244,15 +249,15 @@ static func run(cancelled: Callable, track: NativeTrack, prepared: Dictionary = 
 	packet.receipt = receipt
 	return packet
 
-static func run_editor(cancelled: Callable, track: NativeTrack, previous: NativeTrack = null) -> Dictionary:
-	return with_winter_cover(prepare(track,true,false,cancelled,true,preload("res://editor/road_update.gd").plan(previous,track)),track,cancelled)
+static func run_editor(cancelled: Callable, track: NativeTrack, previous: NativeTrack = null, support: RefCounted = null) -> Dictionary:
+	return with_winter_cover(prepare(track,true,false,cancelled,true,preload("res://editor/road_update.gd").plan(previous,track),"",support),track,cancelled)
 
 static func with_winter_cover(packet: Dictionary, track: NativeTrack, cancelled: Callable) -> Dictionary:
 	if track.metadata.get("theme","pine") != "winter" or (cancelled.is_valid() and cancelled.call()): return packet
 	# Cover depends on the complete track, including solid objects and paint.
 	# Keep it out of the reusable road-only geometry LRU.
 	var result: Dictionary = packet.duplicate()
-	result.winter_cover = track.editor_winter_cover if not track.editor_winter_cover.is_empty() else WinterScenery.cover_data(track,cancelled)
+	result.winter_cover = track.editor_winter_cover if not track.editor_winter_cover.is_empty() else preload("res://track/winter_cover_layout.gd").cover_data(track,cancelled)
 	result.winter_cover_key = track.content_hash
 	return result
 

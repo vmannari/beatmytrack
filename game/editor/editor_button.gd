@@ -10,14 +10,19 @@ const ILLUSTRATIONS: Dictionary = {
 	"hairpin": preload("res://assets/editor/hairpin.png"),
 	"bridge": preload("res://assets/editor/bridge.png"),
 	"objects": preload("res://assets/editor/objects.png"),
+	"surfaces": preload("res://assets/editor/surfaces.png"),
 }
 
+const MATERIAL_PREVIEW = preload("res://editor/surface_thumbnail.gd")
 const CYAN := Color("16c2cf")
 var glyph: String = ""
 var caption: String = ""
 var horizontal: bool = false
 var compact: bool = false
-var surface_tint := Color.TRANSPARENT
+var surface_tint := Color.TRANSPARENT # Retained for existing callers; production previews supply their own pigment.
+var surface_biome: String = "pine"
+var surface_index: int = -1
+var surface_world: Node
 var _material_style: StyleBoxFlat
 var _caption_label: Label
 var _caption_key: Array = []
@@ -47,6 +52,7 @@ static func make(label: String, icon: String, action: Callable, chosen: bool = f
 
 func _ready() -> void:
 	_ensure_caption()
+	_ensure_material_preview.call_deferred()
 
 func _ensure_caption() -> void:
 	if not is_inside_tree() or is_queued_for_deletion(): return
@@ -102,7 +108,31 @@ func _draw() -> void:
 	var ink := Color(EditorStyle.INK,0.35 if disabled else 1.0)
 	if glyph=="play": ink=Color("859095") if disabled else Color("b4ed69")
 	var path := PackedVector2Array()
-	if glyph == "road_nav":
+	if glyph == "trash":
+		draw_polyline(PackedVector2Array([center+Vector2(-9,-7),center+Vector2(-7,12),center+Vector2(7,12),center+Vector2(9,-7)]),ink,2,true)
+		draw_line(center+Vector2(-12,-8),center+Vector2(12,-8),ink,2,true)
+		draw_polyline(PackedVector2Array([center+Vector2(-4,-8),center+Vector2(-4,-12),center+Vector2(4,-12),center+Vector2(4,-8)]),ink,2,true)
+		for x: int in [-3,3]: draw_line(center+Vector2(x,-3),center+Vector2(x,7),ink,1.5,true)
+	elif glyph == "cancel_preview":
+		draw_circle(center,12,ink,false,2,true)
+		draw_line(center+Vector2(-8,8),center+Vector2(8,-8),ink,2,true)
+	elif glyph == "scenery":
+		draw_polyline(PackedVector2Array([center+Vector2(0,-14),center+Vector2(-10,0),center+Vector2(-5,0),center+Vector2(-13,9),center+Vector2(13,9),center+Vector2(5,0),center+Vector2(10,0),center+Vector2(0,-14)]),ink,2,true)
+		draw_line(center+Vector2(0,9),center+Vector2(0,15),ink,2,true)
+	elif glyph in ["brush_round","brush_square"]:
+		if glyph == "brush_round": draw_circle(center,12,ink,false,2,true)
+		else: draw_rect(Rect2(center-Vector2(11,11),Vector2(22,22)),ink,false,2)
+	elif glyph == "protect":
+		draw_polyline(PackedVector2Array([center+Vector2(-11,-11),center+Vector2(11,-11),center+Vector2(9,4),center+Vector2(0,13),center+Vector2(-9,4),center+Vector2(-11,-11)]),ink,2,true)
+		draw_polyline(PackedVector2Array([center+Vector2(-5,0),center+Vector2(-1,4),center+Vector2(6,-4)]),ink,2,true)
+	elif glyph == "share":
+		var points := PackedVector2Array([center+Vector2(9,-10),center+Vector2(-9,0),center+Vector2(9,10)])
+		draw_polyline(points,ink,2,true)
+		for point: Vector2 in points: draw_circle(point,3.5,ink,false,2,true)
+	elif glyph == "help":
+		draw_circle(center,13,ink,false,2,true)
+		draw_string(ThemeDB.fallback_font,center+Vector2(-6,8),"?",HORIZONTAL_ALIGNMENT_LEFT,-1,24,ink)
+	elif glyph == "road_nav":
 		for x: int in [-10,10]: draw_polyline(PackedVector2Array([center+Vector2(x-3,13),center+Vector2(x-3,3),center+Vector2(x+3,-3),center+Vector2(x+3,-13)]),ink,2,true)
 		for at: Vector2 in [Vector2(-3,9),Vector2(0,0),Vector2(3,-9)]: draw_line(center+at-Vector2(0,2),center+at+Vector2(0,2),ink,1.5,true)
 	elif glyph == "objects_nav":
@@ -128,6 +158,7 @@ func _draw() -> void:
 	elif ILLUSTRATIONS.has(glyph):
 		var illustration: Texture2D = ILLUSTRATIONS[glyph]
 		var bounds := Vector2(36,36) if horizontal else Vector2(size.x-8,48)
+		if compact and glyph in ["road","surfaces","objects"]: bounds.y = 40
 		var image_size: Vector2 = illustration.get_size()
 		var fitted_size: Vector2 = image_size * minf(bounds.x/image_size.x,bounds.y/image_size.y)
 		draw_texture_rect(illustration,Rect2(center-fitted_size*0.5,fitted_size),false,Color(1,1,1,0.35 if disabled else 1.0))
@@ -217,34 +248,23 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font,center+Vector2(-ThemeDB.fallback_font.get_string_size(symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x*0.5,10),symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28,ink)
 	draw_set_transform(Vector2.ZERO)
 
+func _ensure_material_preview() -> void:
+	if not glyph.begins_with("terrain_") or has_node("SurfaceTexturePreview") or not is_inside_tree(): return
+	var preview := MATERIAL_PREVIEW.new()
+	preview.surface = surface_index if surface_index >= 0 else {"terrain_road":0,"terrain_grass":1,"terrain_dirt":2,"terrain_snow":1,"terrain_water":3,"terrain_puddle":8}.get(glyph,1)
+	preview.biome = surface_biome
+	preview.source_world = surface_world
+	add_child(preview)
+
 func _draw_material() -> void:
-	var surface: String = glyph.trim_prefix("terrain_")
-	var tint: Color = {"road":Color("667177"),"grass":Color("65864c"),"dirt":Color("bc985f"),"snow":Color("d9e8e9"),"water":Color("4087a4"),"puddle":Color("619aa6"),"oil":Color("313039")}.get(surface,Color("65864c"))
-	if surface_tint.a > 0: tint = surface_tint
-	var alpha: float = 0.35 if disabled else 1.0
-	var center := Vector2(size.x*0.5,18)
+	if not has_node("SurfaceTexturePreview"): _ensure_material_preview.call_deferred()
 	if _material_style == null:
 		_material_style = StyleBoxFlat.new()
-		_material_style.set_corner_radius_all(4)
+		_material_style.set_corner_radius_all(2)
 		_material_style.set_border_width_all(1)
-	_material_style.bg_color = Color(tint,alpha)
-	_material_style.border_color = Color(tint.lightened(0.18),alpha)
-	draw_style_box(_material_style,Rect2(center-Vector2(13,13),Vector2(26,26)))
-	var light := Color(tint.lightened(0.38),alpha*0.75)
-	var dark := Color(tint.darkened(0.3),alpha*0.65)
-	if surface in ["water","puddle","oil"]:
-		for row: int in range(3):
-			var wave := PackedVector2Array()
-			for x: int in range(19): wave.append(center+Vector2(x-9,(row-1)*8+sin(x*0.5+row)*1.5))
-			draw_polyline(wave,light,1.2,true)
-	elif surface == "grass":
-		for offset: Vector2 in [Vector2(-8,-7),Vector2(7,-5),Vector2(-5,8),Vector2(9,8)]:
-			draw_line(center+offset-Vector2(1,2),center+offset+Vector2(1,2),light,1.5,true)
-			draw_line(center+offset+Vector2(3,-3),center+offset+Vector2(2,1),dark,1.5,true)
-	else:
-		for i: int in range(13):
-			var at := Vector2((i*13)%25-12,(i*7)%25-12)
-			draw_circle(center+at,0.9 if surface == "snow" else 1.2,light if i%2 == 0 else dark)
+		_material_style.bg_color = EditorStyle.TILE
+		_material_style.border_color = EditorStyle.EDGE
+	draw_style_box(_material_style,Rect2(Vector2(size.x*0.5-23,4),Vector2(46,28)))
 
 static func action(label: String, icon: String, callback: Callable, primary: bool = false) -> EditorButton:
 	var button: EditorButton=make(label,icon,callback,primary)

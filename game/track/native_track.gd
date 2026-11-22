@@ -25,6 +25,8 @@ var route_cut_radii := PackedFloat32Array()
 var bridge_axis := Vector2.ZERO
 var bridge_height: float = 0.0
 var metadata: Dictionary
+## Local compilation identity, before any server-authorized redaction pin.
+var compiled_content_hash: String
 var content_hash: String
 var finish_center := Vector2.ZERO
 var finish_forward := Vector2.ZERO
@@ -61,6 +63,7 @@ static func from_data(data: Dictionary, hash_value: String, prepared_cells: Pack
 	for object: Dictionary in track.hazard_objects:
 		if object.kind == "speed_bump": track.speed_bump_objects.append(object)
 	track.content_hash = hash_value
+	track.compiled_content_hash = hash_value
 	track.identity = data.identity
 	track.cell_size = float(data.cell_size)
 	track.grid_width = int(data.grid_size[0])

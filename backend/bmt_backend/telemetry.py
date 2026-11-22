@@ -213,7 +213,7 @@ def accept_batch(batch: Batch, request: Request, session: DB, player: Auth):
             name = raw["name"]
             if not isinstance(name, str) or name not in ALLOWED:
                 raise ValueError("INVALID_EVENT")
-            if request.app.state.settings.local_drafts_only and name in LOCAL_AUTHORING_NAMES:
+            if name in LOCAL_AUTHORING_NAMES:
                 raise ValueError("INVALID_EVENT")
             if name in quality.NAMES | network_health.NAMES | {"race_statistics", "shader_profile"} and not request.app.state.settings.client_quality_enabled:
                 raise ValueError("INVALID_EVENT")
@@ -228,7 +228,7 @@ def accept_batch(batch: Batch, request: Request, session: DB, player: Auth):
                 "monotonic_ms": integer(raw["monotonic_ms"], high=2147483647),
                 "build_id": batch.build_id, "platform": batch.platform, "clock_quality": batch.clock_quality,
                 "properties": properties(name, raw["properties"])}
-            if (request.app.state.settings.local_drafts_only and name in RACE_NAMES
+            if (name in RACE_NAMES
                     and not event["properties"].get("track_version_id")):
                 # Generic journey counters remain useful without carrying any
                 # unverified local track/car/biome/ticket/creator context.
@@ -255,7 +255,7 @@ def accept_batch(batch: Batch, request: Request, session: DB, player: Auth):
                     "properties": {"reason": acknowledgement["reason"]}}
                 rejected["payload_hash"] = digest({key: rejected[key] for key in ("player_id", "name", "properties")})
                 parsed[safe_id] = rejected
-    if parsed and request.app.state.settings.local_drafts_only:
+    if parsed:
         references = {row["properties"].get("track_version_id") for row in parsed.values()
             if row["name"] in RACE_NAMES | {"track_exposed", "track_selected"}}
         references.discard(None)

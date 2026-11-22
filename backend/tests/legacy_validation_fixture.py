@@ -9,7 +9,7 @@ from bmt_backend.worker_lifecycle import aborting, stopping
 
 
 def process_one(app) -> bool:
-    if stopping(app) or app.state.settings.local_drafts_only:
+    if stopping(app) or not getattr(app.state, "historical_authoring", False):
         return False
     settings = app.state.settings
     token = new_id()

@@ -48,8 +48,6 @@ def auth_app(tmp_path, request):
         google_client_ids=("test-client",), auth_limit_per_minute=10000,
         write_limit_per_minute=10000, rate_limit_per_minute=10000),
         verifier=FakeVerifier(), identity_verifier=IdentityFixture(), engine=engine)
-    from legacy_authoring_fixture import install
-    install(app)
     upgrade(app.state.engine)
     yield app
     app.state.engine.dispose()

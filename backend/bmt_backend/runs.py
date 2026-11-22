@@ -5,27 +5,24 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Integer, and_, case, cast, func, literal, or_, select, text, tuple_
+from sqlalchemy import Integer, and_, case, cast, func, select, tuple_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from .board_cache import cached
-from .contracts import current_manifest
+from .board_reads import BoardDB, best_lap_times, board_manifest, comparison_own_times
 from .cursors import decode_cursor, encode_cursor
-from .db import get_session
 from .economy_models import LeaderboardTieNode
-from .histogram_population import SNAPSHOT_OWN_LIMIT, HistogramPopulation
 from .identity_models import Player
 from .job_contracts import capability_matches
 from .leaderboard_ranks import tied_before, time_counts
 from .middleware import ParsedJSONRoute
 from .queueing import admit, check_capacity
-from .security import bearer, current_player
+from .security import bearer
 from .security import digest as token_digest
 from .storage import prepare_json
 from .test_population import check_scope
@@ -45,36 +42,8 @@ from .track_models import (
 from .tracks import DB, Auth, Key, published_version
 
 router = APIRouter(route_class=ParsedJSONRoute, tags=["races"])
-PINNED_FIELDS = (
-    "engine_version",
-    "verifier_version",
-    "rules_key",
-    "physics_version",
-    "compiler_version",
-    "track_schema",
-    "replay_schema",
-    "tick_rate",
-    "laps",
-)
 MAX_FRAMES = 216000
 CHECKPOINT_RULES_TRANSITION = ("standing-5-road-gates-v12", "standing-5-road-gates-v23")
-
-
-def leaderboard_session(request: Request, credentials=Depends(bearer), session=Depends(get_session)):
-    """Every population/count/window projection observes one database snapshot."""
-    if credentials is not None:
-        current_player(request,credentials,session)
-    # Share the authenticated request's one connection and transaction. The
-    # later Auth dependency reuses the request-scoped validated identity.
-    session.commit()
-    engine = request.app.state.engine
-    if engine.dialect.name == "postgresql":
-        session.connection(execution_options={"isolation_level":"REPEATABLE READ"})
-        session.execute(text("SET TRANSACTION READ ONLY"))
-    yield session
-
-
-BoardDB = Annotated[Session, Depends(leaderboard_session)]
 
 
 class TicketRequest(BaseModel):
@@ -89,21 +58,6 @@ class SubmitRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ticket_id: str = Field(min_length=36, max_length=36)
     replay: dict
-
-
-def board_manifest(version: TrackVersion, vehicle_id: str) -> dict:
-    manifest = current_manifest(version.manifest)
-    vehicle = manifest.get("vehicles", {}).get(vehicle_id)
-    if vehicle is None:
-        raise HTTPException(422, "Vehicle is not allowed by the server manifest")
-    pinned = {
-        **{field: manifest[field] for field in PINNED_FIELDS},
-        "track_content_hash": manifest["track_content_hash"],
-        "vehicle_id": vehicle_id,
-        "handling_version": vehicle["handling_version"],
-        "config_hash": vehicle["config_hash"],
-    }
-    return pinned
 
 
 def _ticket_payload(ticket: RunTicket, board: Board) -> dict:
@@ -147,8 +101,32 @@ def manifest(request: Request) -> dict:
         raise HTTPException(503, "Race verifier temporarily unavailable") from None
 
 
+class PublishedRunAdmission:
+    """Allow new races on published versions and recover previously accepted tickets."""
+
+    def check(self, version, purpose):
+        if version is None or version.state != "published" or purpose == "creator_test":
+            raise HTTPException(410, "LOCAL_DRAFTS_ONLY: use an explicit publication request for saved creator evidence")
+
+    def manifest(self, version, payload, track, player):
+        self.check(version, payload.purpose)
+        if not version.manifest:
+            raise HTTPException(422, "INVALID_DOCUMENT: repair this revision before testing")
+        return board_manifest(version, payload.vehicle_id)
+
+    def accepted(self, session, ticket, board, replay_hash):
+        existing = session.scalar(select(Run).where(Run.ticket_id == ticket.id))
+        if existing is not None:
+            if existing.replay_hash != replay_hash:
+                raise HTTPException(409, "Ticket already submitted with different replay content")
+            return existing
+        self.check(session.get(TrackVersion, board.version_id), board.manifest.get("purpose", "race"))
+        return None
+
+
 @router.post("/run-tickets", status_code=201)
-def issue_ticket(payload: TicketRequest, request: Request, session: DB, player: Auth, key: Key) -> dict:
+def issue_ticket(payload: TicketRequest, request: Request, session: DB, player: Auth, key: Key,
+                 admission: PublishedRunAdmission = Depends()) -> dict:
     check_scope(request, payload.test_population, player)
     body = payload.model_dump()
     old = replay_response(session, player.id, "ticket", key, body)
@@ -162,15 +140,7 @@ def issue_ticket(payload: TicketRequest, request: Request, session: DB, player: 
     check_creator(session, player.id, track.owner_id)
     if track.hidden or session.get(Player, track.owner_id).disabled:
         raise HTTPException(404, "Track version not found")
-    if request.app.state.settings.local_drafts_only and (payload.purpose == "creator_test" or version.state != "published"):
-        raise HTTPException(410, "LOCAL_DRAFTS_ONLY: creator laps remain local until an explicit publication request")
-    if payload.purpose == "creator_test" and track.owner_id != player.id:
-        raise HTTPException(403, "Only the creator can test this draft")
-    if version.state == "validating":
-        raise HTTPException(409, "TRACK_VALIDATION_PENDING")
-    if version.state == "invalid" or not version.manifest:
-        raise HTTPException(422, "INVALID_DOCUMENT: repair this revision before testing")
-    pinned = board_manifest(version, payload.vehicle_id)
+    pinned = admission.manifest(version, payload, track, player)
     try:
         active = request.app.state.verifier.manifest()
     except RuntimeError:
@@ -179,8 +149,6 @@ def issue_ticket(payload: TicketRequest, request: Request, session: DB, player: 
         raise HTTPException(
             409, "This version requires a different verifier build; upload and test a new version"
         )
-    if payload.purpose == "creator_test":
-        pinned = {**pinned, "purpose": "creator_test", "laps": 1}
     if payload.purpose == "daily_laps":
         from .daily_verified_laps import ticket_manifest
         pinned = ticket_manifest(session, version, pinned, player, payload.test_population)
@@ -214,17 +182,8 @@ def validate_replay(replay: dict) -> None:
         raise HTTPException(422, str(exc)) from None
 
 
-def require_published_admission(request: Request, session: Session, board: Board) -> None:
-    """Admission only; durable outcomes from old tickets remain recoverable."""
-    if not request.app.state.settings.local_drafts_only:
-        return
-    version = session.get(TrackVersion, board.version_id)
-    if board.manifest.get("purpose") == "creator_test" or version is None or version.state != "published":
-        raise HTTPException(410, "LOCAL_DRAFTS_ONLY: use an explicit publication request for saved creator evidence")
-
-
 @router.post("/runs", status_code=202)
-def submit(payload: SubmitRun, request: Request, session: DB, player: Auth, key: Key) -> dict:
+def submit(payload: SubmitRun, request: Request, session: DB, player: Auth, key: Key, admission: PublishedRunAdmission = Depends()) -> dict:
     from .replay_wire import unpack_replay
     payload.replay = unpack_replay(payload.replay)
     validate_replay(payload.replay)
@@ -239,12 +198,9 @@ def submit(payload: SubmitRun, request: Request, session: DB, player: Auth, key:
         raise HTTPException(404, "Run ticket not found")
     board = session.get(Board, ticket.board_id)
     check_scope(request, bool(board.manifest.get("test_population")), player)
-    existing = session.scalar(select(Run).where(Run.ticket_id == ticket.id))
+    existing = admission.accepted(session, ticket, board, body["replay_hash"])
     if existing is not None:
-        if existing.replay_hash != body["replay_hash"]:
-            raise HTTPException(409, "Ticket already submitted with different replay content")
         return commit_response(session, player.id, "submit_run", key, body, run_payload(existing))
-    require_published_admission(request, session, board)
     # Expiry prevents first admission, never recovery of an already accepted
     # immutable submission after a lost response or prolonged network outage.
     if ticket.expires_at <= now():
@@ -271,22 +227,13 @@ def submit(payload: SubmitRun, request: Request, session: DB, player: Auth, key:
     )
     if ticket is None:
         raise HTTPException(404, "Run ticket not found")
-    existing = session.scalar(select(Run).where(Run.ticket_id == ticket.id))
-    if existing:
-        if existing.replay_hash != body["replay_hash"]:
-            raise HTTPException(409, "Ticket already submitted with different replay content")
+    board = session.get(Board, ticket.board_id)
+    check_scope(request, bool(board.manifest.get("test_population")), owner)
+    existing = admission.accepted(session, ticket, board, body["replay_hash"])
+    if existing is not None:
         return commit_response(session, player.id, "submit_run", key, body, run_payload(existing))
     if ticket.expires_at <= now():
         raise HTTPException(410, "Run ticket expired")
-    board = session.get(Board, ticket.board_id)
-    check_scope(request, bool(board.manifest.get("test_population")), owner)
-    require_published_admission(request, session, board)
-    if board.manifest.get("purpose") == "creator_test":
-        repeated = session.scalar(select(Run).where(Run.player_id == player.id,
-            Run.board_id == ticket.board_id, Run.replay_hash == body["replay_hash"])
-            .order_by(Run.created_at, Run.id).limit(1))
-        if repeated is not None:
-            return commit_response(session, player.id, "submit_run", key, body, run_payload(repeated))
     if no_improvement(session, ticket, board, proposed):
         validate_receipts(session, ticket.id, payload.replay, settle=True)
         run = complete(session, ticket, board, replay_hash, payload.replay, proposed)
@@ -409,7 +356,7 @@ async def wait_run(run_id: str, request: Request, session: DB, player: Auth,
 
 
 @router.post("/runs/{run_id}/retry")
-def retry_run(run_id: str, request: Request, session: DB, player: Auth, key: Key) -> dict:
+def retry_run(run_id: str, request: Request, session: DB, player: Auth, key: Key, admission: PublishedRunAdmission = Depends()) -> dict:
     scope = f"retry_run:{run_id}"
     old = replay_response(session, player.id, scope, key, {})
     if old is not None:
@@ -422,7 +369,7 @@ def retry_run(run_id: str, request: Request, session: DB, player: Auth, key: Key
     requested = run.status == "skipped"
     if requested or (run.status == "failed" and run.failure_code in ("verifier_unavailable", "build_mismatch", "build_unavailable")):
         board = session.get(Board, run.board_id)
-        require_published_admission(request, session, board)
+        admission.check(session.get(TrackVersion, board.version_id), board.manifest.get("purpose", "race"))
         try:
             active = request.app.state.verifier.manifest()
         except RuntimeError:
@@ -669,26 +616,6 @@ def best_lap_frequencies(board_id, session, *, test_population=False):
     return select(bests.c.time_ticks, func.count().label("count")).group_by(bests.c.time_ticks).subquery()
 
 
-def best_lap_times(board_id, session, *, test_population=False, player_id=None):
-    """Read one durable flying PB per eligible driver; never scan attempts."""
-    from .track_models import LapBestState, LapPersonalBest
-    state = session.get(LapBestState, board_id)
-    if state is not None and not state.complete:
-        raise RuntimeError("Flying-lap PB backfill is incomplete")
-    statement = select(LapPersonalBest.player_id, LapPersonalBest.time_ticks).join(
-        Player, Player.id == LapPersonalBest.player_id).join(PersonalBest,
-        (PersonalBest.board_id == LapPersonalBest.board_id) & (PersonalBest.player_id == LapPersonalBest.player_id)).where(
-        LapPersonalBest.board_id == board_id, Player.disabled.is_(False))
-    if not test_population:
-        statement = statement.where(Player.is_test_driver.is_(False))
-    elif state is not None:
-        from sqlalchemy import or_
-        statement = statement.where(or_(Player.is_test_driver.is_(False), LapPersonalBest.source_created_at >= state.cutoff))
-    if player_id is not None:
-        statement = statement.where(LapPersonalBest.player_id == player_id)
-    return statement.subquery()
-
-
 def comparison_position(entries, session, ticks, own_ticks):
     if ticks is None:
         return None
@@ -761,78 +688,6 @@ def results_comparison(version_id: str, vehicle_id: str, request: Request, backg
         known_histogram, freshness], build, compact=bool(known_histogram))
     session.commit()
     return response
-
-
-def comparison_statements(session, board_ids, public_id, test_id, include_artificial, player_id=None):
-    """Identical eligibility/deduplication for distributions and personal markers."""
-    race_statement = select(PersonalBest.player_id, func.min(PersonalBest.time_ticks).label("time_ticks")).join(
-        Player, Player.id == PersonalBest.player_id).where(PersonalBest.board_id.in_(board_ids), Player.disabled.is_(False))
-    if not include_artificial:
-        race_statement = race_statement.where(Player.is_test_driver.is_(False))
-    if player_id is not None:
-        race_statement = race_statement.where(PersonalBest.player_id == player_id)
-    races = race_statement.group_by(PersonalBest.player_id).subquery()
-    public_laps = best_lap_times(public_id, session, player_id=player_id)
-    laps = public_laps
-    if include_artificial:
-        test_laps = best_lap_times(test_id, session, test_population=True, player_id=player_id)
-        combined = select(public_laps.c.player_id, public_laps.c.time_ticks).union_all(
-            select(test_laps.c.player_id, test_laps.c.time_ticks)).subquery()
-        laps = select(combined.c.player_id, func.min(combined.c.time_ticks).label("time_ticks")).group_by(combined.c.player_id).subquery()
-    return races, laps
-
-
-def comparison_own_times(session, *, board_ids, public_id, test_id, include_artificial, player_id, metrics):
-    if not metrics:
-        return {}
-    from .track_models import LapBestState, LapPersonalBest
-    queries = []
-    if "race" in metrics:
-        query = select(literal("race"), func.min(PersonalBest.time_ticks)).join(
-            Player, Player.id == PersonalBest.player_id).where(PersonalBest.player_id == player_id,
-                PersonalBest.board_id.in_(board_ids), Player.disabled.is_(False))
-        if not include_artificial:
-            query = query.where(Player.is_test_driver.is_(False))
-        queries.append(query)
-    if "best_lap" in metrics:
-        query = select(literal("best_lap"), func.min(LapPersonalBest.time_ticks)).select_from(LapPersonalBest).join(
-            Player, Player.id == LapPersonalBest.player_id).join(PersonalBest,
-                (PersonalBest.board_id == LapPersonalBest.board_id) & (PersonalBest.player_id == LapPersonalBest.player_id))
-        query = query.outerjoin(LapBestState, LapBestState.board_id == LapPersonalBest.board_id).where(
-            LapPersonalBest.player_id == player_id, Player.disabled.is_(False))
-        public = (LapPersonalBest.board_id == public_id) & Player.is_test_driver.is_(False)
-        if include_artificial:
-            private = (LapPersonalBest.board_id == test_id) & or_(Player.is_test_driver.is_(False),
-                LapPersonalBest.source_created_at >= func.coalesce(LapBestState.cutoff, 0))
-            query = query.where(or_(public, private))
-        else:
-            query = query.where(public)
-        queries.append(query)
-    statement = queries[0].union_all(*queries[1:]) if len(queries) > 1 else queries[0]
-    return dict(session.execute(statement).all())
-
-
-def comparison_populations(session, board_ids, public_id, test_id, include_artificial):
-    """SQL aggregates return distinct ticks, never the unbounded driver mapping."""
-    races, laps = comparison_statements(session, board_ids, public_id, test_id, include_artificial)
-    fields = []
-    for metric, source in (("race", races), ("best_lap", laps)):
-        if metric == "race" and not include_artificial and board_ids == [public_id]:
-            # Existing transactional PB triggers already maintain these counts.
-            frequencies = session.execute(select(BoardTimeCount.time_ticks, BoardTimeCount.public_count)
-                .where(BoardTimeCount.board_id == public_id, BoardTimeCount.public_count > 0)
-                .order_by(BoardTimeCount.time_ticks)).all()
-        else:
-            frequencies = session.execute(select(source.c.time_ticks, func.count())
-                .group_by(source.c.time_ticks).order_by(source.c.time_ticks)).all()
-        population = sum(count for _ticks, count in frequencies)
-        own = None
-        if population <= SNAPSHOT_OWN_LIMIT and (not fields or fields[0].own is not None):
-            rows = session.execute(select(source).limit(SNAPSHOT_OWN_LIMIT + 1)).all()
-            if len(rows) <= SNAPSHOT_OWN_LIMIT:
-                own = dict(rows)
-        fields.append(HistogramPopulation.from_frequencies(frequencies, own))
-    return tuple(fields)
 
 
 def population_comparison(session, key, population, board_id, metric, bins, player_id, candidate, start, end,

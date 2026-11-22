@@ -16,7 +16,9 @@ const VISIBLE_RESIDUE: float = 0.08
 const MAX_VISIBLE_FRACTION: float = 0.02
 # The finish's broad slow film has 0.42 to 0.62 opacity before its coverage mask.
 const SLOW_FILM_WEIGHT: float = 0.62
-const SAMPLES_PER_AXIS: int = VehicleCondition.GRID
+# Sample independently of the wash mask grid so coarse panel edges are less
+# likely to line up with the same row of rays and skew the residue estimate.
+const SAMPLES_PER_AXIS: int = 18
 const EXTERIOR_DIRECTIONS: Array[Vector3] = [Vector3.DOWN,Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]
 var points := PackedVector3Array()
 var _scopes := PackedVector3Array()
@@ -57,8 +59,7 @@ func is_clean(view: CarShowroom) -> bool:
 	_state = state
 	if geometry != _geometry:
 		_geometry = geometry
-		if view.car.simple_model: _sample_standard_exterior(view)
-		else: _sample_exterior(view)
+		_sample_exterior(view)
 	var total_residue: float = 0.0
 	var total_weight: float = 0.0
 	var missed_weight: float = 0.0
@@ -116,33 +117,9 @@ func is_clean(view: CarShowroom) -> bool:
 		if visible_mean > SHINY_RESIDUE or region_visible[region] / region_weight[region] > MAX_VISIBLE_FRACTION: _shiny = false
 	return _clean
 
-func _sample_standard_exterior(view: CarShowroom) -> void:
-	# Cosmetic eligibility uses the standard exterior, independently of render
-	# sampling. Coarse tyre facets must not turn a washed car dirty on a quality
-	# switch. This temporary rest model is freed before any frame is drawn; only
-	# the existing bounded sample arrays remain cached until parts change.
-	var reference:=CarVisual.new()
-	reference.vehicle_id=view.vehicle_id
-	reference.simple_model=false # Eligibility retains the approved exterior sample surface.
-	reference.garage_template=true
-	reference.editable_kits=VehicleCustomisation.supported(view.vehicle_id)
-	reference.cache_rest_pose=false
-	reference.livery=view.livery.duplicate(true)
-	reference.customisation=view.customisation.duplicate(true)
-	view.car.get_parent().add_child(reference)
-	reference.transform=view.car.transform
-	if reference.model_ready:
-		var sample:=CarShowroom.new()
-		sample.vehicle_id=view.vehicle_id;sample.car=reference;sample.customisation=view.customisation.duplicate(true)
-		sample.weathering.configure(reference,"pine",VehicleCatalog.config(view.vehicle_id))
-		sample._cache_pick_meshes(reference)
-		_sample_exterior(sample)
-		sample.weathering.reset()
-		sample.free()
-	else: _sample_exterior(view)
-	reference.free()
-
 func _sample_exterior(view: CarShowroom) -> void:
+	# Opening Appearance or Parts can check cleanliness before the first wash pick.
+	if view.pick_meshes.is_empty(): view._cache_pick_meshes(view.car)
 	points.clear()
 	_scopes.clear()
 	_regions.clear()
@@ -157,6 +134,7 @@ func _sample_exterior(view: CarShowroom) -> void:
 	var envelope: AABB = view.weathering.bounds
 	for entry: Dictionary in view.pick_meshes:
 		var node: MeshInstance3D = entry.node
+		if node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: continue
 		var transform: Transform3D = inverse_body * node.global_transform
 		envelope = envelope.merge(transform * (entry.bounds as AABB))
 		var face_ends := PackedInt32Array()

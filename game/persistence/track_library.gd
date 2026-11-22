@@ -2,6 +2,8 @@ class_name TrackLibrary
 extends RefCounted
 ## Local drafts have no count quota. Imported content is bounded plain JSON.
 
+enum EditState { UNCOMMITTED, COMMITTED, UNREADABLE }
+static var _edit_mutex := Mutex.new()
 var directory: String
 var last_error: String = ""
 var revision: int = 0
@@ -42,28 +44,47 @@ func list_documents() -> Array[Dictionary]:
 
 
 func save_document(document: Dictionary) -> Error:
+	return _save_edit(document,self)
+
+func _save_edit(document: Dictionary, store: TrackLibrary) -> Error:
+	_edit_mutex.lock()
+	var result := _save_edit_locked(document,store)
+	_edit_mutex.unlock()
+	return result
+
+func _save_edit_locked(document: Dictionary, store: TrackLibrary) -> Error:
 	if not owner_name.is_empty(): document["creator"] = owner_name
-	if is_published(str(document.get("id",""))):
+	var id := str(document.get("id",""))
+	if is_published(id):
 		last_error = "Published tracks are locked against editing."
 		return ERR_UNAUTHORIZED
-	var errors: Array[String] = ENCODING.prepared(document).errors
-	if not errors.is_empty():
-		last_error = errors[0]
+	var prepared: Dictionary = ENCODING.prepared(document)
+	if not prepared.errors.is_empty():
+		last_error = prepared.errors[0]
 		return ERR_INVALID_DATA
-	var first_save: bool = load_document(str(document.id)).is_empty()
-	var review_error: Error = invalidate_test_if_changed(document)
-	if review_error != OK: return review_error
-	var error: Error = DirAccess.make_dir_recursive_absolute(directory)
+	var error := _finish_test_invalidation(id)
+	if error != OK: return error
+	var first_save := store.load_document(id).is_empty()
+	error = DirAccess.make_dir_recursive_absolute(store.directory)
 	if error != OK:
 		last_error = "Could not open the local track folder."
 		return error
-	error = _atomic_write(document,directory.path_join(document.id+".json"))
-	if error == OK:
-		revision += 1
-		if first_save:
-			var date_file := FileAccess.open(directory.path_join(document.id+".created"),FileAccess.WRITE)
-			if date_file != null: date_file.store_string(str(int(Time.get_unix_time_from_system())))
-	return error
+	var path := store.directory.path_join(id+".json")
+	var reviews := _test_library()
+	var tested := reviews.load_document(id,true)
+	var changed: bool = not tested.is_empty() and tested.fingerprint != prepared.fingerprint
+	var intent := Callable()
+	if changed:
+		intent = _record_test_intent.bind(_test_intent(id,store != self),prepared.fingerprint)
+	error = store._atomic_write(document,path,intent)
+	last_error = store.last_error
+	if error != OK: return error
+	revision += 1
+	if first_save:
+		var date_file := FileAccess.open(store.directory.path_join(id+".created"),FileAccess.WRITE)
+		if date_file != null: date_file.store_string(str(int(Time.get_unix_time_from_system())))
+	if changed: return _finish_test_invalidation(id)
+	return OK
 
 
 func load_document(id: String, summary: bool = false) -> Dictionary:
@@ -145,7 +166,7 @@ func _read_summary(path: String) -> Dictionary:
 	return summary
 
 
-func _atomic_write(document: Dictionary, path: String) -> Error:
+func _atomic_write(document: Dictionary, path: String, before_commit := Callable()) -> Error:
 	var content: String = ENCODING.prepared(document).content
 	if content.to_utf8_buffer().size() > TrackDocument.MAX_BYTES:
 		last_error = "This creator track exceeds %d KB." % (TrackDocument.MAX_BYTES/1024)
@@ -177,15 +198,28 @@ func _atomic_write(document: Dictionary, path: String) -> Error:
 		if error != OK:
 			last_error = "Could not preserve the previous track."
 			return error
+	if before_commit.is_valid():
+		error = before_commit.call()
+		if error != OK:
+			last_error = "Could not record the pending track edit."
+			return error
 	error = DirAccess.rename_absolute(temporary,path)
 	last_error = "" if error == OK else "Could not finish saving; the previous track is recoverable."
 	return error
 
 
 func delete_document(id: String) -> Error:
+	_edit_mutex.lock()
+	var result := _delete_document_locked(id)
+	_edit_mutex.unlock()
+	return result
+
+func _delete_document_locked(id: String) -> Error:
 	if not TrackDocument.valid_id(id):
 		last_error = "The track identifier is invalid."
 		return ERR_INVALID_PARAMETER
+	var pending_error := _finish_test_invalidation(id)
+	if pending_error != OK: return pending_error
 	# Remove recovery files before the primary so a successful deletion cannot
 	# reappear through backup recovery. Never enumerate or delete directories.
 	for suffix: String in [".json.tmp",".json.bak",".json"]:
@@ -201,18 +235,7 @@ func delete_document(id: String) -> Error:
 
 
 func save_wip(document: Dictionary) -> Error:
-	if not owner_name.is_empty(): document["creator"] = owner_name
-	if is_published(str(document.get("id",""))):
-		last_error = "Published tracks are locked against editing."
-		return ERR_UNAUTHORIZED
-	var review_error: Error = invalidate_test_if_changed(document)
-	if review_error != OK: return review_error
-	var drafts := TrackLibrary.new(directory.path_join("wip"))
-	drafts.owner_name = owner_name
-	var error: Error=drafts.save_document(document)
-	last_error=drafts.last_error
-	if error == OK: revision += 1
-	return error
+	return _save_edit(document,TrackLibrary.new(directory.path_join("wip")))
 
 func load_wip(id: String) -> Dictionary:
 	var drafts := TrackLibrary.new(directory.path_join("wip"))
@@ -222,6 +245,14 @@ func load_wip(id: String) -> Dictionary:
 	return result
 
 func delete_wip(id: String) -> Error:
+	_edit_mutex.lock()
+	var result := _delete_wip_locked(id)
+	_edit_mutex.unlock()
+	return result
+
+func _delete_wip_locked(id: String) -> Error:
+	var pending_error := _finish_test_invalidation(id)
+	if pending_error != OK: return pending_error
 	var drafts := TrackLibrary.new(directory.path_join("wip"))
 	drafts.owner_name = owner_name
 	var error: Error = drafts.delete_document(id)
@@ -279,6 +310,12 @@ func _retired_backend_backup(id: String, path: String) -> bool:
 	return true
 
 func delete_editable(id: String) -> Error:
+	_edit_mutex.lock()
+	var result := _delete_editable_locked(id)
+	_edit_mutex.unlock()
+	return result
+
+func _delete_editable_locked(id: String) -> Error:
 	if is_published(id):
 		last_error = "Published tracks are locked."
 		return ERR_UNAUTHORIZED
@@ -301,32 +338,79 @@ static func draft_fingerprint(document: Dictionary) -> String:
 
 func is_tested(document: Dictionary) -> bool:
 	if not TrackDocument.valid_id(document.get("id")): return false
-	var snapshot: Dictionary = _test_library().load_document(str(document.id))
-	return not snapshot.is_empty() and draft_fingerprint(snapshot) == draft_fingerprint(document)
+	return is_tested_fingerprint(document.id,draft_fingerprint(document))
 
 func is_tested_fingerprint(id: String, fingerprint: String) -> bool:
+	if not TrackDocument.valid_id(id): return false
+	for wip: bool in [false,true]:
+		var marker := _test_intent(id,wip)
+		if FileAccess.file_exists(marker) and _edit_state(id,wip,marker) != EditState.UNCOMMITTED: return false
 	var summary: Dictionary = _test_library().load_document(id,true)
 	return not summary.is_empty() and summary.fingerprint == fingerprint
 
 func mark_tested(document: Dictionary) -> Error:
+	_edit_mutex.lock()
+	var result := _mark_tested_locked(document)
+	_edit_mutex.unlock()
+	return result
+
+func _mark_tested_locked(document: Dictionary) -> Error:
 	if not owner_name.is_empty(): document["creator"] = owner_name
 	if not TrackDocument.validate(document).is_empty(): return ERR_INVALID_DATA
 	if not document.has("start_line") or not RoadPieces.route_from_pieces(document).ok:
 		last_error = "Connect the roads and place a start line before completing a test."
 		return ERR_INVALID_DATA
 	var reviews := _test_library()
-	var error: Error = DirAccess.make_dir_recursive_absolute(reviews.directory)
+	var error := _finish_test_invalidation(str(document.id))
+	if error != OK: return error
+	error = DirAccess.make_dir_recursive_absolute(reviews.directory)
 	if error == OK: error = reviews._atomic_write(document,reviews.directory.path_join(str(document.id)+".json"))
 	last_error = reviews.last_error
 	return error
 
-func invalidate_test_if_changed(document: Dictionary) -> Error:
-	var reviews := _test_library()
-	var snapshot: Dictionary = reviews.load_document(str(document.id))
-	if snapshot.is_empty() or draft_fingerprint(snapshot) == draft_fingerprint(document): return OK
-	var error: Error = reviews.delete_document(str(document.id))
-	last_error = reviews.last_error
-	return error
+# At this point the old primary is in its recovery slot. Only a successful
+# final rename can place these exact bytes at the primary path.
+static func _record_test_intent(marker: String, fingerprint: String) -> Error:
+	var file := FileAccess.open(marker+".tmp", FileAccess.WRITE)
+	if file == null: return FileAccess.get_open_error()
+	file.store_string(fingerprint)
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	if error != OK: return error
+	return DirAccess.rename_absolute(marker+".tmp",marker)
+
+func _test_intent(id: String, wip: bool) -> String:
+	return _test_library().directory.path_join(id+(".wip-edit" if wip else ".saved-edit"))
+
+func _edit_state(id: String, wip: bool, marker: String) -> EditState:
+	var path := (directory.path_join("wip") if wip else directory).path_join(id+".json")
+	if not FileAccess.file_exists(path): return EditState.UNCOMMITTED
+	var expected := FileAccess.get_file_as_string(marker)
+	var actual := FileAccess.get_sha256(path)
+	if expected.length() != 64 or actual.is_empty(): return EditState.UNREADABLE
+	return EditState.COMMITTED if actual == expected else EditState.UNCOMMITTED
+
+func _finish_test_invalidation(id: String) -> Error:
+	if not TrackDocument.valid_id(id): return ERR_INVALID_PARAMETER
+	for wip: bool in [false,true]:
+		var marker := _test_intent(id,wip)
+		if not FileAccess.file_exists(marker): continue
+		var state := _edit_state(id,wip,marker)
+		if state == EditState.UNREADABLE:
+			last_error = "Could not read the pending track edit."
+			return ERR_FILE_CANT_READ
+		if state == EditState.COMMITTED:
+			var reviews := _test_library()
+			var error := reviews.delete_document(id)
+			if error != OK:
+				last_error = reviews.last_error
+				return error
+		var error := DirAccess.remove_absolute(marker)
+		if error != OK:
+			last_error = "Could not finish saving the track test status."
+			return error
+	return OK
 
 func is_published(id: String) -> bool:
 	if not TrackDocument.valid_id(id): return false

@@ -47,6 +47,10 @@ var _cached_hit_rects: Array[Rect2] = []
 var _cached_hit_hash: int = 0
 var _cached_hit_area := Rect2()
 
+func _init() -> void:
+	set_meta("silent_ui_audio", true)
+
+
 func release_all() -> void:
 	if driver != null:
 		for finger: Variant in owners: driver.release_touch(int(finger))

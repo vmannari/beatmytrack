@@ -28,32 +28,32 @@
   <script src="/admin/assets/signin.js" defer></script>
   <link rel="stylesheet" href="/admin/assets/usage.css">
   <script src="/admin/assets/usage.js" defer></script>
+  <link rel="stylesheet" href="/admin/assets/workspace.css">
+  <script src="/admin/assets/dashboard.js" defer></script>
   <script src="/admin/assets/app.js" defer></script>
 </head>
-<body>
+<body class="studio-locked">
   <a class="studio-skip" href="#main">Skip to workspace</a>
   <aside class="sidebar" id="sidebar">
-    <a class="console-brand" href="#overview"><span aria-hidden="true">╱╱</span> BEAT MY<br>TRACK.</a>
-    <p class="console-label">STUDIO</p>
+    <a class="studio-brand" href="#overview"><i class="race-mark" aria-hidden="true"></i><strong>Beat My Track<small>Backend Studio</small></strong></a>
     <button id="close-nav" class="btn" aria-label="Close navigation">Close navigation</button>
     <nav id="nav" aria-label="Main navigation"></nav>
-    <div class="console-bottom"><span id="connection">Same-origin backend</span><br><small id="role">Authentication required</small></div>
+    <div class="console-bottom"><span class="studio-env" id="environment">Disconnected</span><strong id="role">Authentication required</strong><small id="connection">Same-origin backend</small></div>
   </aside>
+  <button id="nav-shade" type="button" aria-label="Dismiss navigation" tabindex="-1" hidden></button>
   <div class="workspace">
     <header class="topbar">
       <button class="btn menu-toggle" id="menu" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
-      <span class="badge" id="environment">Disconnected</span>
-      <button class="btn search-trigger" id="search">Find a record <kbd>Ctrl K</kbd></button>
+      <div class="studio-crumb">Studio <i aria-hidden="true">/</i> <b id="current-workspace">Overview</b></div>
       <span class="spacer"></span>
-      <a class="alarm-shortcut" href="#alarms">Alarms</a>
-      <label for="days">Window</label>
+      <button class="btn search-trigger" id="search" aria-label="Find a record"><span data-icon="search"></span><span>Find a record</span><kbd>Ctrl K</kbd></button>
       <select id="days" aria-label="Reporting window">
         <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
         <option value="90">Last 90 days</option><option value="custom">Selected dates</option>
       </select>
-      <button class="btn" id="date-range" aria-label="Choose reporting dates in UTC">Dates</button>
-      <button class="btn" id="refresh">Refresh</button>
-      <button class="btn" id="logout">Lock</button>
+      <button class="btn" id="date-range" aria-label="Choose reporting dates in UTC" title="Choose UTC dates"><span data-icon="calendar"></span><span id="range-label">Dates</span></button>
+      <button class="btn studio-icon-button" id="refresh" aria-label="Refresh" title="Refresh"><span data-icon="refresh"></span></button>
+      <button class="btn studio-icon-button" id="logout" aria-label="Lock" title="Lock Studio"><span data-icon="lock"></span></button>
     </header>
     <main id="main" tabindex="-1"></main>
     <footer class="page-footer"><span>BEAT MY TRACK · Studio · UTC</span><span id="freshness"></span></footer>

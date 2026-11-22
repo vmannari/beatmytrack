@@ -7,6 +7,11 @@ const SURFACE_BYTES: int = 8192 # Material object, parameter map and GPU UBO est
 static var entries: Array[Dictionary] = []
 static var generation: int = 0
 
+static func has_key(key: Array) -> bool:
+	for entry: Dictionary in entries:
+		if entry.key == key: return true
+	return false
+
 static func bytes_used() -> int:
 	var total: int = 0
 	for entry: Dictionary in entries: total += int(entry.bytes)
@@ -192,6 +197,7 @@ static func remember_cooperative(key: Array, visual: Node3D, track: NativeTrack)
 	_save_disk(visual,entries[-1],started_generation)
 
 static func _read_disk(visual: Node3D) -> Dictionary:
+	if "_bundled_entry" in visual and not visual._bundled_entry.is_empty(): return visual._bundled_entry
 	if not "_world_disk_id" in visual or str(visual._world_disk_id).is_empty(): return {}
 	var began: int = Time.get_ticks_usec()
 	var entry: Dictionary = load("res://track/prepared_world_disk_cache.gd").read_entry(visual._world_disk_id)

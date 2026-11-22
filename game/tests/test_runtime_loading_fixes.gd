@@ -1,6 +1,6 @@
 extends SceneTree
 ## Task-start mesh fingerprints and live rendering/lifetime observations.
-const EFFECTS = preload("res://vehicle/effect_render_preparation.gd")
+const EFFECTS = preload("res://race/wheel_effect_preparation.gd")
 const FRONT_SIGNATURES: Array[String] = ["5503ad3fddc1d2a6b8b43fbad62800ada648a2217605dc56d994ea099b5c82e7","08fa3912027f0245c609acfea97662b94077f5b5175d2fd1073a641c84cb448c"]
 const SHADER_SIGNATURE: String = "9be740414ed505547513a5830e9f0856fbe6d89bfaee6156aabf1fe13db5d609"
 var checks: int = 0
@@ -123,9 +123,11 @@ func draw() -> bool:
 	var proxies: Array=world.find_children("Covered*","GPUParticles3D",true,false)
 	var added: int = proxies.size()-drawn_proxies
 	check(added >= 1 and added <= EFFECTS.REUSED_PER_DRAW,"each covered draw binds a bounded nonempty batch")
+	var family: String = str(proxies.back().name).rstrip("0123456789") if added > 0 else ""
 	for node: Node in proxies.slice(drawn_proxies):
-		if not bool(node.get_meta("preparation_reused",false)):
-			check(added == 1,"fresh GPU nodes retain individual preparation draws")
+		check(str(node.name).rstrip("0123456789") == family,"one wheel-effect family per actual draw")
+		if draw_calls == 1 and not bool(node.get_meta("preparation_reused",false)):
+			check(added == 1,"the first fresh GPU proxy retains an individual draw")
 	drawn_proxies = proxies.size()
 	if action=="cancel" and draw_calls==2: allowed=false
 	if action=="pressure" and draw_calls==2: EFFECTS.trim_cache(owner)
@@ -149,7 +151,7 @@ func effects() -> void:
 			source.prepare_track(track)
 			var state: PackedByteArray=emitter_state(source)
 			draw_calls=0;drawn_proxies=0;allowed=true;action=""
-			var prepared: Dictionary=await EFFECTS.prepare(world,source,camera,null,owner,draw,is_current)
+			var prepared: Dictionary=await EFFECTS.prepare_wheels(world,source,camera,null,owner,draw,is_current)
 			var graphical: bool=DisplayServer.get_name()!="headless"
 			check(bool(prepared.complete) and prepared.particles==(source.get_child_count() if graphical else 0),"every original effect family completes preparation")
 			check(emitter_state(source)==state,"covered draws preserve live emitter resources, settings and effect state")
@@ -184,7 +186,7 @@ func effects() -> void:
 		for interruption: String in ["cancel","pressure","teardown"]:
 			var source:=SandDust.new();world.add_child(source)
 			draw_calls=0;drawn_proxies=0;allowed=true;action=interruption
-			var prepared: Dictionary=await EFFECTS.prepare(world,source,camera,null,owner,draw,is_current)
+			var prepared: Dictionary=await EFFECTS.prepare_wheels(world,source,camera,null,owner,draw,is_current)
 			check(bool(prepared.complete)==(interruption=="pressure"),"interruption cannot publish an unfinished preparation")
 			EFFECTS.end(prepared)
 			if is_instance_valid(world): check(world.find_children("Covered*","GPUParticles3D",true,false).is_empty(),"interrupted preparation restores its world")

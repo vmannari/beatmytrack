@@ -231,7 +231,8 @@ func _view(job: Dictionary) -> Object:
 	return reference.get_ref() if reference != null else null
 
 func _make_renderer() -> CarShowroom:
-	return preload("res://ui/garage_thumbnail_studio.gd").new()
+	# The live Garage shares header photographs and never creates this renderer.
+	return load("res://ui/garage_thumbnail_studio.gd").new()
 
 func _process(_delta: float) -> void:
 	if worker != null and worker.done:

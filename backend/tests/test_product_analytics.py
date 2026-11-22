@@ -48,6 +48,16 @@ def send(product, events):
     return client.post("/v1/telemetry/batches", headers=headers, json=body(events))
 
 
+def seed_historical_observations(product, events):
+    app, _, _, player = product
+    with app.state.session_factory() as session:
+        for event in events:
+            session.add(ProductEvent(**event, player_id=player, client_id=event["id"], source="client",
+                        received_at=event["occurred_at"], is_test_driver=False, payload_hash="0"*64,
+                        build_id="fixture-v1", platform="android", clock_quality="unknown"))
+        session.commit()
+
+
 def report(product, *, since=AT // DAY * DAY, until=AT + 1, at=AT):
     app, _client, _headers, _player = product
     with app.state.session_factory() as session:
@@ -124,18 +134,16 @@ def test_publication_after_seven_day_horizon_is_not_a_request_conversion(product
 def test_retired_local_draft_observations_are_rejected_without_context_or_history_loss(product, monkeypatch):
     app, client, _headers, player = product
     historical = AT-9*DAY
-    app.state.settings = replace(app.state.settings, environment="test", local_drafts_only=False)
     monkeypatch.setattr("bmt_backend.telemetry.now", lambda: historical+10)
     old = [observed(name, historical+index, properties={"biome": "winter"})
         for index, name in enumerate(("editor_opened", "draft_saved", "publish_requested"))]
-    assert send(product, old).status_code == 200
+    seed_historical_observations(product, old)
     with app.state.session_factory() as session:
         append_server_event(session, "track_published", str(uuid4()), player, {}, occurred_at=historical+5)
         session.commit()
     project_pending(app.state.session_factory, at=AT)
     initial = report(product, since=historical//DAY*DAY)
     assert [step["count"] for step in initial["funnels"]["creator"]["steps"]] == [1]*4
-    app.state.settings = replace(app.state.settings, local_drafts_only=True)
     monkeypatch.setattr("bmt_backend.telemetry.now", lambda: AT)
     current = [observed(name, properties={"biome": "desert", "reason": "edit"})
         for name in ("editor_opened", "draft_saved")]
@@ -357,14 +365,13 @@ def test_ordered_first_race_and_creator_mature_funnels(product, monkeypatch):
     app, _client, _headers, player = product
     # Exercise retained historical creator definitions explicitly; production
     # ingress never accepts draft events under the new local-only policy.
-    app.state.settings = replace(app.state.settings, environment="test", local_drafts_only=False)
     initial = AT - 9 * DAY
     monkeypatch.setattr("bmt_backend.telemetry.now", lambda: initial + 20)
     names = ["app_first_open", "menu_ready", "race_attempt", "race_started", "race_finished",
         "editor_opened", "draft_saved", "publish_requested"]
     events = [observed(name, initial + index) for index, name in enumerate(names)]
     events.append(observed("race_started", initial + 10))
-    assert send(product, events).status_code == 200
+    seed_historical_observations(product, events)
     with app.state.session_factory() as session:
         append_server_event(session, "track_published", str(uuid4()), player, {}, occurred_at=initial + 15)
         session.commit()

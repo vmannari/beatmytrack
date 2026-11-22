@@ -8,10 +8,10 @@ func _bake() -> void:
 	glazing.use_baked=false
 	glazing.sheets.clear()
 	var car := CarVisual.new()
-	car.simple_model = false # Offline source geometry.
+	car.simple_model = true
 	car.batch_parts = false
 	root.add_child(car)
-	var directory: String = ProjectSettings.globalize_path(CompactCoachwork.ASSET_ROOT)
+	var directory: String = ProjectSettings.globalize_path(RacingCarModels.COACH_ROOT)
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		push_error("Could not prepare the owned Compact mesh directory")
 		quit(1)
@@ -20,7 +20,7 @@ func _bake() -> void:
 	var resources: Dictionary=CompactCoachwork.meshes.duplicate()
 	resources.merge(glazing.sheets)
 	for key: String in resources:
-		var path: String = CompactCoachwork.ASSET_ROOT.path_join(key+".res")
+		var path: String = RacingCarModels.COACH_ROOT.path_join(key+".res")
 		if ResourceSaver.save(resources[key],path,ResourceSaver.FLAG_COMPRESS) != OK:
 			push_error("Could not bake "+key)
 			quit(1)

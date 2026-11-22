@@ -106,6 +106,14 @@ static func attach(source: ArrayMesh, levels: Dictionary) -> ArrayMesh:
 		packet.index_count = count; packet.index_data = sequential
 		packet.format = int(packet.format)|Mesh.ARRAY_FORMAT_INDEX
 	var stride: int = packet.index_data.size()/int(packet.index_count) if int(packet.get("index_count",0)) > 0 else (2 if int(packet.vertex_count) <= 65536 else 4)
+	var bytes: int = set_packet_lods(packet,levels,stride)
+	var result := ArrayMesh.new(); result.set("_surfaces",surfaces)
+	result.custom_aabb = source.custom_aabb; result.shadow_mesh = source.shadow_mesh
+	for key: StringName in source.get_meta_list(): result.set_meta(key,source.get_meta(key))
+	result.set_meta("scenery_lod_bytes",bytes)
+	return result
+
+static func set_packet_lods(packet: Dictionary, levels: Dictionary, stride: int) -> int:
 	var packed_levels: Array = []
 	var bytes: int = 0
 	for error: float in levels:
@@ -116,11 +124,7 @@ static func attach(source: ArrayMesh, levels: Dictionary) -> ArrayMesh:
 			else: data.encode_u32(index*stride,indices[index])
 		packed_levels.append(error); packed_levels.append(data); bytes += data.size()*4
 	packet.lods = packed_levels
-	var result := ArrayMesh.new(); result.set("_surfaces",surfaces)
-	result.custom_aabb = source.custom_aabb; result.shadow_mesh = source.shadow_mesh
-	for key: StringName in source.get_meta_list(): result.set_meta(key,source.get_meta(key))
-	result.set_meta("scenery_lod_bytes",bytes)
-	return result
+	return bytes
 
 static func packets(mesh: ArrayMesh) -> Array:
 	if not mesh.has_meta("scenery_lod_bytes"): return []

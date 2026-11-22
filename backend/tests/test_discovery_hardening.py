@@ -99,8 +99,8 @@ def test_unfinished_small_and_bulk_bodies_do_not_own_discovery_query_capacity(in
 
 
 def test_one_anonymous_peer_cannot_fill_all_small_body_receivers(indexed, monkeypatch):
-    from bmt_backend import middleware
-    monkeypatch.setattr(middleware, "DISCOVERY_BODY_STALL_SECONDS", .1)
+    from bmt_backend import request_body
+    monkeypatch.setattr(request_body, "DISCOVERY_BODY_STALL_SECONDS", .1)
     d = indexed
 
     async def exercise():

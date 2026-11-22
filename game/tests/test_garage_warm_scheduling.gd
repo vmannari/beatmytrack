@@ -47,7 +47,7 @@ func run() -> void:
 	studio.warm();studio.warm()
 	await stopped()
 	check(studio.warm_draws==before+2,"one explicit invocation submits exactly two frames before its gate closes")
-	check(not studio.prepared and not studio._pending.is_empty(),"interrupted warming preserves unfinished work")
+	check(not studio.prepared and studio.showroom_ready,"interrupted warming retains the assembled studio for another draw")
 	before=studio.warm_draws
 	studio.queue_redraw();studio.size=Vector2(1168,360)
 	await frames(6)
@@ -61,14 +61,15 @@ func run() -> void:
 	studio.queue_redraw()
 	await frames(4)
 	check(studio.warm_draws==before,"prepared studios do not restart warming on canvas redraw")
-	var held: Array=studio._held.duplicate()
+	var geometry: Dictionary = {}
+	for node: GeometryInstance3D in studio.camera.get_parent().find_children("*","GeometryInstance3D",true,false):
+		geometry[node] = [node.visible,node.extra_cull_margin]
 	studio.adopt()
-	check(studio._held.is_empty() and studio._pending.is_empty(),"live adoption releases held preparation state")
-	var restored: bool=true
-	for entry: Dictionary in held:
-		var node: Object=entry.node.get_ref()
-		if is_instance_valid(node): restored=restored and node.visible and is_equal_approx(node.extra_cull_margin,float(entry.margin))
-	check(restored,"live adoption restores every held visibility and culling margin")
+	check(studio.adopted and not studio.permitted.is_valid(),"live adoption releases optional preparation")
+	var restored: bool=not geometry.is_empty()
+	for node: GeometryInstance3D in geometry:
+		restored = restored and geometry[node] == [node.visible,node.extra_cull_margin]
+	check(restored,"live adoption preserves all geometry visibility and culling margins")
 	check(studio.reflections.views.size()==2 and studio.showroom_viewport.msaa_3d==Viewport.MSAA_4X,"both original reflections and live sampling remain")
 	await frames(8)
 	var target: String=ProjectSettings.globalize_path(output)

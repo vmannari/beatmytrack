@@ -7,7 +7,7 @@ func run() -> void:
 	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	var entries: Dictionary = {}
 	for entry: Dictionary in manifest.meshes: entries[entry.key] = entry
-	for simple: bool in [false,true]:
+	for simple: bool in [true]:
 		for category: String in VehicleCustomisation.CATEGORIES:
 			for option: Array in VehicleCustomisation.options(category,"kart"):
 				var car := CarVisual.new()

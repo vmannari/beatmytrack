@@ -42,6 +42,8 @@ static func build(parent: Node3D, object: Dictionary) -> void:
 			CreatorBridgeVisual.quad(tool,Vector3(x-0.007*scale_value,y,-half.y),Vector3(x+0.007*scale_value,y,-half.y),Vector3(x+0.007*scale_value,y,half.y),Vector3(x-0.007*scale_value,y,half.y),Color("69633e"))
 	elif object.kind == "jump":
 		preload("res://track/jump_visual.gd").build(tool,object)
+	elif object.kind == "gravel_trap":
+		_gravel(tool,half,scale_value)
 	else:
 		var color := Color("1c252b") if object.kind == "oil" else Color("476a70")
 		for i: int in range(48):
@@ -65,7 +67,7 @@ static func build(parent: Node3D, object: Dictionary) -> void:
 	tool.index()
 	var mesh := MeshInstance3D.new()
 	mesh.add_to_group("race_hazard_rendering")
-	mesh.name = "SpeedBump" if object.kind == "speed_bump" else "Hazard"
+	mesh.name = {"speed_bump":"SpeedBump","gravel_trap":"GravelTrap"}.get(object.kind,"Hazard")
 	mesh.mesh = tool.commit()
 	mesh.position = Vector3(object.position[0],0,-object.position[1])
 	mesh.rotation.y = deg_to_rad(float(object.rotation))
@@ -82,3 +84,40 @@ static func build(parent: Node3D, object: Dictionary) -> void:
 	mesh.material_override = material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mesh)
+
+static func _gravel(tool: SurfaceTool, half: Vector2, scale_value: float) -> void:
+	var bed := Color("a29278")
+	var edge := Color("716651")
+	var boundary: int = 56
+	for index: int in range(boundary):
+		var a: float = TAU*index/boundary
+		var b: float = TAU*(index+1)/boundary
+		var p: Vector2 = Vector2.from_angle(a)*CreatorObjects.gravel_radius(a)*half
+		var q: Vector2 = Vector2.from_angle(b)*CreatorObjects.gravel_radius(b)*half
+		var inner_p: Vector2 = p*(0.92+0.025*sin(index*2.09))
+		var inner_q: Vector2 = q*(0.92+0.025*sin(((index+1)%boundary)*2.09))
+		var middle_a := Vector3(inner_p.x,0.051,inner_p.y)
+		var middle_b := Vector3(inner_q.x,0.051,inner_q.y)
+		var edge_a := Vector3(p.x,0.046,p.y)
+		var edge_b := Vector3(q.x,0.046,q.y)
+		PropGeometry.face(tool,[Vector3(0,0.051,0),middle_a,middle_b],bed,Vector3.UP)
+		# Shade across the skirt, leaving a continuous gravel bed through the middle.
+		tool.set_smooth_group(-1)
+		for vertex: Vector3 in [middle_a,edge_a,edge_b,middle_a,edge_b,middle_b]:
+			tool.set_color(bed if vertex.y > 0.05 else edge)
+			tool.add_vertex(vertex)
+	# A repeating seed-free distribution is shared by every preview and run.
+	for index: int in range(196):
+		var angle: float = index*2.39996323
+		var radial: float = 0.87*sqrt((float(index)+0.5)/196.0)*CreatorObjects.gravel_radius(angle)
+		var p: Vector2 = Vector2.from_angle(angle)*radial*half
+		var size: float = scale_value*(0.037+(index%6)*0.011)
+		var across: Vector2 = Vector2.from_angle(angle)*size
+		var along: Vector2 = across.orthogonal()*0.55
+		var a := Vector3(p.x-across.x,0.053,p.y-across.y)
+		var b := Vector3(p.x+along.x,0.053,p.y+along.y)
+		var c := Vector3(p.x+across.x,0.053,p.y+across.y)
+		var tip := Vector3(p.x-along.x*0.55,0.053+size*0.16,p.y-along.y*0.55)
+		var tint: Color = Color("c7b99c") if index%3 == 0 else Color("7d735f")
+		PropGeometry.face(tool,[a,b,tip],tint,Vector3.UP)
+		PropGeometry.face(tool,[b,c,tip],tint.darkened(0.17),Vector3.UP)

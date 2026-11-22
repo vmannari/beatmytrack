@@ -29,7 +29,7 @@ func triangles(mesh: ArrayMesh, pose: int, result: Dictionary) -> void:
 			var hash: String=code.hex_encode().sha256_text()
 			result[hash]=int(result.get(hash,0))+1
 func run() -> void:
-	var original: ArrayMesh=load(ROOT+"driver.res")
+	var original: ArrayMesh=load("res://../docs/evidence/car-simplification-2026-11-13/before/game/assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
 	var dynamic: ArrayMesh=load(ROOT+"driver_steering.res")
 	var fixed: ArrayMesh=load(ROOT+"driver_static.res")
 	check(dynamic.get_blend_shape_count()==10 and fixed.get_blend_shape_count()==0,"ten animated poses and zero static poses")
@@ -39,7 +39,7 @@ func run() -> void:
 		var split: Dictionary={}
 		triangles(original,pose,source); triangles(dynamic,pose,split); triangles(fixed,pose,split)
 		check(source==split,"ordered raw position/normal/tangent/UV/material triangles for pose "+str(pose))
-	for mesh: ArrayMesh in [dynamic,fixed]: check(mesh.get_meta("kart_split_source_sha256")==FileAccess.get_sha256(ROOT+"driver.res"),"split source provenance")
+	for mesh: ArrayMesh in [dynamic,fixed]: check(mesh.get_meta("kart_split_source_sha256")==FileAccess.get_sha256("res://../docs/evidence/car-simplification-2026-11-13/before/game/assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res"),"split source provenance")
 	var bytes: int=preload("res://tests/support/car_model_buffers.gd").payload(dynamic)+preload("res://tests/support/car_model_buffers.gd").payload(fixed)
 	check(bytes<preload("res://tests/support/car_model_buffers.gd").payload(original),"split actually reduces loaded raw buffers")
 	print("LOADING_DRIVER_SPLIT ",checks," checks, ",failures," failures; bytes=",bytes)

@@ -56,9 +56,12 @@ def project(session, events):
                 row.status = "applied" if event.name == "config_applied" else "rejected"
                 row.observed_at = event.occurred_at
                 row.platform, row.build_id = event.platform, event.build_id
-                if event.name == "config_applied" and props.get("config_group"):
-                    row.applied_groups = {**(row.applied_groups or {}), props["config_group"]:
-                        {"generation": row.generation, "resolution": props["config_resolution"], "observed_at": row.observed_at}}
+            group = props.get("config_group")
+            if event.name == "config_applied" and group:
+                groups = row.applied_groups or {}
+                if group not in groups or event.occurred_at >= groups[group]["observed_at"]:
+                    row.applied_groups = {**groups, group: {"generation": props["config_generation"],
+                        "resolution": props["config_resolution"], "observed_at": event.occurred_at}}
         if "experiment_id" not in props:
             continue
         experiment = session.get(StudioExperiment, props["experiment_id"])

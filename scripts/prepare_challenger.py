@@ -326,7 +326,7 @@ def reduce(obj, target):
         reference=obj.copy();reference.data=obj.data.copy();bpy.context.scene.collection.objects.link(reference)
         reference.hide_set(True);reference.hide_render=True
         mod=obj.modifiers.new('Offline silhouette reduction','DECIMATE')
-        glass=all(obj.data.materials[p.material_index].name=='BMT_glass' for p in obj.data.polygons)
+        glass=not obj.name.startswith('OpaqueGlazingBacking') and all(obj.data.materials[p.material_index].name=='BMT_glass' for p in obj.data.polygons)
         roof=obj.name.startswith('body_2149')
         factory_hood=obj.name.startswith('hood_')
         hood_top=obj.name.startswith('hood_1572')
@@ -433,7 +433,7 @@ for simple in [False,True]:
             source_points=fitted_body[np.unique(faces)]
             local=(source_points-pane.centre)@pane.axes.T
             boundary=simplify_closed(hull2(local[:,:2]),.0005)*1.02
-            uv,pane_faces=lattice(boundary,.060 if simple else .045)
+            uv,pane_faces=lattice(boundary,.089 if simple else .061)
             pane_points=pane.points(uv)+pane.axes[-1]*.003
             pane_faces=np.asarray(pane_faces,dtype=np.int32)
             p=pane_points[pane_faces];normal=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0])
@@ -609,7 +609,7 @@ for simple in [False,True]:
     if loose:bmesh.ops.delete(bm,geom=loose,context='VERTS')
     data=bpy.data.meshes.new('OpaqueGlazingBacking');bm.to_mesh(data);bm.free();data.materials.append(materials['glass'])
     obj=bpy.data.objects.new('OpaqueGlazingBacking',data);bpy.context.scene.collection.objects.link(obj)
-    after=reduce(obj,160 if simple else 320);pieces.append(obj);groups[obj.name]='window_seal'
+    after=reduce(obj,120 if simple else 220);pieces.append(obj);groups[obj.name]='window_seal'
     statistics.append({'group':'window_seal','after':after,'purpose':'opaque glazing backing; no interior contents'})
     # Group per articulation and material. No skinning, constraints or rig ships.
     buckets={}
@@ -780,6 +780,14 @@ for simple in [False,True]:
     fitted_contours=len(next(obj for obj in exports if obj.name=='body__contour').data.vertices)
     bpy.ops.object.select_all(action='DESELECT')
     for obj in pieces:obj.hide_set(True);obj.hide_render=True
+    if not simple:
+        # The racing panels use the fitted bonnet, wing and rear profiles above.
+        # Keep their guide geometry in this Blender session only.
+        for obj in exports:
+            obj.hide_set(True)
+            obj.hide_render = True
+            obj.name = 'ARCHIVE_' + tier + '_' + obj.name
+        continue
     for obj in exports:obj.select_set(True)
     bpy.context.view_layer.objects.active=exports[0]
     bpy.ops.export_scene.gltf(filepath=str(output/(tier+'.glb')),export_format='GLB',use_selection=True,

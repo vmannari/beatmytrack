@@ -27,7 +27,7 @@ func _init(data: NativeTrack) -> void:
 		for polygon: PackedVector2Array in stored.floors: floors.append(polygon.duplicate())
 		floor_bins = stored.bins.duplicate(true)
 		return
-	var topology: Dictionary = RoadPieces.prepare_endpoints(pieces)
+	var topology: Dictionary = RoadPieces.topology_for(track,pieces)
 	for index: int in range(pieces.size()):
 		if pieces[index].kind == "bridge": continue
 		# Spline support uses the swept contours below, never the rounded join.

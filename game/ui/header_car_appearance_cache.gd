@@ -86,6 +86,27 @@ func request_pictures(owner_records: LocalRecords) -> void:
 	# Opening the picker is fresh demand; recover it from disk or queue a capture.
 	if owner_records != null and owner_records == records: _scan()
 
+func restore_selected() -> void:
+	# A single bounded saved PNG must be ready before the header's first draw,
+	# even when Android suspended the frame-driven worker queue at startup.
+	if records == null or Icons.ready(VehicleCatalog.selected,records): return
+	var permitted: bool = bool(read_allowed.call()) if read_allowed.is_valid() else allowed.is_valid() and bool(allowed.call())
+	if not permitted: return
+	var vehicle: String = VehicleCatalog.selected
+	var key: String = Icons.appearance_key(vehicle,records)
+	var result: Dictionary = _read(func() -> bool: return false,directory.path_join(key+".png"))
+	if not result.get("image") is Image: return
+	# Retire duplicate queued/in-flight reads before notifying shared consumers.
+	# Work retains and reaps any cancelled thread; no worker is joined here.
+	for index: int in range(_jobs.size()-1,-1,-1):
+		if _jobs[index].key == key: _jobs.remove_at(index)
+	if _io_kind == "read" and _io_job.get("key") == key:
+		_io.cancel()
+		_io_job = {}
+	Icons.publish(key,result.image)
+	disk_hits += 1
+	changed.emit(vehicle)
+
 func _scan() -> void:
 	if records == null: return
 	for vehicle: String in VehicleCatalog.IDS:

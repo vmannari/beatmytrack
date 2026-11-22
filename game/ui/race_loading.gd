@@ -10,6 +10,7 @@ var status_label: Label
 var route_view: Control
 var route: PackedVector2Array = []
 var activity: ProgressBar
+var cold_preparation: RefCounted
 var _profile: bool = OS.is_debug_build() and (OS.get_environment("BMT_RACE_LOAD_PROFILE") == "1" or "--profile-race-load" in OS.get_cmdline_user_args())
 var _profile_start: int = Time.get_ticks_usec()
 var _stage_start: int = _profile_start

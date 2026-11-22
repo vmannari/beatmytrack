@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from .daily_standings_models import DailyBest
 from .discovery_models import TrackOfDay
 from .discovery_projection import insert
+from .histogram_population import SNAPSHOT_OWN_LIMIT, HistogramPopulation
 from .identity_models import Player
 from .track_models import RunTicket, digest, now
 
@@ -55,17 +56,31 @@ def scores(context):
         Player.disabled.is_(False), Player.deleted_at.is_(None), Player.is_test_driver.is_(False))
 
 
-def overlay(session, context, population, laps=None):
-    """Deduplicate daily and reference PBs; reference cutoffs remain immutable."""
-    from .histogram_population import HistogramPopulation
-    if population.own is not None:
-        own = dict(population.own)
-        for identity, ticks in session.execute(scores(context)):
-            own[identity] = min(own.get(identity, ticks), ticks)
-        return HistogramPopulation.from_rows(own.items(), population.stored_grid), None
-    combined = select(laps.c.player_id, laps.c.time_ticks).union_all(scores(context)).subquery()
-    merged = select(combined.c.player_id, func.min(combined.c.time_ticks).label("time_ticks")).group_by(
-        combined.c.player_id).subquery()
-    frequencies = session.execute(select(merged.c.time_ticks, func.count()).group_by(
-        merged.c.time_ticks).order_by(merged.c.time_ticks)).all()
-    return HistogramPopulation.from_frequencies(frequencies, stored_grid=population.stored_grid), merged
+def overlay(session, context, population, lap_sources, generation, artificial):
+    """Build shared frequencies once per committed board revision."""
+    from .board_cache import cached
+
+    def compute():
+        if population.own is not None:
+            # A small frozen snapshot may still name a driver who was later disabled.
+            identities = list(population.own)
+            own = {}
+            for offset in range(0, len(identities), 500):
+                eligible = select(Player.id).where(Player.id.in_(identities[offset:offset+500]),
+                    Player.disabled.is_(False), Player.deleted_at.is_(None))
+                if not artificial:
+                    eligible = eligible.where(Player.is_test_driver.is_(False))
+                own.update((identity, population.own[identity]) for identity in session.scalars(eligible))
+            for identity, ticks in session.execute(scores(context).limit(SNAPSHOT_OWN_LIMIT + 1)):
+                own[identity] = min(own.get(identity, ticks), ticks)
+            if len(own) <= SNAPSHOT_OWN_LIMIT:
+                return HistogramPopulation.from_rows(own.items(), population.stored_grid)
+        sources = lap_sources()
+        combined = select(sources[0]).union_all(*(select(source) for source in sources[1:])).subquery()
+        merged = select(func.min(combined.c.time_ticks).label("time_ticks")).group_by(combined.c.player_id).subquery()
+        frequencies = session.execute(select(merged.c.time_ticks, func.count()).group_by(
+            merged.c.time_ticks).order_by(merged.c.time_ticks))
+        return HistogramPopulation.from_frequencies(frequencies.all(), stored_grid=population.stored_grid)
+
+    return cached(session, generation, compute, namespace="daily_flying_laps", max_entries=64,
+                  max_weight=32*1024*1024, weight=lambda item: item.cache_weight)

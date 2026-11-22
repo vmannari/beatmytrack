@@ -2,20 +2,19 @@ extends Node
 ## V3 cursor windows reserve adjacent cursor coordinates for bounded refetches.
 ## Presentation uses actual entries only. Eviction rebases fetch coordinates.
 signal changed
+signal first_page_received(items: Array)
 var client: Node
 var query: Dictionary = {}
 var query_key: String = ""
 var origin: String = ""
 var generation: int = 0
 var total: int = -1 # Local window extent; never an exact remote count.
-var snapshot: String = ""
 var cursor: String = ""
 var pages: Dictionary = {}
 var loading: bool = false
 var error: String = ""
 var desired_index: int = 0
 var _visible_count: int = 0
-var locate_version: String = ""
 var last_used: int = 0
 var cache_directory: String = ""
 var coordinate_shift: int = 0
@@ -30,23 +29,21 @@ const MAX_PAGES: int = 13
 func scope() -> String:
 	return str(client.base_url())+"/"+str(client.player.get("id",""))+"/discovery-v3"
 
-static func payload(filters: Dictionary, favorites: Array = [], raced: Array = []) -> Dictionary:
-	return preload("res://backend/discovery_filters.gd").payload(filters,favorites,raced)
-
-func windowed() -> bool:
-	return true
-
-func begin(filters: Dictionary, favorites: Array = [], raced: Array = [], fresh: bool = false) -> void:
-	var body: Dictionary = payload(filters,favorites,raced)
+func payload(filters: Dictionary, favorites: Array = [], raced: Array = []) -> Dictionary:
+	var body: Dictionary = preload("res://backend/discovery_filters.gd").payload(filters,favorites,raced)
 	if body.feed == "daily" and int(client.get("_capabilities").get("discovery_daily_version",0)) < 1:
 		body.feed = "recommended"
+	return body
+
+func begin(filters: Dictionary, favorites: Array = [], raced: Array = [], fresh: bool = false, locate_version: String = "") -> void:
+	var body: Dictionary = payload(filters,favorites,raced)
 	var key: String = JSON.stringify(body)
 	var same_query: bool = key == query_key and origin == scope()
 	if same_query and Time.get_ticks_msec() < retry_at_msec: return
 	if not same_query:
 		retry_at_msec = 0
 		failure_count = 0
-	if not fresh and key == query_key and origin == scope():
+	if not fresh and same_query and locate_version.is_empty():
 		if loading: return
 		if total >= 0 and error.is_empty() and Time.get_ticks_msec()-last_used < 60000:
 			request_visible(desired_index)
@@ -62,14 +59,13 @@ func begin(filters: Dictionary, favorites: Array = [], raced: Array = [], fresh:
 	snapshot_cache.configure(cache_directory.path_join(scope().sha256_text()+".json") if not cache_directory.is_empty() else "",scope())
 	if not fresh and locate_version.is_empty():
 		var cached: Dictionary = snapshot_cache.read(key)
-		if _valid_page(cached):
+		if _valid_page(cached) and not cached.get("anchored",false):
 			_install(0,cached)
 			cursor = "" # Cached cards are a preview; establish a fresh server view.
-	await _fetch(0,fresh)
+	await _fetch(0,locate_version)
 
 func _reset_window() -> void:
 	total = -1
-	snapshot = ""
 	cursor = ""
 	pages.clear()
 	loading = false
@@ -79,11 +75,11 @@ func _reset_window() -> void:
 	coordinate_shift = 0
 	has_more = false
 
-func _fetch(page_number: int, _fresh: bool = false) -> void:
+func _fetch(page_number: int, locate_version: String = "") -> void:
 	if loading or query.is_empty() or Time.get_ticks_msec() < retry_at_msec: return
 	var body: Dictionary = {}
 	var numbers: Array = pages.keys()
-	if not cursor.is_empty():
+	if locate_version.is_empty() and not cursor.is_empty():
 		var target: String = ""
 		if pages.has(page_number): target = str(pages[page_number].cursor)
 		elif not numbers.is_empty() and page_number == int(numbers.max())+1: target = str(pages[int(numbers.max())].next)
@@ -109,8 +105,8 @@ func _fetch(page_number: int, _fresh: bool = false) -> void:
 		_failed(result)
 		changed.emit()
 		return
-	var data: Dictionary = result.data
-	if reusable_previews and not preview_dictionary.restore(data):
+	var data: Variant = result.get("data")
+	if reusable_previews and data is Dictionary and not preview_dictionary.restore(data):
 		# A corrupt/evicted presentation cache cannot make cards unreachable.
 		loading = true
 		body.known_previews = []
@@ -127,21 +123,29 @@ func _fetch(page_number: int, _fresh: bool = false) -> void:
 		error = "Could not load this track page. Refresh to retry."
 		changed.emit()
 		return
-	if cursor.is_empty(): pages.clear()
+	if not locate_version.is_empty():
+		if not data.items.any(func(item: Dictionary) -> bool: return item.version_id == locate_version):
+			_failed({"status":409})
+			changed.emit()
+			return
+		if not pages.is_empty(): _reset_window()
+	elif cursor.is_empty():
+		pages.clear()
 	_install(page_number,data)
 	error = ""
 	retry_at_msec = 0
 	failure_count = 0
-	locate_version = ""
 	last_used = Time.get_ticks_msec()
-	if page_number == 0 and data.get("previous_cursor") == null:
-		snapshot_cache.remember(query_key,data)
+	if data.previous_cursor == null and pages.has(0):
+		# The account index reopens the last selection, including a located track.
+		# The query cache supplies the first page when browsing from the beginning.
+		if locate_version.is_empty() and not data.get("anchored",false): snapshot_cache.remember(query_key,data)
+		first_page_received.emit(pages[0].items)
 	changed.emit()
 	if _visible_count > 0: _prefetch_visible.call_deferred(serial)
 
 func _install(number: int, data: Dictionary) -> void:
 	cursor = str(data.page_cursor)
-	snapshot = cursor
 	pages[number] = {"items":data.items.duplicate(true),"cursor":cursor,
 		"next":"" if data.next_cursor == null else str(data.next_cursor),
 		"previous":"" if data.previous_cursor == null else str(data.previous_cursor),
@@ -167,11 +171,13 @@ func _install(number: int, data: Dictionary) -> void:
 	has_more = not str(pages[high].next).is_empty()
 	total = (high+1)*PAGE_SIZE+PAGE_SIZE if has_more else high*PAGE_SIZE+pages[high].items.size()
 
-func _valid_page(data: Dictionary) -> bool:
+func _valid_page(data: Variant) -> bool:
+	if not data is Dictionary or not data.has_all(["page_cursor","next_cursor","previous_cursor"]): return false
 	if data.get("schema","") != "bmt-discovery-page-v3" or not data.get("items") is Array or data.items.size() > PAGE_SIZE: return false
-	if data.get("total") != null or not data.get("has_more") is bool or str(data.get("page_cursor","")).is_empty(): return false
+	if data.get("total") != null or not data.get("has_more") is bool or not data.page_cursor is String: return false
+	if data.page_cursor.is_empty() or data.page_cursor.length() > 400: return false
 	for field: String in ["next_cursor","previous_cursor"]:
-		if data.get(field) != null and (not data[field] is String or str(data[field]).length() > 400): return false
+		if data.get(field) != null and (not data[field] is String or data[field].is_empty() or data[field].length() > 400): return false
 	if bool(data.has_more) != (data.next_cursor != null): return false
 	var seen: Dictionary = {}
 	for item: Variant in data.items:
@@ -240,9 +246,9 @@ func entry_at(index: int) -> Dictionary:
 func unavailable_slot(index: int) -> bool:
 	return index >= 0 and pages.has(index/PAGE_SIZE) and entry_at(index).is_empty()
 
-func status_text() -> String:
+func status_text(loaded_count: int) -> String:
 	var prefix: String = "Daily picks & more · " if query.get("feed","") == "daily" else ""
-	return prefix+"%d tracks loaded%s" % [entries().size()," · more available" if has_more else ""]
+	return prefix+"%d tracks loaded%s" % [loaded_count," · more available" if has_more else ""]
 
 func random_entry(exclude: String) -> Dictionary:
 	if loading or Time.get_ticks_msec() < retry_at_msec: return {}
@@ -255,17 +261,19 @@ func random_entry(exclude: String) -> Dictionary:
 		_failed(response)
 		changed.emit()
 		return {}
-	if not response.data.get("items") is Array or response.data.items.is_empty(): return {}
-	var chosen: Dictionary = response.data.items[0]
-	if str(chosen.get("version_id","")).length() != 36: return {}
+	var items: Variant = response.data.get("items")
+	if not items is Array or items.is_empty() or not items[0] is Dictionary: return {}
+	var chosen: Dictionary = items[0]
+	if not chosen.get("version_id") is String or chosen.version_id.length() != 36: return {}
 	retry_at_msec = 0
 	failure_count = 0
 	generation += 1
 	client.cancel_public_reads(get_instance_id())
-	_reset_window()
-	locate_version = str(chosen.version_id)
+	# The generation fences an intervening prefetch. Keep its last good cards
+	# until the server confirms the chosen revision in the replacement window.
+	loading = false
 	var anchor_serial: int = generation
-	await _fetch(0)
+	await _fetch(0,str(chosen.version_id))
 	if anchor_serial != generation or origin != scope() or not error.is_empty(): return {}
 	for item: Dictionary in entries():
 		if item.version_id == chosen.version_id: return item

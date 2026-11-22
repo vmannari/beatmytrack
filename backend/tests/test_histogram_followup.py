@@ -6,7 +6,7 @@ from test_compact_histograms import compact_threshold, route
 from test_domains import domain as domain_fixture
 from test_domains import headers, public_course, race
 
-from bmt_backend import board_cache, runs, worker
+from bmt_backend import board_cache, board_reads, runs, worker
 from bmt_backend.histogram_population import HistogramPopulation
 from bmt_backend.histogram_snapshots import load_snapshot, refresh_all_for_diagnostics, refresh_one
 from bmt_backend.identity_models import Player
@@ -55,7 +55,7 @@ def test_both_personal_markers_share_one_bounded_query(domain):
     with domain.factory() as session:
         event.listen(domain.app.state.engine, "before_cursor_execute", record)
         try:
-            values = runs.comparison_own_times(session, board_ids=[board], public_id=board, test_id="absent",
+            values = board_reads.comparison_own_times(session, board_ids=[board], public_id=board, test_id="absent",
                 include_artificial=False, player_id=domain.players["Alice"], metrics=["race", "best_lap"])
         finally:
             event.remove(domain.app.state.engine, "before_cursor_execute", record)

@@ -78,11 +78,14 @@ func _run() -> void:
 	root.add_child(page)
 	MenuStyle.fill(page)
 	await settle()
-	# Garage picking is lazy; prepare the real wash hit before inspecting it.
-	page.showroom.pick_body_surface(page.showroom.size*0.5)
+	check(page.showroom.pick_meshes.is_empty(),"Garage browsing leaves wash picks lazy")
 	page.open_car(0)
 	await settle()
 	var car: CarVisual = page.showroom.car
+	check(car.simple_model and not page.showroom.pick_meshes.is_empty(),"dirty customisation samples the displayed reduced car before the first wash input")
+	var direct := GarageCleanliness.new()
+	direct._sample_exterior(page.showroom)
+	check(not direct.points.is_empty() and page._cleanliness.points == direct.points,"eligibility uses the displayed exterior samples")
 	var camera: Transform3D = page.showroom.camera.transform
 	var paint: Dictionary = page.draft.duplicate(true)
 	var kits: Dictionary = page.kit_draft.duplicate(true)

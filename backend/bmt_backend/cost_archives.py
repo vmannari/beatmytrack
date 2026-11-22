@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from sqlalchemy import select, tuple_, update
 
+from .identity_models import Player
 from .object_models import ArchiveChunk, ArchiveKey, CoinArchiveMetric
 from .packed_storage import insert
 from .storage import canonical_json
@@ -27,7 +28,6 @@ def retry_key(player_id, scope, key):
 
 
 def actor_key(session, player_id):
-    from .identity_models import Player
     key = session.get(ArchiveKey, player_id)
     if key is not None:
         return key.secret
@@ -139,7 +139,12 @@ def archive_once(factory, blobs, *, kind="retry", days=7, limit=500, at=None):
                 IdempotencyRecord.archive_key != "", IdempotencyRecord.archive_key < str(cutoff), IdempotencyRecord.created_at < cutoff)
             statement = statement.order_by(IdempotencyRecord.archive_key).limit(limit)
         else:
-            statement = select(CoinReward).where(CoinReward.created_at < cutoff).order_by(CoinReward.created_at, CoinReward.run_id).limit(limit)
+            has_key = select(ArchiveKey.player_id).where(ArchiveKey.player_id == CoinReward.player_id).exists()
+            active_owner = select(Player.id).where(
+                Player.id == CoinReward.player_id, Player.deleted_at.is_(None), Player.disabled.is_(False)
+            ).exists()
+            statement = (select(CoinReward).where(CoinReward.created_at < cutoff, has_key | active_owner)
+                         .order_by(CoinReward.created_at, CoinReward.run_id).limit(limit))
         finance_by_owner = {}
         if kind == "reward":
             reward_rows = session.scalars(statement).all()

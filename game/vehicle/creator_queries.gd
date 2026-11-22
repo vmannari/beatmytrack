@@ -14,7 +14,7 @@ func prepare(objects: Array, bumps: Array = []) -> void:
 	groups = {"fluids":[],"ramps":[],"bumps":[],"soft":[]}
 	indices = {"fluids":SPATIAL.new(8.0),"ramps":SPATIAL.new(8.0),"bumps":SPATIAL.new(8.0)}
 	for object: Dictionary in source:
-		var group: String = "fluids" if object.kind in ["oil","puddle"] else "ramps" if object.kind == "jump" else "bumps" if object.kind == "speed_bump" else "soft" if object.kind in CreatorCatalog.SOFT else ""
+		var group: String = "fluids" if object.kind in CreatorObjects.GROUND_HAZARDS else "ramps" if object.kind == "jump" else "bumps" if object.kind == "speed_bump" else "soft" if object.kind in CreatorCatalog.SOFT else ""
 		if group == "bumps": continue
 		if group.is_empty(): continue
 		groups[group].append(object)

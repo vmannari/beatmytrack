@@ -74,6 +74,7 @@ static func _attach_tire(parent: Node3D,resource: ArrayMesh) -> void:
 	mesh.mesh = resource
 	var tire_finish := ShaderMaterial.new()
 	tire_finish.shader = preload("res://vehicle/compact_tire.gdshader")
+	tire_finish.set_shader_parameter("rubber_profile", preload("res://vehicle/surface_profiles/road_tyre.res"))
 	mesh.material_override = tire_finish
 	parent.add_child(mesh)
 

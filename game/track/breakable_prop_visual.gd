@@ -1,6 +1,9 @@
 class_name BreakablePropVisual
 extends RefCounted
-## Prepared damage meshes and two debris batches; never changes canonical state.
+## Prepared damage meshes and debris batches; never changes canonical state.
+const State = preload("res://track/breakable_prop_state.gd")
+const PROGRESSIVE: Array[String] = State.PROGRESSIVE
+const DEBRIS_NAMES: Array[String] = State.DEBRIS_NAMES
 static var debris_meshes: Dictionary = {}
 static var damage_meshes: Dictionary = {}
 static var shared_material: StandardMaterial3D
@@ -8,7 +11,7 @@ static var shared_material: StandardMaterial3D
 static func build(node: Node3D, kit: Node, kind: String, scale: float) -> void:
 	node.set_meta("breakable_kind",kind)
 	node.set_meta("authored_yaw",node.rotation.y)
-	for phase: int in range(1 if kind in PropWinterCraft.BREAKABLE else 3):
+	for phase: int in range(3 if kind in PROGRESSIVE else 1):
 		var key: String = CreatorPropVisual.VERSION+"/"+kind+"/"+str(phase)
 		if not damage_meshes.has(key):
 			var tool := SurfaceTool.new(); tool.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -34,14 +37,7 @@ static func material() -> StandardMaterial3D:
 	return shared_material
 
 static func present(node: Node3D, row: Array, integrity: float) -> void:
-	var kind: String = node.get_meta("breakable_kind")
-	node.visible = integrity > 0
-	node.scale = Vector3.ONE*BreakableProps.size_fraction(kind,integrity)
-	node.rotation.y = float(node.get_meta("authored_yaw"))+float(row[4])
-	node.rotation.z = clampf(float(row[2])*0.012,-0.12,0.12)
-	node.rotation.x = clampf(float(row[3])*0.012,-0.12,0.12)
-	var phase: int = 0 if kind in PropWinterCraft.BREAKABLE or integrity > 0.96 else 1 if integrity > 0.38 else 2
-	for child: MeshInstance3D in node.get_children(): child.visible = child.name == "DamagePhase"+str(phase)
+	State.present(node,row,integrity)
 
 static func _damaged_crate(tool: SurfaceTool, phase: int) -> void:
 	var wood := PropEquipment.WOOD
@@ -60,9 +56,12 @@ static func _damaged_crate(tool: SurfaceTool, phase: int) -> void:
 		if phase == 2 and i == 2: continue
 		PropGeometry.box(tool,Vector3(-0.43+i*0.215,0.93-i*0.025,0.17),Vector3(0.196,0.055,0.71),wood.lightened(0.05),0.009)
 
-static func ensure_debris(parent: Node3D, winter: bool = false) -> void:
-	for kind: int in ([BreakableProps.HAY,BreakableProps.WOOD,BreakableProps.SNOW,BreakableProps.ICE,BreakableProps.POWDER] if winter else [BreakableProps.HAY,BreakableProps.WOOD]):
-		var name: String = _debris_name(kind)
+static func ensure_debris(parent: Node3D, winter: bool = false, foam: bool = false) -> void:
+	var kinds: Array[int] = [BreakableProps.HAY,BreakableProps.WOOD]
+	if foam: kinds.assign([BreakableProps.FOAM])
+	elif winter: kinds.append_array([BreakableProps.SNOW,BreakableProps.ICE,BreakableProps.POWDER])
+	for kind: int in kinds:
+		var name: String = DEBRIS_NAMES[kind]
 		if parent.has_node(name): continue
 		var node := MultiMeshInstance3D.new(); node.name = name
 		node.multimesh = MultiMesh.new(); node.multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -71,12 +70,9 @@ static func ensure_debris(parent: Node3D, winter: bool = false) -> void:
 		if kind==BreakableProps.POWDER:
 			var powder:=ShaderMaterial.new(); powder.shader=preload("res://track/winter_break_powder.gdshader")
 			node.material_override=powder
-		else: node.material_override = PropWinterCraft.material(kind==BreakableProps.ICE) if kind>=BreakableProps.SNOW else material()
+		else: node.material_override = PropWinterCraft.material(kind==BreakableProps.ICE) if kind in [BreakableProps.SNOW,BreakableProps.ICE] else material()
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(node)
-
-static func _debris_name(kind: int) -> String:
-	return ["LooseHayFragments","WoodFragments","SnowChunks","IceShards","SnowPowder"][kind]
 
 static func _debris_mesh(kind: int) -> ArrayMesh:
 	if debris_meshes.has(kind): return debris_meshes[kind]
@@ -94,6 +90,17 @@ static func _debris_mesh(kind: int) -> ArrayMesh:
 		PropGeometry.box(tool,Vector3(0,0.03,0),Vector3(1,0.06,1),PropEquipment.WOOD,0.012)
 		for side: float in [-1.0,1.0]:
 			PropGeometry.face(tool,[Vector3(side*0.50,0.004,-0.46),Vector3(side*0.56,0.031,0.15),Vector3(side*0.50,0.058,0.46)],PropEquipment.WOOD.lightened(0.18))
+	elif kind == BreakableProps.FOAM:
+		var top: Array[Vector3] = [Vector3(-0.48,0.24,-0.29),Vector3(-0.39,0.52,0.38),Vector3(0.10,0.49,0.46),Vector3(0.49,0.47,0.14),Vector3(0.31,0.26,-0.38)]
+		var split := Vector3(-0.09,0.34,0.02)
+		var foot: Array[Vector3] = []
+		for point: Vector3 in top: foot.append(Vector3(point.x*0.82,0.02,point.z*0.82))
+		for index: int in range(top.size()):
+			var next: int = (index+1)%top.size()
+			var outward := Vector3(top[index].x+top[next].x,0.0,top[index].z+top[next].z)
+			PropGeometry.face(tool,[foot[index],foot[next],top[next],top[index]],PropEquipment.FOAM_CORAL,outward)
+			PropGeometry.face(tool,[top[index],top[next],split],PropEquipment.FOAM_CORE.darkened(0.06*(index%3)),Vector3.UP)
+		PropGeometry.face(tool,foot,PropEquipment.FOAM_CORAL.darkened(0.22),Vector3.DOWN)
 	else:
 		for i: int in range(40):
 			var a: float = i*2.4
@@ -105,40 +112,4 @@ static func _debris_mesh(kind: int) -> ArrayMesh:
 	return debris_meshes[kind]
 
 static func update_debris(parent: Node3D, state: VehicleState) -> void:
-	if not parent.has_node("WoodFragments"): return
-	var groups: Dictionary={}
-	for row: Array in state.prop_fragments:
-		var kind: int=int(row[0])
-		if not groups.has(kind): groups[kind]=[]
-		groups[kind].append(row)
-	for kind: int in [BreakableProps.HAY,BreakableProps.WOOD,BreakableProps.SNOW,BreakableProps.ICE,BreakableProps.POWDER]:
-		if not parent.has_node(_debris_name(kind)): continue
-		var node: MultiMeshInstance3D = parent.get_node(_debris_name(kind))
-		var pieces: Array = groups.get(kind,[])
-		if node.multimesh.instance_count != pieces.size(): node.multimesh.instance_count = pieces.size()
-		var cache: Dictionary = node.get_meta("debris_draw_state",{})
-		if cache.get("resource") != node.multimesh.get_instance_id() or cache.get("count") != pieces.size():
-			cache = {"resource":node.multimesh.get_instance_id(),"count":pieces.size(),"poses":{}}
-			node.set_meta("debris_draw_state",cache)
-		for i: int in range(pieces.size()):
-			var row: Array = pieces[i]
-			var size := Vector3(float(row[8]),1,float(row[9]))
-			var height: float=0.023
-			if "world_built" in parent and parent.desert_relief != null: height += parent.desert_relief.height(Vector2(row[2],row[3]))
-			var basis:=Basis(Vector3.UP,float(row[6]))
-			if kind>=BreakableProps.SNOW:
-				var age: float=maxf(0.0,float(row[10])-float(row[11]))
-				var life: float=clampf(float(row[11])/float(row[10]),0.0,1.0)
-				if kind==BreakableProps.POWDER:
-					size=Vector3.ONE*float(row[8])*(2.5+age*4.5)
-					height=0.16+age*0.70
-					node.multimesh.set_instance_custom_data(i,Color(1,1,1,life))
-				else:
-					var fade: float=smoothstep(0.0,0.65,float(row[11]))
-					size=Vector3(float(row[8]),float(row[8]),float(row[9]))*fade
-					height+=maxf(0.0,(2.0+(i%3)*0.45)*age-4.9*age*age)
-					basis=basis*Basis(Vector3.RIGHT,age*(i%2*2-1)*3.0*maxf(0.0,1.0-age*1.4))
-			var pose := Transform3D(basis.scaled(size),Vector3(row[2],height,-float(row[3])))
-			if cache.poses.get(i) == pose: continue
-			cache.poses[i] = pose
-			node.multimesh.set_instance_transform(i,pose)
+	State.update_debris(parent,state)

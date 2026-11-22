@@ -224,6 +224,14 @@ static func prepare_endpoints(pieces: Array) -> Dictionary:
 		partners.append(matches)
 	return {"poses":poses,"partners":partners}
 
+## A compiled document owns these numeric snapshots. Editing any piece selects
+## a fresh topology. Each reader owns its mutable contour and join caches.
+static func topology_for(track: NativeTrack, pieces: Array) -> Dictionary:
+	if track.has_meta("compiler_road_topology"):
+		var snapshot: Dictionary = track.get_meta("compiler_road_topology")
+		if snapshot.pieces == pieces: return snapshot.data.duplicate()
+	return prepare_endpoints(pieces)
+
 static func _matches(topology: Dictionary, index: int, endpoint: int, exclude: int = -1) -> Array:
 	var matches: Array = topology.partners[index*2+endpoint]
 	if exclude < 0: return matches
@@ -568,6 +576,8 @@ static func endpoint_width(piece: Dictionary, endpoint: int) -> float:
 	return float(piece.width) if endpoint == 0 else float(piece.get("narrow_width",piece.width))
 
 static func section_geometry(pieces: Array, index: int, topology: Dictionary = {}) -> Dictionary:
+	if topology.has("compiled_sections") and topology.compiled_sections.has(index):
+		return topology.compiled_sections[index].duplicate(true)
 	if topology.is_empty(): topology = prepare_endpoints(pieces)
 	var piece: Dictionary = pieces[index]
 	var spline: Dictionary = SplineRoad.geometry(piece) if piece.kind == "spline" else {}
@@ -634,10 +644,10 @@ static func section_outline(pieces: Array, index: int, margin: float = 0.0, topo
 
 
 ## Resolve road geometry independently from the authored lap-route direction.
-static func road_frame(pieces: Array, point: Vector2, forward: Vector2) -> Dictionary:
+static func road_frame(pieces: Array, point: Vector2, forward: Vector2, topology: Dictionary = {}) -> Dictionary:
 	var best: Dictionary = {}
 	var distance: float = INF
-	var topology: Dictionary = prepare_endpoints(pieces)
+	if topology.is_empty(): topology = prepare_endpoints(pieces)
 	for index: int in range(pieces.size()):
 		var geometry: Dictionary = section_geometry(pieces,index,topology)
 		var path: Dictionary = {"points":geometry.points,"widths":geometry.widths,"closed":false}

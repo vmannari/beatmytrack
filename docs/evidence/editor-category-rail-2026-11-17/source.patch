@@ -1,0 +1,333 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index bcd1a00f35acda176689df6b8e746718a96ec05f..af972da63924856d7d43627c2e990440d3207bdc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-CATEGORY-RAIL-20261117 -->
++## Previous editor category menu restored (2026-11-17)
++EN01-EN02 restore the owner-preferred left Road/Surfaces/Objects icon-and-caption menu, superseding MW01's rejected footer tabs. Context actions centre across the full footer and Fit view avoids the rail. Standard 86x76 cards retain their appearance; short landscapes use whole-unit heights and compact glyphs above the 48-unit target floor. Object Done/Add more, secondary selectors and thin right options remain. Native513/0 per desktop renderer and parser598/0 pass across 1280x720,960x540,960x432; 28 before/after views retained. Initial two one-pixel rounding failures are preserved with their fix. Stable source fence, exact private checkpoint and standard retention preserve concurrent work/index. Android/player and earlier geometry/localization/render-transition acceptance remain; no owner-save/process, live service, confirmed import/export or deployment action. [Changes, views and validation](docs/EDITOR_CATEGORY_RAIL_2026_11_17.md).
++<!-- /EDITOR-CATEGORY-RAIL-20261117 -->
++
+ <!-- EDITOR-WORKFLOWS-20261117 -->
+ ## Minimal editor menu workflows (2026-11-17)
+ MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](docs/EDITOR_WORKFLOWS_2026_11_17.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index baa99aaf9fd2ca182f9c79ca3a1e48b8ba389628..d1ee14d7ab9a1060557b388cc02b864e79010167 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-CATEGORY-RAIL-20261117 -->
++## Previous editor category menu restored (2026-11-17)
++EN01-EN02 restore the owner-preferred left Road/Surfaces/Objects icon-and-caption menu, superseding MW01's rejected footer tabs. Context actions centre across the full footer and Fit view avoids the rail. Standard 86x76 cards retain their appearance; short landscapes use whole-unit heights and compact glyphs above the 48-unit target floor. Object Done/Add more, secondary selectors and thin right options remain. Native513/0 per desktop renderer and parser598/0 pass across 1280x720,960x540,960x432; 28 before/after views retained. Initial two one-pixel rounding failures are preserved with their fix. Stable source fence, exact private checkpoint and standard retention preserve concurrent work/index. Android/player and earlier geometry/localization/render-transition acceptance remain; no owner-save/process, live service, confirmed import/export or deployment action. [Changes, views and validation](docs/EDITOR_CATEGORY_RAIL_2026_11_17.md).
++<!-- /EDITOR-CATEGORY-RAIL-20261117 -->
++
+ <!-- EDITOR-WORKFLOWS-20261117 -->
+ ## Minimal editor menu workflows (2026-11-17)
+ MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](docs/EDITOR_WORKFLOWS_2026_11_17.md).
+diff --git a/docs/EDITOR_CATEGORY_RAIL_2026_11_17.md b/docs/EDITOR_CATEGORY_RAIL_2026_11_17.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a606c1c5d1c294ffce16218925cf17601e6bd488
+--- /dev/null
++++ b/docs/EDITOR_CATEGORY_RAIL_2026_11_17.md
+@@ -0,0 +1,40 @@
++# Category navigation restored after owner review — 17 November 2026
++
++The owner rejected moving Road / Surfaces / Objects into the bottom dock and prefers the previous left menu. This revision supersedes MW01's category placement. The other MW02–MW04 workflow improvements remain.
++
++| Requirement | Change | Acceptance |
++|---|---|---|
++| EN01 | Retain the original left-side icon-and-caption buttons and shared selected-card styling; remove bottom category tabs | Three labelled categories, matching preceding appearance at standard landscape sizes, no duplicate bottom navigation, each effective target at least 48 logical units |
++| EN02 | Give contextual actions the full footer width and make Fit view avoid the rail again | Header/footer keep matching margins; context actions centre across the footer; rail clears both shelves at 1280×720, 960×540 and 960×432; library and selection remain usable |
++
++The existing controller already constructs the prior rail. `editor_layout.gd` now preserves it instead of replacing its buttons and deleting the panel. Standard buttons retain their former 86×76 logical size and glyphs. On a short landscape with the library open, only their height compresses, using the existing compact glyph presentation and preserving a 48-unit target minimum. No controls are added.
++
++`core/features/editor.gd` reserves the rail in the camera's fit rectangle. Object Done/Add more, labelled secondary selectors, the wider brush slider, thin right-side options, save/undo, geometry and persistence keep their current implementations.
++
++The maintained workflow fixture now asserts the restored owner requirement instead of the rejected bottom-navigation requirement. A focused native fixture captures the four main states and reuses existing object gesture/undo/cancel transactions. Before images are copied from the rejected MW01 delivery; new views use isolated offline task storage. Physical Android and player testing are not performed by this revision. Existing kerb, localization and render-transition findings remain documented in the preceding reports.
++
++Validation results, commands, screenshots and the task checkpoint are recorded below.
++
++## Actual validation and delivery
++
++- Native Compatibility: **513 checks / 0 failures**.
++- Native desktop Mobile: **513 checks / 0 failures**.
++- Production parser: **598 scripts / 0 failures**.
++- Three landscape sizes, all three categories, expanded library, selected objects, caption visibility, centred full-width context, rail-aware camera fit, touch placement/reselection/drag/cancel and exact object Undo/Redo covered.
++- 28 canonical native views, including four copied before views from the rejected footer-tab pass. These are desktop captures, not Android device validation.
++
++The first native run found two one-pixel rail/shelf overlap failures due to rounding fractional button heights. Flooring the short-screen height preserves the original bounds assertions and all 48-unit targets. Its log, report and short-screen image remain in `validation/initial-rounding`.
++
++Commands ran serially through `.tmp/editor-category-rail-20261117/validate.ps1`:
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_category_rail_2026_11_17.gd -Graphical -RenderingMethod gl_compatibility -CommandTimeoutSeconds 240
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_category_rail_2026_11_17.gd -Graphical -RenderingMethod mobile -CommandTimeoutSeconds 240
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_shipping_parse.gd -CommandTimeoutSeconds 180
++python .tmp/editor-category-rail-20261117/finalize.py
++python scripts/checkpoint_editor_category_rail.py
++```
++
++[Rejected footer tabs](evidence/editor-category-rail-2026-11-17/before/02-surfaces-960x540.png) → [restored left menu](evidence/editor-category-rail-2026-11-17/gl_compatibility/02-surfaces-960x540.png). Also see [library](evidence/editor-category-rail-2026-11-17/gl_compatibility/03-library-960x540.png), [selection](evidence/editor-category-rail-2026-11-17/gl_compatibility/04-selection-960x540.png), and [short-screen library](evidence/editor-category-rail-2026-11-17/gl_compatibility/03-library-960x432.png).
++
++[Delivery](evidence/editor-category-rail-2026-11-17/delivery.json), [image hashes](evidence/editor-category-rail-2026-11-17/native-images.json), [exact task checkpoint](evidence/editor-category-rail-2026-11-17/source-checkpoint.json) and [reversible patch](evidence/editor-category-rail-2026-11-17/source.patch) preserve the task's scope and validation limits. The shared Git index and preceding/concurrent work remain preserved. No task pin; wrapper standard retention applies.
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index 84f43cb69cb5584d9bb9bf97b0a86aaeaf515982..27d14afa8c580b3854ae6245d22627c37a4f486a 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-CATEGORY-RAIL-20261117 -->
++## Previous editor category menu restored (2026-11-17)
++EN01-EN02 restore the owner-preferred left Road/Surfaces/Objects icon-and-caption menu, superseding MW01's rejected footer tabs. Context actions centre across the full footer and Fit view avoids the rail. Standard 86x76 cards retain their appearance; short landscapes use whole-unit heights and compact glyphs above the 48-unit target floor. Object Done/Add more, secondary selectors and thin right options remain. Native513/0 per desktop renderer and parser598/0 pass across 1280x720,960x540,960x432; 28 before/after views retained. Initial two one-pixel rounding failures are preserved with their fix. Stable source fence, exact private checkpoint and standard retention preserve concurrent work/index. Android/player and earlier geometry/localization/render-transition acceptance remain; no owner-save/process, live service, confirmed import/export or deployment action. [Changes, views and validation](EDITOR_CATEGORY_RAIL_2026_11_17.md).
++<!-- /EDITOR-CATEGORY-RAIL-20261117 -->
++
+ <!-- EDITOR-WORKFLOWS-20261117 -->
+ ## Minimal editor menu workflows (2026-11-17)
+ MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](EDITOR_WORKFLOWS_2026_11_17.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index 86d4583678a5e0e9e04aec27536d34d9c4555094..7234bf8d8b009daab64adbcdf9ea9e5de46e4ced 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-CATEGORY-RAIL-20261117 -->
++## Previous editor category menu restored (2026-11-17)
++EN01-EN02 restore the owner-preferred left Road/Surfaces/Objects icon-and-caption menu, superseding MW01's rejected footer tabs. Context actions centre across the full footer and Fit view avoids the rail. Standard 86x76 cards retain their appearance; short landscapes use whole-unit heights and compact glyphs above the 48-unit target floor. Object Done/Add more, secondary selectors and thin right options remain. Native513/0 per desktop renderer and parser598/0 pass across 1280x720,960x540,960x432; 28 before/after views retained. Initial two one-pixel rounding failures are preserved with their fix. Stable source fence, exact private checkpoint and standard retention preserve concurrent work/index. Android/player and earlier geometry/localization/render-transition acceptance remain; no owner-save/process, live service, confirmed import/export or deployment action. [Changes, views and validation](EDITOR_CATEGORY_RAIL_2026_11_17.md).
++<!-- /EDITOR-CATEGORY-RAIL-20261117 -->
++
+ <!-- EDITOR-WORKFLOWS-20261117 -->
+ ## Minimal editor menu workflows (2026-11-17)
+ MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](EDITOR_WORKFLOWS_2026_11_17.md).
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index 88c8b25a4f05f8cdba2def1148628109da5fcad7..083a9d1b29f8da79b2c020df91609fc450a0503e 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -472,6 +472,8 @@ func run_editor_fit_area() -> Rect2:
+ 	var bar: Control = mount.find_child("EditorTopBar",true,false)
+ 	if dock != null and bar != null:
+ 		var left_edge: float = dock.get_global_rect().position.x
++		var rail: Control = mount.find_child("EditorRailPanel",true,false)
++		if rail != null and rail.is_visible_in_tree(): left_edge = rail.get_global_rect().end.x+12
+ 		return Rect2(Vector2(left_edge,bar.get_global_rect().end.y+12)-view.position,Vector2(maxf(40,dock.get_global_rect().end.x-left_edge),maxf(40,dock.get_global_rect().position.y-bar.get_global_rect().end.y-24)))
+ 	return Rect2(Vector2(16,16),view.size-Vector2(32,32))
+ 
+diff --git a/game/editor/editor_layout.gd b/game/editor/editor_layout.gd
+index 9340d0283aec13d153c427120b3b6b27e04501e9..7b2afa394f36612a05e28c57332f3da93498b13c 100644
+--- a/game/editor/editor_layout.gd
++++ b/game/editor/editor_layout.gd
+@@ -133,22 +133,10 @@ static func install(editor: Node, overlay: Control) -> void:
+ 	workspace.name = "EditorWorkspace"
+ 	workspace.add_theme_constant_override("separation",12)
+ 	column.add_child(workspace)
+-	var navigation := HBoxContainer.new()
+-	navigation.name = "EditorToolNavigation"
+-	navigation.size_flags_vertical = Control.SIZE_SHRINK_END
+-	navigation.add_theme_constant_override("separation",2)
+-	workspace.add_child(navigation)
+ 	for key: String in editor.editor_state.mode_buttons:
+-		var old: Button = editor.editor_state.mode_buttons[key]
+-		var tab: Button = EditorStyle.button(old.text,editor.run_editor_category.bind(key))
+-		tab.name = old.name
+-		tab.toggle_mode = true
+-		tab.custom_minimum_size = Vector2(70,56)
+-		tab.add_theme_font_size_override("font_size",16)
+-		navigation.add_child(tab)
+-		editor.editor_state.mode_buttons[key] = tab
+-	var old_rail: Control = overlay.get_node("EditorRailPanel")
+-	old_rail.get_parent().remove_child(old_rail); old_rail.queue_free()
++		var button: EditorButton = editor.editor_state.mode_buttons[key]
++		button.glyph = {"road":"road_nav","paint":"surface","objects":"objects_nav"}[key]
++		EditorStyle.card(button)
+ 	var tool_column := VBoxContainer.new()
+ 	tool_column.name = "EditorToolContent"
+ 	tool_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+@@ -284,7 +272,7 @@ static func refresh(editor: Node, category: String) -> void:
+ 	Strip.refresh(editor.editor_state.tools_panel)
+ 	Strip.refresh(editor.editor_state.map_panel)
+ 	for key: String in editor.editor_state.mode_buttons:
+-		EditorStyle.quiet(editor.editor_state.mode_buttons[key],key == category)
++		EditorStyle.card(editor.editor_state.mode_buttons[key],key == category)
+ 	EditorStyle.popup((editor.editor_state.object_browser.find_child("ObjectSnap",true,false) as OptionButton).get_popup())
+ 	editor.editor_state.status.tooltip_text = editor.editor_state.status.text
+ 	arrange.call_deferred(editor)
+@@ -302,14 +290,19 @@ static func arrange(editor: Node) -> void:
+ 	dock.offset_top = -12-height
+ 	var rail: Control = editor.mount.find_child("EditorRailPanel",true,false)
+ 	if rail != null:
++		var rail_room: float = dock.position.y-header.offset_bottom-16
++		var rail_chrome: float = rail.get_theme_stylebox("panel").get_minimum_size().y+12
++		var target_height: float = clampf(floorf((rail_room-rail_chrome)/3),48,76)
++		for button: EditorButton in editor.editor_state.mode_buttons.values():
++			button.custom_minimum_size.y = target_height
++			button.compact = target_height < 68
++			button.queue_redraw()
++		rail.size.y = rail.get_combined_minimum_size().y
+ 		var middle: float = (header.offset_bottom+dock.position.y)*0.5
+ 		rail.position.y = middle-rail.size.y*0.5
+ 	var body: Control = dock.find_child("EditorDockBody",true,false)
+-	var tool_content: Control = dock.find_child("EditorToolContent",true,false)
+ 	# Use the intended viewport width, never an overflowing container's size.
+-	var workspace: HBoxContainer = dock.find_child("EditorWorkspace",true,false)
+-	var tool_navigation: Control = dock.find_child("EditorToolNavigation",true,false)
+-	var available: float = maxf(200,overlay.size.x-32-dock.get_theme_stylebox("panel").get_minimum_size().x-tool_navigation.get_combined_minimum_size().x-workspace.get_theme_constant("separation"))
++	var available: float = maxf(200,overlay.size.x-32-dock.get_theme_stylebox("panel").get_minimum_size().x)
+ 	var palette_width: float = editor.editor_state.context.get_combined_minimum_size().x if editor.editor_state.palette.visible else 0.0
+ 	var fixed: float = 0
+ 	var count: int = 0
+diff --git a/game/tests/test_editor_category_rail_2026_11_17.gd b/game/tests/test_editor_category_rail_2026_11_17.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f3f33fd44df4c51c5b426102d03f95bc744ab72
+--- /dev/null
++++ b/game/tests/test_editor_category_rail_2026_11_17.gd
+@@ -0,0 +1,32 @@
++extends "res://tests/test_editor_workflows_2026_11_17.gd"
++## Native review of the owner's restored category rail, with retained gestures.
++func fixture() -> void:
++	await super.fixture()
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-category-rail-2026-11-17/"+RenderingServer.get_current_rendering_method())
++	DirAccess.make_dir_recursive_absolute(out)
++
++func workflow_reviews() -> void:
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,540),Vector2i(960,432)]:
++		root.size = dimensions; root.content_scale_size = dimensions
++		await fixture(); bounds(); await shot("01-road-"+str(dimensions.x)+"x"+str(dimensions.y))
++		var rail: Control = app.root_ui.find_child("EditorRailPanel",true,false)
++		var fit_area: Rect2 = app._editor_module.run_editor_fit_area()
++		check(fit_area.position.x >= rail.get_global_rect().end.x+12,"Fit view leaves the restored category rail clear")
++		await click_named("EditorSurface"); await frames(8); bounds()
++		await shot("02-surfaces-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await click_named("EditorObjects"); await frames(8); bounds()
++		await shot("03-library-"+str(dimensions.x)+"x"+str(dimensions.y))
++		check(app.root_ui.find_child("EditorToolNavigation",true,false) == null,"bottom dock contains no duplicate categories")
++		for button: EditorButton in app.editor_mode_buttons.values():
++			var label: Label = button.find_child("ToolCaption",true,false)
++			check(label != null and label.is_visible_in_tree() and button.get_global_rect().encloses(label.get_global_rect()),"category icon retains its visible caption: "+button.text)
++		app.object_browser.choose("crate"); await frames(8); bounds()
++		var initial: Dictionary = app.document.duplicate(true)
++		tap(app.canvas,app.canvas.to_screen(Vector2.ZERO)); await frames(8); bounds()
++		check(app.canvas.selected_object == 0 and app.document == initial,"restored navigation preserves occupied-object reselection")
++		await shot("04-selection-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await click_named("ObjectSelectMode"); await frames(5)
++		check(app.canvas.selected_object == -1 and app.canvas.mode == "objects","Done retains its safe idle behaviour")
++
++func command_reviews() -> void:
++	pass
+diff --git a/game/tests/test_editor_workflows_2026_11_17.gd b/game/tests/test_editor_workflows_2026_11_17.gd
+index 8538ca0f6bb1d24e7aab06025ba853cf1856745a..1aea344165bb3568d306a3cd510998fa7b7f5365 100644
+--- a/game/tests/test_editor_workflows_2026_11_17.gd
++++ b/game/tests/test_editor_workflows_2026_11_17.gd
+@@ -6,13 +6,15 @@ func bounds() -> void:
+ 	super.bounds()
+ 	var dock: Control = app.root_ui.find_child("EditorToolDock",true,false)
+ 	var header: Control = app.root_ui.find_child("EditorTopBar",true,false)
+-	var nav: Control = app.root_ui.find_child("EditorToolNavigation",true,false)
++	var nav: Control = app.root_ui.find_child("EditorRail",true,false)
++	var rail: Control = app.root_ui.find_child("EditorRailPanel",true,false)
+ 	var content: Control = app.root_ui.find_child("EditorToolContent",true,false)
+-	check(app.root_ui.find_child("EditorRailPanel",true,false) == null,"no separate category window occupies the canvas")
++	check(rail != null and rail.is_visible_in_tree(),"owner-preferred left category menu is visible")
+ 	check(header.position.x == dock.position.x and header.size.x == dock.size.x,"shelves share full-width margins")
+ 	check(header.size.y <= 56,"header stays compressed")
+-	check(dock.get_global_rect().encloses(nav.get_global_rect()) and dock.get_global_rect().encloses(content.get_global_rect()),"navigation and context fit inside one dock")
+-	check(nav.get_global_rect().end.x+8 <= content.get_global_rect().position.x,"category navigation never overlaps tools")
++	check(dock.get_global_rect().encloses(content.get_global_rect()),"context uses the full dock width")
++	check(rail.get_global_rect().position.y >= header.get_global_rect().end.y+8 and rail.get_global_rect().end.y <= dock.get_global_rect().position.y-8,"left category menu clears both shelves")
++	check(root.get_visible_rect().encloses(rail.get_global_rect()),"left category menu remains inside landscape")
+ 	for tab: Control in nav.get_children():
+ 		check(tab.size.x >= 48 and tab.size.y >= 48 and not tab.text.is_empty(),"category has a readable label and full touch target")
+ 	if not app.object_browser.visible:
+@@ -40,11 +42,9 @@ func workflow_reviews() -> void:
+ 		await shot("02-surfaces-"+str(dimensions.x)+"x"+str(dimensions.y))
+ 		var modes: OptionButton = app.root_ui.find_child("SurfacePlacementModes",true,false)
+ 		check(modes.item_count == 3 and modes.get_item_text(modes.selected) == GameText.message("Free"),"one labelled selector exposes all paint modes")
+-		var nav: Control = app.root_ui.find_child("EditorToolNavigation",true,false)
+-		var nav_bottom: float = nav.get_global_rect().end.y
+ 		await click_named("EditorObjects"); await frames(8); bounds()
+ 		check(app.object_browser.categories.item_count >= 4 and app.object_browser.categories.size.y >= 48,"one labelled category selector exposes available object families")
+-		check(absf(nav.get_global_rect().end.y-nav_bottom) <= 1,"category navigation stays on the same bottom baseline when library expands")
++		check(app.root_ui.find_child("EditorToolNavigation",true,false) == null,"category buttons are not duplicated in the bottom dock")
+ 		await shot("03-library-"+str(dimensions.x)+"x"+str(dimensions.y))
+ 		app.object_browser.choose("crate"); await frames(8); bounds()
+ 		check(not app.object_browser.visible and app.root_ui.find_child("ObjectPlaceMode",true,false) == null,"asset choice enters placement without a competing mode pair")
+diff --git a/scripts/checkpoint_editor_category_rail.py b/scripts/checkpoint_editor_category_rail.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e4df2d12f9e8c0deca604867023c4bb8ed520dc
+--- /dev/null
++++ b/scripts/checkpoint_editor_category_rail.py
+@@ -0,0 +1,78 @@
++"""Byte-exact private EN01-EN02 source checkpoint; no shared index writes."""
++from pathlib import Path
++import hashlib
++import json
++import re
++import subprocess
++
++ROOT = Path(__file__).resolve().parents[1]
++WORK = ROOT / ".tmp/editor-category-rail-20261117"
++OUT = ROOT / "docs/evidence/editor-category-rail-2026-11-17"
++MARKER = "EDITOR-CATEGORY-RAIL-20261117"
++TRACKERS = ["AGENTS.md", "DEVELOPMENT_STATUS.md", "docs/PHASE_0_PLAN.md", "docs/track_editor_ux_plan.md"]
++digest = lambda data: hashlib.sha256(data).hexdigest()
++before, after = {}, {}
++for original in (WORK / "before").rglob("*"):
++    if not original.is_file():
++        continue
++    name = original.relative_to(WORK / "before").as_posix()
++    data = (ROOT / name).read_bytes()
++    if data != original.read_bytes():
++        before[name], after[name] = original.read_bytes(), data
++for name in TRACKERS:
++    after[name] = (ROOT / name).read_bytes()
++    pattern = (r"<!-- " + MARKER + r" -->\r?\n.*?<!-- /" + MARKER + r" -->\r?\n(?:\r?\n)?").encode()
++    before[name], count = re.subn(pattern, b"", after[name], flags=re.S)
++    assert count == 1, name
++for name in ["game/tests/test_editor_category_rail_2026_11_17.gd", "docs/EDITOR_CATEGORY_RAIL_2026_11_17.md", "scripts/checkpoint_editor_category_rail.py"]:
++    after[name] = (ROOT / name).read_bytes()
++uid = "game/tests/test_editor_category_rail_2026_11_17.gd.uid"
++if (ROOT / uid).exists():
++    after[uid] = (ROOT / uid).read_bytes()
++
++private = (WORK / "source-checkpoint-delivery").resolve()
++assert private.is_relative_to(WORK.resolve()) and not private.exists()
++private.mkdir(parents=True)
++index = digest((ROOT / ".git/index").read_bytes())
++
++def git(*args):
++    result = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol", *args], cwd=private, capture_output=True)
++    assert result.returncode == 0, result.stderr.decode(errors="replace")
++    return result.stdout
++
++def write(files):
++    for name, data in files.items():
++        path = private / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(data)
++
++git("init", "--quiet")
++git("config", "user.name", "Local source checkpoint")
++git("config", "user.email", "checkpoint@invalid.local")
++write(before)
++git("add", "--all")
++git("commit", "--quiet", "-m", "Before minimal editor menu workflows")
++write(after)
++git("add", "--all")
++patch = git("diff", "--cached", "--binary", "--full-index", "HEAD")
++(OUT / "source.patch").write_bytes(patch)
++git("apply", "--check", "--reverse", str(OUT / "source.patch"))
++git("apply", "--reverse", "--whitespace=error", str(OUT / "source.patch"))
++for name in after:
++    path = private / name
++    assert path.read_bytes() == before[name] if name in before else not path.exists(), name
++git("apply", "--whitespace=error", str(OUT / "source.patch"))
++for name, data in after.items():
++    assert (private / name).read_bytes() == data, name
++git("diff", "--cached", "--check")
++git("commit", "--quiet", "-m", "EN01-EN02 restored left category navigation")
++assert digest((ROOT / ".git/index").read_bytes()) == index
++receipt = {
++    "files": {name: {"before_sha256": digest(before[name]) if name in before else None, "sha256": digest(data)} for name, data in sorted(after.items())},
++    "forward_byte_exact": True, "reverse_byte_exact": True,
++    "shared_index_unchanged_during_checkpoint": True,
++    "private_commit": git("rev-parse", "HEAD").decode().strip(), "patch_sha256": digest(patch),
++    "scope": "EN01-EN02: Restored owner-preferred left category menu, full-width contextual footer and camera fitting. Other workflows and concurrent work preserved."
++}
++(OUT / "source-checkpoint.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
++print(json.dumps({key: value for key, value in receipt.items() if key != "files"}, indent=2))

@@ -53,7 +53,7 @@ def disk(path, z_at, rear=False, spacing=.025):
 
 def details(add, simple, rear_surface):
     """Use one material bucket per role; do not create runtime detail nodes."""
-    count = 48 if simple else 64
+    count = 28 if simple else 40
     theta = np.arange(count)*2*math.pi/count
     def emit(name, vertices, faces, role, group='body'):
         add(name, vertices, faces, role, group, orient=False)
@@ -119,14 +119,14 @@ def details(add, simple, rear_surface):
     rear_z=rear_surface
     outer=rounded(.005,.854,1.620,.184,.055,8)
     inner=rounded(.005,.854,1.600,.166,.045,8)
-    v,f=disk(inner,lambda x,y:rear_z(x,y)+.001,True)
+    v,f=disk(inner,lambda x,y:rear_z(x,y)+.001,True,spacing=.045 if simple else .035)
     emit('SmokedRearApplique',v,f,'dark')
     v,f=ring([np.array([[x,y,rear_z(x,y)-.003] for x,y in outer]),np.array([[x,y,rear_z(x,y)+.003] for x,y in inner])])
     emit('RearAppliqueReturn',v,f,'accent')
     for side in [-1,1]:
         cx=side*.475+.005;cy=.862
         outer=rounded(cx,cy,.535,.073,.022,10)
-        v,f=disk(outer,lambda x,y:rear_z(x,y)+.004,True)
+        v,f=disk(outer,lambda x,y:rear_z(x,y)+.004,True,spacing=.037 if simple else .031)
         emit('SmokedTailLens'+str(side),v,f,'lens_red')
         inner=rounded(cx,cy,.519,.057,.015,10)
         v,f=ring([np.array([[x,y,rear_z(x,y)+.007] for x,y in outer]),np.array([[x,y,rear_z(x,y)+.008] for x,y in inner])])

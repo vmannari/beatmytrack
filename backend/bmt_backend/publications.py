@@ -368,7 +368,7 @@ def process_one(app):
 
 
 def _commit_publication(app, session, intent, manifest, result, document):
-    from .runs import board_manifest
+    from .board_reads import board_manifest
     owner = session.get(Player, intent.player_id)
     if owner.disabled or owner.deleted_at is not None or owner.is_test_driver:
         raise HTTPException(403, "PUBLICATION_OWNER_UNAVAILABLE")

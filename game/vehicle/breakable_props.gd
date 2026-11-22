@@ -1,14 +1,18 @@
 class_name BreakableProps
 extends RefCounted
 ## Canonical run-owned damage/debris; fixed order, no scene physics or randomness.
-const KINDS: Array[String] = ["hay_bale","crate","snowman","snow_lantern","ice_lantern"]
+const KINDS: Array[String] = ["hay_bale","crate","snowman","snow_lantern","ice_lantern","foam_block"]
 const HAY: int = 0
 const WOOD: int = 1
 const SNOW: int = 2
 const ICE: int = 3
 const POWDER: int = 4
+const FOAM: int = 5
 const WINTER_KINDS: Array[String] = ["snowman","snow_lantern","ice_lantern"]
 const MAX_WINTER_FRAGMENTS: int = 192
+const MAX_FOAM_FRAGMENTS: int = 96
+const FOAM_PIECES: int = 8
+const FOAM_BREAK_SPEED: float = 4.0
 const HAY_MASS: float = 85.0
 const CRATE_MASS: float = 22.0
 const WOOD_PIECES: int = 6
@@ -27,6 +31,7 @@ static func prepare(state: VehicleState, props: Array) -> void:
 
 static func mass(kind: String, scale: float, integrity: float) -> float:
 	if kind in WINTER_KINDS: return {"snowman":48.0,"snow_lantern":9.0,"ice_lantern":14.0}[kind]*scale*scale*scale
+	if kind == "foam_block": return 11.0*scale*scale*scale
 	return (HAY_MASS*integrity if kind == "hay_bale" else CRATE_MASS)*scale*scale*scale
 
 static func size_fraction(kind: String, integrity: float) -> float:
@@ -70,6 +75,9 @@ static func step_one(state: VehicleState, props: Array, index: int, contact: Cal
 					elif object.kind in WINTER_KINDS and approach >= (2.0 if object.kind == "snowman" else 1.6):
 						integrity = 0.0
 						_break_winter(state,index,object,p,velocity,normal,scale)
+					elif object.kind == "foam_block" and approach >= FOAM_BREAK_SPEED:
+						integrity = 0.0
+						_break_foam(state,index,object,p,velocity,normal,scale)
 					if approach >= CRATE_DAMAGE_SPEED: state.collision_count += 1
 				row[4] = float(row[4])+normal.dot(state.right())*minf(approach,12.0)*dt*0.7
 	# Latch one impact until separation; sustained contact cannot shred each tick.
@@ -105,7 +113,7 @@ static func _break_crate(state: VehicleState, source: int, object: Dictionary, p
 		state.prop_fragments.append([WOOD,source,site.x,site.y,motion.x,motion.y,angle,(piece%2*2-1)*1.4,scale*(0.64+(piece%3)*0.12),scale*(0.11+(piece%2)*0.035),CRATE_MASS*scale*scale*scale/WOOD_PIECES,1.0])
 
 static func step_fragments(state: VehicleState, contact: Callable, previous: Vector2, dt: float, car_mass: float, car_radius: float) -> void:
-	# Winter fragments are finite-life cosmetic material. Their saved lifetime
+	# Snow, ice and foam fragments are cosmetic. Their saved lifetime
 	# is canonical, so rewind/reset never leaves effects or light behind.
 	for index: int in range(state.prop_fragments.size()-1,-1,-1):
 		var piece: Array=state.prop_fragments[index]
@@ -149,7 +157,7 @@ static func _break_winter(state: VehicleState, source: int, object: Dictionary, 
 	for i: int in range(chunks+powder):
 		var count: int=0; var oldest: int=-1
 		for j: int in range(state.prop_fragments.size()):
-			if int(state.prop_fragments[j][0])<SNOW: continue
+			if int(state.prop_fragments[j][0]) not in [SNOW,ICE,POWDER]: continue
 			count+=1
 			if oldest<0: oldest=j
 		if count>=MAX_WINTER_FRAGMENTS: state.prop_fragments.remove_at(oldest)
@@ -164,3 +172,23 @@ static func _break_winter(state: VehicleState, source: int, object: Dictionary, 
 		# Type-specific fields 10/11 store duration/remaining life, preserving
 		# the twelve-field snapshot layout and all old hay/wood semantics.
 		state.prop_fragments.append([kind,source,site.x,site.y,motion.x,motion.y,angle,(1.0 if i%2 else -1.0)*2.8,reach,reach*(0.70 if ice else 0.90),duration,duration])
+
+static func _break_foam(state: VehicleState, source: int, object: Dictionary, p: Vector2, velocity: Vector2, normal: Vector2, scale: float) -> void:
+	var count: int = 0
+	for row: Array in state.prop_fragments:
+		if int(row[0]) == FOAM: count += 1
+	var excess: int = count+FOAM_PIECES-MAX_FOAM_FRAGMENTS
+	var cursor: int = 0
+	while excess > 0:
+		if int(state.prop_fragments[cursor][0]) == FOAM:
+			state.prop_fragments.remove_at(cursor)
+			excess -= 1
+		else: cursor += 1
+	for piece: int in range(FOAM_PIECES):
+		var angle: float = deg_to_rad(float(object.rotation))+source*1.71+piece*2.399
+		var outward := Vector2(cos(angle),sin(angle))
+		var site: Vector2 = p+outward*scale*(0.16+(piece%3)*0.08)
+		var motion: Vector2 = velocity*0.26+normal*1.1+outward*(0.9+(piece%3)*0.23)
+		var length: float = scale*(0.25+(piece%3)*0.06)
+		var duration: float = 2.4+(piece%3)*0.15
+		state.prop_fragments.append([FOAM,source,site.x,site.y,motion.x,motion.y,angle,(-1.0 if piece%2 == 0 else 1.0)*3.3,length,length*0.78,duration,duration])

@@ -1,0 +1,722 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 1f65111e8da41536f2cc11e1619e1fcc3ebf8ed0..0188de41a0bfc30d59c194362cf5497e086e1def 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-STRIP-20261117 -->
++## Right editor windows replaced by thin icon strips (2026-11-17)
++ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](docs/EDITOR_STRIP_2026_11_17.md).
++<!-- /EDITOR-STRIP-20261117 -->
++
+ <!-- ROAD-QUERY-OPTIMIZATION-20261117 -->
+ ## Further exact road coverage and boundary optimisation (2026-11-17)
+ RQO01-RQO04 port full coverage searches and asphalt probes with original bridge tests, editor tiles and custom support overrides. Final Star checkpoints1.300to0.835s(-35.8%); cumulative original3.364to0.822s(-75.6%). Coverage77%/boundary68%; comparable private race entry11.494to10.867s(-5.5%). Complete query2497/0, layouts710/0+cumulative686/0, mesh25973/0, rules266/0, hairpin65/0, bridge259/0, cache90/0, driving72/0 and warning252/0 pass. App16/0 and exact road pixels3/0 per desktop renderer pass in stable snapshots. Live592/0 parse is stable; final598/0 retains one concurrent input rejection and liveApp16/0 attempts retain4/2/4 source rejections. Initial three signed-zero failures and broad seed fallback are retained; ambiguous final zero bounds now use the exact script path. Target50% whole loading remains open. Final scoped runtime/native fence, reversible private checkpoint and standard retention preserve concurrent work/index. Windows and both Android libraries/16KiB alignment pass; no device/FPS claim. Reload, owner and phone acceptance remain. [Measurements, checks, views, commands and limits](docs/ROAD_QUERY_OPTIMIZATION_2026_11_17.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index e7282f3f920f281586237c882add9fe8eb4cc5f0..e791a12dc2eddc4d3756b690778685e425dfb54c 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-STRIP-20261117 -->
++## Right editor windows replaced by thin icon strips (2026-11-17)
++ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](docs/EDITOR_STRIP_2026_11_17.md).
++<!-- /EDITOR-STRIP-20261117 -->
++
+ <!-- ROAD-QUERY-OPTIMIZATION-20261117 -->
+ ## Further exact road coverage and boundary optimisation (2026-11-17)
+ RQO01-RQO04 port full coverage searches and asphalt probes with original bridge tests, editor tiles and custom support overrides. Final Star checkpoints1.300to0.835s(-35.8%); cumulative original3.364to0.822s(-75.6%). Coverage77%/boundary68%; comparable private race entry11.494to10.867s(-5.5%). Complete query2497/0, layouts710/0+cumulative686/0, mesh25973/0, rules266/0, hairpin65/0, bridge259/0, cache90/0, driving72/0 and warning252/0 pass. App16/0 and exact road pixels3/0 per desktop renderer pass in stable snapshots. Live592/0 parse is stable; final598/0 retains one concurrent input rejection and liveApp16/0 attempts retain4/2/4 source rejections. Initial three signed-zero failures and broad seed fallback are retained; ambiguous final zero bounds now use the exact script path. Target50% whole loading remains open. Final scoped runtime/native fence, reversible private checkpoint and standard retention preserve concurrent work/index. Windows and both Android libraries/16KiB alignment pass; no device/FPS claim. Reload, owner and phone acceptance remain. [Measurements, checks, views, commands and limits](docs/ROAD_QUERY_OPTIMIZATION_2026_11_17.md).
+diff --git a/docs/EDITOR_STRIP_2026_11_17.md b/docs/EDITOR_STRIP_2026_11_17.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..379ee021edcf65ee28a1742fecc454321509f26c
+--- /dev/null
++++ b/docs/EDITOR_STRIP_2026_11_17.md
+@@ -0,0 +1,59 @@
++# Thin editor command strips — 2026-11-17
++
++The owner rejected the dominant right-side windows and requested a thin icon strip. This supersedes the expanded right popovers from EF04.
++
++Plan before implementation:
++
++| ID | Change | Acceptance |
++|---|---|---|
++| ER01 | Replace both right-side settings/document windows with one-column icon strips. | Width <=64 logical units; icon targets >=48; bounded between header/footer; no persistent headings, paragraphs or form rows. |
++| ER02 | Material and shape icons open small labelled choice menus only on demand. Reuse existing command handlers/state. | Choice, cancellation, checked/disabled state and tooltips remain correct; no track change on opening/dismissing a menu. |
++| ER03 | Remove duplicated Paint/Pan and document Save actions from the strip; retain the existing prominent header controls. Confirm destructive Clear. | Pan/Save remain available in the header; Clear cancel preserves exact document/history; confirmed Clear uses one Undo transaction. |
++
++The strip uses the existing opaque shell and quiet icons. Bottom menus, labels, geometry, persistence and editor input remain. Source controls can remain hidden as command/state adapters, avoiding duplicated authoring logic. Before images are retained from the preceding native review, not a new device capture.
++
++Implementation, native screenshots, exact commands/results and remaining limits will be recorded after validation. Physical Android touch size, cutouts and usability remain untested.
++
++## Implemented presentation
++
++The previous 306-unit right windows are replaced by 64-unit strips (about 79% narrower). The same 48x48 icon targets sit in one column with no permanent headings, paragraphs or input forms. Free-brush settings occupy four icons plus Close; document commands fit between the existing bars at the tested standard sizes. If a biome adds commands or the available height is shorter, the strip scrolls vertically.
++
++Only one right strip can be open. Material and shape icons open labelled choice lists to the left, then dismiss after selection or cancellation. Their values, tooltips, accessible names and disabled/checked state mirror the existing controls. Scenery retains biome information in its tooltip. Save and Move view remain in the prominent header, avoiding duplicate controls in the strip.
++
++`editor_icon_strip.gd` is a presentation adapter over the existing command controls. Their authoring callbacks remain on the editor controller; no new placement, painting, snapping or serialization path was added. The source controls are hidden and do not contribute to panel dimensions. Clear uses a distinct trash icon and confirmation; cancellation leaves the document/history unchanged, confirmation is a single Undo transaction. Clear is disabled while previews are pending. Preview-point removal/cancellation now refreshes admission immediately.
++
++The popup placement handles embedded and desktop-native windows using the coordinate spaces documented for [Window.popup](https://docs.godotengine.org/en/stable/classes/class_window.html#class-window-method-popup). A moved desktop test window exercises native placement separately from the embedded screenshot review. This is not Android device validation.
++
++## Validation and review
++
++The native sequences pass **1,010 checks / 0 failures on each desktop renderer**. Surface editing passes **53 / 0**, the construction/practice-return workflow passes **253 / 0**, and the production parser passes **598 scripts / 0 failures**. The final five-input task fence is stable. All command/geometry/history assertions remain unchanged; task fixture corrections are recorded. Native tests exercise strip dimensions, touch targets, tooltips/accessibility names, choice opening/dismissal, actual brush changes, road-protection state, Clear cancel/confirm/Undo, pending-preview admission, mutual exclusion, scenery toggling and publication eligibility. The prior complete editing/naming/object transaction sequences are retained through the existing fixture inheritance.
++
++Development controls are retained under `validation/`: the synthetic preview point initially used a Vector2 instead of the authored array representation; an initial native-popup test relied on a synthetic click after moving the OS window; a corrected fixture had an indentation error. No production geometry assertion or target limit was relaxed.
++
++Native before views are retained from the preceding EF04 review. World/surface-art/controller changes outside the snapshotted task sources are not attributed to this strip revision.
++
++Runtime scope: `game/editor/editor_icon_strip.gd` (new), `game/editor/editor_layout.gd`, `game/editor/editor_button.gd` (strip glyphs), and `game/core/features/editor.gd` (named command adapters and safe Clear). Supporting files: native strip fixture, report, status/plan notes and private source-checkpoint helper. The track format, geometry and input ownership remain unchanged.
++
++P1: owner appearance and actual phone acceptance remain. Physical Android dp, cutouts, touch behaviour and keyboard interaction were not tested. P1: icon recognition and first-player usability require player testing. No AAA, phone-performance or game-wide menu acceptance is claimed. Existing unrelated findings remain in preceding reports. No owner-save/process, live service, confirmed import/export or deployment action is performed; standard retention remains and no task pin is added.
++
++## Native evidence and commands
++
++Before: [brush window](evidence/editor-strip-2026-11-17/before/13-brush-options-960.png), [document window](evidence/editor-strip-2026-11-17/before/12-document-menu-960.png).
++
++After: [thin brush strip](evidence/editor-strip-2026-11-17/gl_compatibility/12-brush-strip-960.png), [on-demand material list](evidence/editor-strip-2026-11-17/gl_compatibility/13-material-choices-960.png), [Area strip](evidence/editor-strip-2026-11-17/gl_compatibility/14-area-strip-960.png), [document strip](evidence/editor-strip-2026-11-17/gl_compatibility/15-document-strip-960.png). Both 1280x720 and 960x540 are captured; the retained wide-landscape fixture also checks the workspace at 1560x720.
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_strip_2026_11_17.gd -Graphical -RenderingMethod gl_compatibility -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_strip_2026_11_17.gd -Graphical -RenderingMethod mobile -CommandTimeoutSeconds 300
++# Headless regression entry points through the same wrapper:
++# res://tests/test_surface_modes.gd
++# res://tests/test_editor_workflow.gd
++# res://tests/test_editor_shipping_parse.gd
++python scripts/checkpoint_editor_strip.py
++```
++
++The native strip fixture includes embedded choice menus and a moved desktop window with native popups. The latter is opened programmatically for coordinate verification; it does not establish physical mouse/touch usability. No owner window or process is moved. Task-scoped source/image hashes and a reversible private checkpoint preserve preceding work and the shared index. Reopen the editor screen to build the new strips.
++
++An intermediate reused-fixture desktop Mobile image lost the road visuals after a sequence combining Clear/Undo, window embedding changes and scenery preview toggling; exact document restoration still passed. The image is retained as `validation/intermediate-mobile-reused-fixture.png`. Final composition captures use a fresh valid fixture after the transaction test and restore the original scenery state. This task makes no geometry/render-transition repair claim; that transition remains a separate P1 qualification item.
++
++Final evidence: 58 PNGs, including two retained before views, with hashes in `native-images.json`. Exact forward/reverse source checkpoint receipts and the task patch are provided alongside `delivery.json`.
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index d6d16064abd8586dbc18c2c03f2935c3d172fd53..a0ffccd1fc2d5ac30411c2096899f2e061b3f725 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-STRIP-20261117 -->
++## Right editor windows replaced by thin icon strips (2026-11-17)
++ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](EDITOR_STRIP_2026_11_17.md).
++<!-- /EDITOR-STRIP-20261117 -->
++
+ <!-- ROAD-QUERY-OPTIMIZATION-20261117 -->
+ ## Further exact road coverage and boundary optimisation (2026-11-17)
+ RQO01-RQO04 port full coverage searches and asphalt probes with original bridge tests, editor tiles and custom support overrides. Final Star checkpoints1.300to0.835s(-35.8%); cumulative original3.364to0.822s(-75.6%). Coverage77%/boundary68%; comparable private race entry11.494to10.867s(-5.5%). Complete query2497/0, layouts710/0+cumulative686/0, mesh25973/0, rules266/0, hairpin65/0, bridge259/0, cache90/0, driving72/0 and warning252/0 pass. App16/0 and exact road pixels3/0 per desktop renderer pass in stable snapshots. Live592/0 parse is stable; final598/0 retains one concurrent input rejection and liveApp16/0 attempts retain4/2/4 source rejections. Initial three signed-zero failures and broad seed fallback are retained; ambiguous final zero bounds now use the exact script path. Target50% whole loading remains open. Final scoped runtime/native fence, reversible private checkpoint and standard retention preserve concurrent work/index. Windows and both Android libraries/16KiB alignment pass; no device/FPS claim. Reload, owner and phone acceptance remain. [Measurements, checks, views, commands and limits](ROAD_QUERY_OPTIMIZATION_2026_11_17.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index 743d8cc5a00c073807efd370f27cf90881337eba..1c9644e2b28fa1250a62f7ca57376d06a573dc7c 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-STRIP-20261117 -->
++## Right editor windows replaced by thin icon strips (2026-11-17)
++ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](EDITOR_STRIP_2026_11_17.md).
++<!-- /EDITOR-STRIP-20261117 -->
++
+ <!-- EDITOR-SURFACE-TEXTURES-20261117 -->
+ ## Surface cards show actual in-game materials (2026-11-17)
+ ST01-ST03 replace illustrated surface icons with production terrain/hazard previews for the active biome, preserving centred captions and card styling. One-shot renders copy editor lighting and reuse a bounded 20-entry/4 MiB estimated cache; temporary viewports are released. Native App841/0 per desktop renderer, surfaces53/0 and parser598/0 pass. Twenty final views cover five biomes at two sizes; each renderer records20 captures/100 cache hits. Initial fixture-theme/class-cache findings are retained. The task patch isolates three controller assignments from a concurrent service refactor; preceding work and shared index are preserved. Owner appearance, physical Android responsiveness/readability and player acceptance remain. No terrain assets/shaders, geometry, persistence, owner-save/process, live service, export or deployment action. [Implementation, views, checks and limits](EDITOR_SURFACE_TEXTURES_2026_11_17.md).
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index ea753f05bea4128484718ebedbd02bb480cc4882..811eb8bf9ae410a93d4334448a01c4fcd635a928 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -399,10 +399,14 @@ func run_editor() -> void:
+ 		command.name=entry[0]+"Track"
+ 		metadata.add_child(command)
+ 	editor_state.share_button=EditorStyle.button("Share",run_share_dialog)
++	editor_state.share_button.name = "ShareTrack"
+ 	metadata.add_child(editor_state.share_button)
+-	metadata.add_child(EditorStyle.button("Help",run_editor_help))
++	var help_action: Button = EditorStyle.button("Help",run_editor_help)
++	help_action.name = "EditorHelp"
++	metadata.add_child(help_action)
+ 	var detail: CheckButton = CheckButton.new()
+ 	detail.name = "EditorDetailedScenery"
++	detail.tooltip_text = biome_label.text
+ 	detail.text = "Detailed scenery"
+ 	detail.button_pressed = not editor_state.world._detail.enabled
+ 	detail.custom_minimum_size.y = 48
+@@ -1459,16 +1463,25 @@ func run_accept_import(imported: Dictionary) -> void:
+ 	navigation_requested.emit("create")
+ 
+ func run_build_paint_tools() -> void:
+-	editor_state.inspector.add_child(EditorStyle.button("Keep road" if editor_state.canvas.protect_road else "Paint all",func() -> void:
++	var protect: Button = EditorStyle.button("Keep road" if editor_state.canvas.protect_road else "Paint all",func() -> void:
+ 		editor_state.canvas.protect_road = not editor_state.canvas.protect_road
+-		run_build_editor_tools()))
++		run_build_editor_tools())
++	protect.name = "BrushProtectRoad"
++	protect.set_meta("strip_selected",editor_state.canvas.protect_road)
++	editor_state.inspector.add_child(protect)
+ 	if editor_state.canvas.paint_mode != "free":
+-		editor_state.inspector.add_child(EditorStyle.button("Remove last point",func() -> void:
++		var remove: Button = EditorStyle.button("Remove last point",func() -> void:
+ 			if not editor_state.canvas.paint_points.is_empty(): editor_state.canvas.paint_points.pop_back()
+-			editor_state.canvas.queue_redraw()))
+-		editor_state.inspector.add_child(EditorStyle.button("Cancel surface",func() -> void:
++			editor_state.canvas.queue_redraw()
++			run_build_editor_tools())
++		remove.name = "BrushRemovePoint"
++		editor_state.inspector.add_child(remove)
++		var cancel: Button = EditorStyle.button("Cancel surface",func() -> void:
+ 			editor_state.canvas.cancel_gesture()
+-			editor_state.canvas.queue_redraw()))
++			editor_state.canvas.queue_redraw()
++			run_build_editor_tools())
++		cancel.name = "BrushCancel"
++		editor_state.inspector.add_child(cancel)
+ 	editor_state.inspector.add_child(MenuStyle.label("Surfaces",16))
+ 	var materials = OptionButton.new()
+ 	materials.name = "BrushMaterial"
+@@ -1486,9 +1499,11 @@ func run_build_paint_tools() -> void:
+ 	editor_state.inspector.add_child(actions)
+ 	for entry: Array in [["paint","Paint"],["pan","Pan"]]:
+ 		var value: String = entry[0]
+-		actions.add_child(EditorStyle.button(entry[1],func() -> void:
++		var action: Button = EditorStyle.button(entry[1],func() -> void:
+ 			editor_state.canvas.mode = value
+-			run_build_editor_tools(),editor_state.canvas.mode == value))
++			run_build_editor_tools(),editor_state.canvas.mode == value)
++		action.name = "Brush"+entry[1]
++		actions.add_child(action)
+ 	if editor_state.canvas.paint_mode != "area":
+ 		editor_state.inspector.add_child(MenuStyle.label("Shape",16))
+ 		var shapes = OptionButton.new()
+@@ -1502,20 +1517,38 @@ func run_build_paint_tools() -> void:
+ 	var help = MenuStyle.label("Tap to add points; drag dots to reshape. Confirm to place. Free painting commits on release.",16,true)
+ 	if editor_state.document.base_track != "": help.text += " Remix paints ground only."
+ 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+-	editor_state.inspector.add_child(EditorStyle.button("Clear map",func() -> void:
+-		run_remember()
+-		editor_state.document.layout = {}
+-		editor_state.document.paint = []
+-		editor_state.document.pieces = []
+-		editor_state.document.objects = []
+-		editor_state.canvas.selected_object = -1
+-		editor_state.canvas.selected = -1
+-		editor_state.document.base_track = ""
+-		editor_state.document.route_override = true
+-		run_save_draft(true)
+-		run_build_editor_tools()))
++	var clear: Button = EditorStyle.button("Clear map",_confirm_clear_surface)
++	clear.name = "BrushClear"
++	clear.disabled = run_has_pending_editor_work()
++	clear.tooltip_text = "Preview pending" if clear.disabled else "Clear map"
++	editor_state.inspector.add_child(clear)
+ 	editor_state.inspector.add_child(help)
+ 
++func _confirm_clear_surface() -> void:
++	if run_has_pending_editor_work(): return
++	var dialog := ConfirmationDialog.new()
++	dialog.name = "ClearMapConfirmation"
++	dialog.title = GameText.message("Clear map")
++	dialog.dialog_text = GameText.message("Clear map")+"?"
++	dialog.ok_button_text = GameText.message("Clear map")
++	dialog.cancel_button_text = GameText.message("Cancel")
++	dialog.confirmed.connect(_clear_surface)
++	own_dialog.call(dialog)
++	dialog.popup_centered_clamped(Vector2i(460,180))
++
++func _clear_surface() -> void:
++	run_remember()
++	editor_state.document.layout = {}
++	editor_state.document.paint = []
++	editor_state.document.pieces = []
++	editor_state.document.objects = []
++	editor_state.canvas.selected_object = -1
++	editor_state.canvas.selected = -1
++	editor_state.document.base_track = ""
++	editor_state.document.route_override = true
++	run_save_draft(true)
++	run_build_editor_tools()
++
+ func run_editor_help() -> void:
+ 	notice_requested.emit("Changes autosave to a separate WIP. Load reopens the latest saved draft or autosave. Save (Ctrl+S) updates the saved original.\n\nDrag inside a road section to move it. Drag an end dot to resize and turn it; the other end stays fixed.\n\nPC: wheel zooms at the pointer. Middle/right drag or Space + left drag pans. F fits the map. Ctrl+Z / Ctrl+Shift+Z undo/redo. Enter confirms; Esc cancels. Delete removes the selection. 1–4 switch tools. Q/E rotate. Tab cycles overlapping roads.\n\nPhone: two fingers pan/zoom. Layer selects the other road at an overpass. Bridge spans include ramps at both ends; paint edits the ground underneath.")
+ 
+@@ -2068,7 +2101,6 @@ func run_load_saved_document(id: String) -> void:
+ 	editor_state.session.redo.clear()
+ 	editor_state.geometry = ""
+ 	navigation_requested.emit("create")
+-	editor_state.status.text = "Loaded "+str(editor_state.document.name)+" for editing."
+ 
+ func run_editor_track_preview() -> NativeTrack:
+ 	editor_state.finish_preview()
+diff --git a/game/editor/editor_button.gd b/game/editor/editor_button.gd
+index 22c94dd396a223011a3b52e8ff9d277fad6767d8..1e3d60ef0d0b81195a60f97dbcb29fea3f7e8cb5 100644
+--- a/game/editor/editor_button.gd
++++ b/game/editor/editor_button.gd
+@@ -107,7 +107,31 @@ func _draw() -> void:
+ 	var ink := Color(EditorStyle.INK,0.35 if disabled else 1.0)
+ 	if glyph=="play": ink=Color("859095") if disabled else Color("b4ed69")
+ 	var path := PackedVector2Array()
+-	if glyph == "road_nav":
++	if glyph == "trash":
++		draw_polyline(PackedVector2Array([center+Vector2(-9,-7),center+Vector2(-7,12),center+Vector2(7,12),center+Vector2(9,-7)]),ink,2,true)
++		draw_line(center+Vector2(-12,-8),center+Vector2(12,-8),ink,2,true)
++		draw_polyline(PackedVector2Array([center+Vector2(-4,-8),center+Vector2(-4,-12),center+Vector2(4,-12),center+Vector2(4,-8)]),ink,2,true)
++		for x: int in [-3,3]: draw_line(center+Vector2(x,-3),center+Vector2(x,7),ink,1.5,true)
++	elif glyph == "cancel_preview":
++		draw_circle(center,12,ink,false,2,true)
++		draw_line(center+Vector2(-8,8),center+Vector2(8,-8),ink,2,true)
++	elif glyph == "scenery":
++		draw_polyline(PackedVector2Array([center+Vector2(0,-14),center+Vector2(-10,0),center+Vector2(-5,0),center+Vector2(-13,9),center+Vector2(13,9),center+Vector2(5,0),center+Vector2(10,0),center+Vector2(0,-14)]),ink,2,true)
++		draw_line(center+Vector2(0,9),center+Vector2(0,15),ink,2,true)
++	elif glyph in ["brush_round","brush_square"]:
++		if glyph == "brush_round": draw_circle(center,12,ink,false,2,true)
++		else: draw_rect(Rect2(center-Vector2(11,11),Vector2(22,22)),ink,false,2)
++	elif glyph == "protect":
++		draw_polyline(PackedVector2Array([center+Vector2(-11,-11),center+Vector2(11,-11),center+Vector2(9,4),center+Vector2(0,13),center+Vector2(-9,4),center+Vector2(-11,-11)]),ink,2,true)
++		draw_polyline(PackedVector2Array([center+Vector2(-5,0),center+Vector2(-1,4),center+Vector2(6,-4)]),ink,2,true)
++	elif glyph == "share":
++		var points := PackedVector2Array([center+Vector2(9,-10),center+Vector2(-9,0),center+Vector2(9,10)])
++		draw_polyline(points,ink,2,true)
++		for point: Vector2 in points: draw_circle(point,3.5,ink,false,2,true)
++	elif glyph == "help":
++		draw_circle(center,13,ink,false,2,true)
++		draw_string(ThemeDB.fallback_font,center+Vector2(-6,8),"?",HORIZONTAL_ALIGNMENT_LEFT,-1,24,ink)
++	elif glyph == "road_nav":
+ 		for x: int in [-10,10]: draw_polyline(PackedVector2Array([center+Vector2(x-3,13),center+Vector2(x-3,3),center+Vector2(x+3,-3),center+Vector2(x+3,-13)]),ink,2,true)
+ 		for at: Vector2 in [Vector2(-3,9),Vector2(0,0),Vector2(3,-9)]: draw_line(center+at-Vector2(0,2),center+at+Vector2(0,2),ink,1.5,true)
+ 	elif glyph == "objects_nav":
+diff --git a/game/editor/editor_icon_strip.gd b/game/editor/editor_icon_strip.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..24bdfdb09ac459102ddd81f0db8c49ecc7284587
+--- /dev/null
++++ b/game/editor/editor_icon_strip.gd
+@@ -0,0 +1,142 @@
++extends RefCounted
++## Thin presentation of existing commands. Authoring callbacks stay on the source controls.
++
++class Action extends EditorButton:
++	var source: BaseButton
++	var strip: PanelContainer
++	var choices: PopupMenu
++	var _state: Array = []
++
++	func _ready() -> void:
++		super._ready()
++		pressed.connect(_activate)
++		_sync()
++
++	func _process(_delta: float) -> void:
++		_sync()
++
++	func _sync() -> void:
++		if not is_instance_valid(source):
++			disabled = true
++			return
++		var active: bool = bool(source.get_meta("strip_selected",source.button_pressed))
++		var label: String = GameText.message((source as Button).text)
++		if not source.tooltip_text.is_empty() and source.tooltip_text != (source as Button).text: label += "\n"+GameText.message(source.tooltip_text)
++		if source is OptionButton:
++			label = GameText.message("Shape" if source.name == "BrushShape" else "Surfaces")+": "+source.get_item_text(source.selected)
++			if source.name == "BrushShape": glyph = "brush_square" if source.selected == 1 else "brush_round"
++		var state: Array = [active,source.disabled,label,glyph]
++		if state == _state: return
++		_state = state
++		disabled = source.disabled
++		tooltip_text = GameText.message(label)
++		accessibility_name = tooltip_text
++		EditorStyle.quiet(self,active)
++		queue_redraw()
++
++	func _activate() -> void:
++		if not is_instance_valid(source) or source.disabled: return
++		if source is OptionButton:
++			_open_choices(source)
++			return
++		if source is CheckButton or source.name == "EditorRaceLighting":
++			source.button_pressed = not source.button_pressed
++		if strip.name == "EditorMap" and not source is CheckButton and source.name != "EditorRaceLighting": strip.hide()
++		source.pressed.emit()
++
++	func _open_choices(option: OptionButton) -> void:
++		if choices == null:
++			choices = PopupMenu.new()
++			choices.name = "StripChoices"
++			choices.set_meta("menu_popup_custom",true)
++			add_child(choices)
++			choices.id_pressed.connect(_choose)
++		choices.clear()
++		for index: int in range(option.item_count):
++			choices.add_radio_check_item(option.get_item_text(index),index)
++			choices.set_item_checked(index,index == option.selected)
++			choices.set_item_disabled(index,option.is_item_disabled(index))
++		EditorStyle.popup(choices)
++		var extent: Vector2i = Vector2i(choices.get_contents_minimum_size())
++		var bounds: Rect2 = get_viewport_rect()
++		var anchor: Vector2 = get_global_rect().position
++		if not choices.is_embedded():
++			bounds = get_viewport().get_screen_transform()*get_viewport_rect()
++			anchor = get_screen_position()
++		var at: Vector2 = anchor-Vector2(extent.x+8,0)
++		at.x = clampf(at.x,bounds.position.x+8,maxf(bounds.position.x+8,bounds.end.x-extent.x-8))
++		at.y = clampf(at.y,bounds.position.y+8,maxf(bounds.position.y+8,bounds.end.y-extent.y-8))
++		choices.popup(Rect2i(Vector2i(at),extent))
++
++	func _choose(index: int) -> void:
++		if not is_instance_valid(source) or not source is OptionButton: return
++		choices.hide()
++		(source as OptionButton).select(index)
++		(source as OptionButton).item_selected.emit(index)
++
++static func install(panel: PanelContainer, content: Control) -> void:
++	var model: Control = content.get_child(0) if content is ScrollContainer else content
++	content.hide()
++	content.name = "EditorMenuSource"
++	panel.set_meta("strip_source",model)
++	var column := VBoxContainer.new()
++	column.name = "IconStrip"
++	column.add_theme_constant_override("separation",0)
++	panel.add_child(column)
++	var close: Button = EditorButton.make("","close",panel.hide)
++	close.name = "Close"+str(panel.name)
++	close.tooltip_text = GameText.message("Close")
++	close.accessibility_name = close.tooltip_text
++	close.custom_minimum_size = Vector2(48,48)
++	EditorStyle.quiet(close)
++	column.add_child(close)
++	var scroll := ScrollContainer.new()
++	scroll.name = "EditorMenuScroll"
++	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
++	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
++	column.add_child(scroll)
++	var actions := VBoxContainer.new()
++	actions.name = "StripActions"
++	actions.add_theme_constant_override("separation",0)
++	scroll.add_child(actions)
++	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
++	panel.offset_left = -80; panel.offset_right = -16
++	panel.offset_top = 76; panel.offset_bottom = 76
++	refresh(panel)
++
++static func refresh(panel: PanelContainer) -> void:
++	if not panel.has_meta("strip_source"): return
++	var actions: VBoxContainer = panel.find_child("StripActions",true,false)
++	if actions == null: return
++	for child: Node in actions.get_children(): actions.remove_child(child); child.queue_free()
++	var sources: Array[BaseButton] = []
++	_collect(panel.get_meta("strip_source"),sources)
++	var icons: Dictionary = {"NewTrack":"plus","LoadTrack":"load","SaveTrack":"save","PublishTrack":"publish","ShareTrack":"share","EditorHelp":"help","EditorDetailedScenery":"scenery","EditorRaceLighting":"biome","BrushProtectRoad":"protect","BrushMaterial":"surface","BrushShape":"brush_round","BrushRemovePoint":"undo","BrushCancel":"cancel_preview","BrushClear":"trash"}
++	for source: BaseButton in sources:
++		# Camera and Save already have prominent header actions.
++		if source.name in ["SaveTrack","BrushPaint","BrushPan"]: continue
++		if not icons.has(str(source.name)): continue
++		var button := Action.new()
++		button.name = "Strip_"+str(source.name)
++		button.glyph = icons[str(source.name)]
++		button.source = source; button.strip = panel
++		button.custom_minimum_size = Vector2(48,48)
++		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
++		actions.add_child(button)
++
++static func fit(overlay: Control, panel: PanelContainer) -> void:
++	if not panel.has_meta("strip_source"): return
++	var header: Control = overlay.get_node_or_null("EditorTopBar")
++	var dock: Control = overlay.get_node_or_null("EditorToolDock")
++	var scroll: ScrollContainer = panel.find_child("EditorMenuScroll",true,false)
++	if header == null or dock == null or scroll == null: return
++	var top: float = header.position.y+header.size.y+8
++	var room: float = maxf(48,dock.position.y-8-top-64)
++	scroll.custom_minimum_size = Vector2(48,minf(scroll.get_child(0).get_combined_minimum_size().y,room))
++	panel.position.y = top
++	panel.size = Vector2(64,panel.get_combined_minimum_size().y)
++
++static func _collect(node: Node, result: Array[BaseButton]) -> void:
++	for child: Node in node.get_children():
++		if child is BaseButton: result.append(child)
++		else: _collect(child,result)
+diff --git a/game/editor/editor_icon_strip.gd.uid b/game/editor/editor_icon_strip.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..d58a08b65fdf8cff26a7c7aa349b4d150bf56001
+--- /dev/null
++++ b/game/editor/editor_icon_strip.gd.uid
+@@ -0,0 +1 @@
++uid://m4dfsry1an6b
+diff --git a/game/editor/editor_layout.gd b/game/editor/editor_layout.gd
+index f8f33882c6166a16cf0f5c18a1ebe7ea4d2b6df3..e035f139b4b92b7447ff472a8fbd9b68f17df308 100644
+--- a/game/editor/editor_layout.gd
++++ b/game/editor/editor_layout.gd
+@@ -1,4 +1,5 @@
+ extends RefCounted
++const Strip = preload("res://editor/editor_icon_strip.gd")
+ ## Editor presentation: a shared header, navigation rail and one contextual dock.
+ ## Authoring state and commands belong to the editor controller and EditorCanvas.
+ 
+@@ -149,7 +150,12 @@ static func install(editor: Node, overlay: Control) -> void:
+ 	var map_scroll: ScrollContainer = editor.editor_state.map_panel.get_child(0)
+ 	install_menu_panel(editor.editor_state.map_panel,map_scroll,"Track")
+ 	editor.editor_state.inspector.minimum_size_changed.connect(func() -> void: arrange.call_deferred(editor))
+-	editor.editor_state.tools_panel.visibility_changed.connect(func() -> void: arrange.call_deferred(editor))
++	editor.editor_state.tools_panel.visibility_changed.connect(func() -> void:
++		if editor.editor_state.tools_panel.visible: editor.editor_state.map_panel.hide()
++		arrange.call_deferred(editor))
++	editor.editor_state.map_panel.visibility_changed.connect(func() -> void:
++		if editor.editor_state.map_panel.visible: editor.editor_state.tools_panel.hide()
++		arrange.call_deferred(editor))
+ 	editor.editor_state.surface_toolbar.reparent(body); _reset(editor.editor_state.surface_toolbar)
+ 	editor.editor_state.surface_toolbar.size_flags_horizontal = Control.SIZE_FILL
+ 	editor.editor_state.surface_actions.alignment = BoxContainer.ALIGNMENT_CENTER
+@@ -242,7 +248,9 @@ static func refresh(editor: Node, category: String) -> void:
+ 	if category == "road": _compact_controls(editor.editor_state.palette)
+ 	EditorStyle.menu_tree(editor.editor_state.inspector)
+ 	var commands: ScrollContainer = editor.editor_state.map_panel.find_child("EditorMenuScroll",true,false)
+-	if commands != null and commands.get_child_count() > 0: EditorStyle.menu_tree(commands.get_child(0))
++	if commands != null and commands.get_child_count() > 0 and not editor.editor_state.map_panel.has_meta("strip_source"): EditorStyle.menu_tree(commands.get_child(0))
++	Strip.refresh(editor.editor_state.tools_panel)
++	Strip.refresh(editor.editor_state.map_panel)
+ 	EditorStyle.popup((editor.editor_state.object_browser.find_child("ObjectSnap",true,false) as OptionButton).get_popup())
+ 	editor.editor_state.status.tooltip_text = editor.editor_state.status.text
+ 	arrange.call_deferred(editor)
+@@ -322,36 +330,13 @@ static func _compact_controls(parent: Node) -> void:
+ 		if control is OptionButton: EditorStyle.popup(control.get_popup())
+ 		_compact_controls(control)
+ 
+-static func install_menu_panel(panel: PanelContainer, content: Control, title: String) -> void:
+-	var column := VBoxContainer.new()
+-	column.add_theme_constant_override("separation",6)
+-	panel.add_child(column)
+-	var heading := HBoxContainer.new()
+-	column.add_child(heading)
+-	var label: Label = MenuStyle.label(title,18)
+-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+-	heading.add_child(label)
+-	var close: Button = EditorButton.make("","close",panel.hide)
+-	close.name = "Close"+str(panel.name)
+-	close.tooltip_text = GameText.message("Close")
+-	close.custom_minimum_size = Vector2(48,48)
+-	EditorStyle.quiet(close)
+-	heading.add_child(close)
+-	var scroll: ScrollContainer
+-	if content is ScrollContainer:
+-		scroll = content; content.reparent(column)
+-	else:
+-		scroll = ScrollContainer.new()
+-		column.add_child(scroll); content.reparent(scroll)
+-	scroll.name = "EditorMenuScroll"
+-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+-	if not content is ScrollContainer: content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+-	panel.offset_left = -322; panel.offset_right = -16
+-	panel.offset_top = 76; panel.offset_bottom = 76
++static func install_menu_panel(panel: PanelContainer, content: Control, _title: String) -> void:
++	Strip.install(panel,content)
+ 
+ static func fit_menu_panel(overlay: Control, panel: PanelContainer, scroll: ScrollContainer, content: Control) -> void:
++	if is_instance_valid(panel) and panel.has_meta("strip_source"):
++		Strip.fit(overlay,panel)
++		return
+ 	if not is_instance_valid(panel) or not is_instance_valid(scroll): return
+ 	var header: Control = overlay.get_node_or_null("EditorTopBar")
+ 	var dock: Control = overlay.get_node_or_null("EditorToolDock")
+diff --git a/game/tests/test_editor_strip_2026_11_17.gd b/game/tests/test_editor_strip_2026_11_17.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..f19e4cc529869b878d92a68dd961c003400d7ad2
+--- /dev/null
++++ b/game/tests/test_editor_strip_2026_11_17.gd
+@@ -0,0 +1,111 @@
++extends "res://tests/test_editor_finish_2026_11_17.gd"
++
++func strip_bounds(panel: Control) -> void:
++	var header: Control = app.root_ui.find_child("EditorTopBar",true,false)
++	var dock: Control = app.root_ui.find_child("EditorToolDock",true,false)
++	check(panel.size.x <= 64,"right menu is at most 64 units wide")
++	check(panel.position.y >= header.get_global_rect().end.y+8 and panel.get_global_rect().end.y <= dock.get_global_rect().position.y-8,"strip stays between header and footer")
++	check(root.get_visible_rect().encloses(panel.get_global_rect()),"strip stays inside viewport")
++	for icon: Control in panel.find_child("StripActions",true,false).get_children():
++		check(icon.size.x >= 48 and icon.size.y >= 48,"strip icon retains touch target")
++		check(not icon.tooltip_text.is_empty() and not icon.accessibility_name.is_empty(),"icon has a meaningful tooltip and accessible name")
++		check(icon.caption.is_empty(),"right strip has icons without persistent captions")
++
++func active_choices() -> PopupMenu:
++	for node: Node in app.root_ui.find_children("StripChoices","PopupMenu",true,false):
++		if node.visible: return node
++	return null
++
++func menu_reviews() -> void:
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,540)]:
++		root.size = dimensions; root.content_scale_size = dimensions; await fixture()
++		app._editor_category("paint"); await frames(6); await click_named("SurfaceOptions"); await frames(8)
++		strip_bounds(app.editor_tools_panel)
++		var original: Dictionary = app.document.duplicate(true)
++		var history: int = app.history.size()
++		await shot("12-brush-strip-"+str(dimensions.x))
++		await click_named("Strip_BrushMaterial"); await frames(6)
++		var choice: PopupMenu = active_choices()
++		check(choice != null and choice.visible and choice.item_count == 7,"material icon opens labelled choices")
++		await shot("13-material-choices-"+str(dimensions.x)); choice.hide(); await frames(4)
++		check(app.document == original and app.history.size() == history,"dismissing choices does not change the track")
++		await click_named("Strip_BrushMaterial"); await frames(3)
++		choice = active_choices(); choice.id_pressed.emit(2); await frames(6)
++		check(app.canvas.brush_surface == 3 and app.document == original,"material choice updates the brush without painting")
++		if dimensions.x == 960:
++			var original_position: Vector2i = root.position
++			root.position = Vector2i(160,100); root.gui_embed_subwindows = false; root.grab_focus(); await frames(5)
++			var native_icon: Node = app.root_ui.find_child("Strip_BrushMaterial",true,false)
++			native_icon.call("_activate"); await frames(1)
++			var native_choices: PopupMenu = native_icon.get("choices")
++			check(native_choices != null and native_choices.visible and not native_choices.is_embedded(),"desktop native choice menu opens")
++			if native_choices != null:
++				var screen_bounds: Rect2 = root.get_screen_transform()*root.get_visible_rect()
++				check(screen_bounds.encloses(Rect2(Vector2(native_choices.position),Vector2(native_choices.size))),"native popup stays anchored inside the moved game window")
++				native_choices.hide()
++			root.gui_embed_subwindows = true; root.position = original_position; await frames(5)
++		await click_named("Strip_BrushShape"); await frames(4)
++		choice = active_choices()
++		check(choice.visible and choice.item_count == 2,"shape icon opens only shape choices")
++		choice.id_pressed.emit(1); await frames(4)
++		check(app.canvas.brush_shape == "square","shape choice reaches the existing controller")
++		var protected_before: bool = app.canvas.protect_road
++		await click_named("Strip_BrushProtectRoad"); await frames(5)
++		check(app.canvas.protect_road != protected_before and app.document == original,"protection icon updates only brush state")
++		await click_named("Strip_BrushClear"); await frames(6)
++		var dialog: ConfirmationDialog = app.root_ui.find_child("ClearMapConfirmation",true,false)
++		check(dialog != null and app.document == original,"Clear opens confirmation before changing anything")
++		dialog.canceled.emit(); await frames(6)
++		check(app.document == original and app.history.size() == history,"Clear cancellation preserves exact document and history")
++		await click_named("Strip_BrushClear"); await frames(4)
++		dialog = app.root_ui.find_child("ClearMapConfirmation",true,false); dialog.confirmed.emit(); await frames(6)
++		check(app.document.pieces.is_empty() and app.document.objects.is_empty() and app.history.size() == history+1,"confirmed Clear is one history transaction")
++		app._undo(); await settle(); check(app.document == original,"Undo restores the exact cleared track")
++		await fixture()
++		app._editor_category("paint"); app.canvas.paint_mode = "area"; app._build_editor_tools(); app.editor_tools_panel.show(); await frames(8)
++		strip_bounds(app.editor_tools_panel); await shot("14-area-strip-"+str(dimensions.x))
++		app.canvas.paint_points.append([0.0,0.0]); app._build_editor_tools(); await frames(5)
++		check(app.root_ui.find_child("Strip_BrushClear",true,false).disabled,"Clear is unavailable while a preview is pending")
++		await click_named("Strip_BrushRemovePoint"); await frames(5)
++		check(app.canvas.paint_points.is_empty() and not app.root_ui.find_child("Strip_BrushClear",true,false).disabled,"removing the last preview point refreshes strip admission")
++		app.editor_map_panel.show(); await frames(5)
++		check(not app.editor_tools_panel.visible,"opening document commands closes the tools strip")
++		app.editor_tools_panel.show(); await frames(5)
++		check(not app.editor_map_panel.visible,"opening tool settings closes the document strip")
++		app.editor_tools_panel.hide(); app.editor_map_panel.show(); await frames(8)
++		strip_bounds(app.editor_map_panel); await shot("15-document-strip-"+str(dimensions.x))
++		check(app.root_ui.find_child("Strip_SaveTrack",true,false) == null and app.root_ui.find_child("EditorSaveAction",true,false).visible,"Save stays in the header without a duplicate icon")
++		var publish: Button = app.root_ui.find_child("Strip_PublishTrack",true,false)
++		check(publish.disabled == app.publish_button.disabled,"publication icon mirrors existing admission state")
++		var detail: CheckButton = app.root_ui.find_child("EditorDetailedScenery",true,false)
++		var before: bool = detail.button_pressed
++		await click_named("Strip_EditorDetailedScenery"); await frames(5)
++		check(detail.button_pressed != before,"scenery icon forwards the existing toggle")
++		await click_named("Strip_EditorDetailedScenery"); await frames(5)
++		check(detail.button_pressed == before,"scenery review restores the original preview state")
++		await click_named("CloseEditorMap"); await frames(4)
++		check(not app.editor_map_panel.visible,"strip Close returns the canvas space")
++
++func run() -> void:
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-strip-2026-11-17/"+("before" if "--before" in OS.get_cmdline_user_args() else RenderingServer.get_current_rendering_method()))
++	DirAccess.make_dir_recursive_absolute(out)
++	OS.set_environment("BMT_API_URL",""); OS.set_environment("BMT_DEV_AUTH_KEY","")
++	root.size=Vector2i(1280,720); root.content_scale_size=root.size; root.gui_embed_subwindows=true
++	app=load("res://core/app.tscn").instantiate()
++	var storage: String = ProjectSettings.globalize_path("res://../build/editor-strip-2026-11-17/"+str(OS.get_process_id()))
++	app.library=TrackLibrary.new(storage.path_join("tracks")); app.records=LocalRecords.new(storage.path_join("records.json")); app.cloud_root_override=storage.path_join("cloud")
++	root.add_child(app)
++	var deadline: int = Time.get_ticks_msec()+90000
++	while not app.startup_complete and Time.get_ticks_msec()<deadline: await process_frame
++	check(app.startup_complete,"isolated offline App starts")
++	if app.startup_complete:
++		if "--menus-only" in OS.get_cmdline_user_args(): await menu_reviews()
++		else:
++			await captures(); await menu_reviews(); await document_flow(); await object_flow()
++	await settle(); app.queue_free(); await frames(8)
++	if is_instance_valid(GameSoundtrack.instance()): GameSoundtrack.instance().queue_free()
++	await frames(3); await create_timer(0.3).timeout
++	var file := FileAccess.open(out.path_join("report.json"),FileAccess.WRITE)
++	file.store_string(JSON.stringify({"checks":fixture_checks,"failures":fixture_failures,"renderer":RenderingServer.get_current_rendering_method(),"measurements":measurements},"\t")); file.close()
++	print("EDITOR_STRIP ",fixture_checks," checks / ",fixture_failures," failures")
++	quit(0 if fixture_failures == 0 else 1)
+diff --git a/game/tests/test_editor_strip_2026_11_17.gd.uid b/game/tests/test_editor_strip_2026_11_17.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..dcfaa8acc6e9b0e390a672b0cb0d1522427184dd
+--- /dev/null
++++ b/game/tests/test_editor_strip_2026_11_17.gd.uid
+@@ -0,0 +1 @@
++uid://d0pfyy22ytni5
+diff --git a/scripts/checkpoint_editor_strip.py b/scripts/checkpoint_editor_strip.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..202cd0cc67a723300557b878200ed2c18ed67faa
+--- /dev/null
++++ b/scripts/checkpoint_editor_strip.py
+@@ -0,0 +1,81 @@
++"""Byte-exact private checkpoint for ER01-ER03; never stage the shared index."""
++from pathlib import Path
++import hashlib
++import json
++import re
++import subprocess
++
++ROOT = Path(__file__).resolve().parents[1]
++WORK = ROOT / ".tmp/editor-strip-20261117"
++OUT = ROOT / "docs/evidence/editor-strip-2026-11-17"
++MARKER = "EDITOR-STRIP-20261117"
++TRACKERS = ["AGENTS.md", "DEVELOPMENT_STATUS.md", "docs/PHASE_0_PLAN.md", "docs/track_editor_ux_plan.md"]
++digest = lambda data: hashlib.sha256(data).hexdigest()
++before, after = {}, {}
++for original in (WORK / "before").rglob("*"):
++    if not original.is_file():
++        continue
++    name = original.relative_to(WORK / "before").as_posix()
++    if name in TRACKERS:
++        continue
++    data = (ROOT / name).read_bytes()
++    if data == original.read_bytes():
++        continue
++    before[name], after[name] = original.read_bytes(), data
++for name in TRACKERS:
++    after[name] = (ROOT / name).read_bytes()
++    pattern = (r"<!-- " + MARKER + r" -->\r?\n.*?<!-- /" + MARKER + r" -->\r?\n(?:\r?\n)?").encode()
++    before[name], count = re.subn(pattern, b"", after[name], flags=re.S)
++    assert count == 1, name
++for name in ["game/editor/editor_icon_strip.gd", "game/tests/test_editor_strip_2026_11_17.gd", "docs/EDITOR_STRIP_2026_11_17.md", "scripts/checkpoint_editor_strip.py"]:
++    after[name] = (ROOT / name).read_bytes()
++for uid in ["game/tests/test_editor_strip_2026_11_17.gd.uid", "game/editor/editor_icon_strip.gd.uid"]:
++    if (ROOT / uid).exists():
++        after[uid] = (ROOT / uid).read_bytes()
++
++private = (WORK / "source-checkpoint-delivery").resolve()
++assert private.is_relative_to(WORK.resolve()) and not private.exists()
++private.mkdir(parents=True)
++index = digest((ROOT / ".git/index").read_bytes())
++
++def git(*args):
++    result = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol", *args], cwd=private, capture_output=True)
++    assert result.returncode == 0, result.stderr.decode(errors="replace")
++    return result.stdout
++
++def write(files):
++    for name, data in files.items():
++        path = private / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(data)
++
++git("init", "--quiet")
++git("config", "user.name", "Local source checkpoint")
++git("config", "user.email", "checkpoint@invalid.local")
++write(before)
++git("add", "--all")
++git("commit", "--quiet", "-m", "Editor before owner-requested cards, centring and complete editor-menu visibility")
++write(after)
++git("add", "--all")
++patch = git("diff", "--cached", "--binary", "--full-index", "HEAD")
++(OUT / "source.patch").write_bytes(patch)
++git("apply", "--check", "--reverse", str(OUT / "source.patch"))
++git("apply", "--reverse", "--whitespace=error", str(OUT / "source.patch"))
++for name in after:
++    path = private / name
++    assert path.read_bytes() == before[name] if name in before else not path.exists(), name
++git("apply", "--whitespace=error", str(OUT / "source.patch"))
++for name, data in after.items():
++    assert (private / name).read_bytes() == data, name
++git("diff", "--cached", "--check")
++git("commit", "--quiet", "-m", "ER01-ER03 shared card styling, centred tools and readable bounded menus")
++assert digest((ROOT / ".git/index").read_bytes()) == index
++receipt = {
++    "files": {name: {"before_sha256": digest(before[name]) if name in before else None, "sha256": digest(data)} for name, data in sorted(after.items())},
++    "forward_byte_exact": True, "reverse_byte_exact": True,
++    "shared_index_unchanged_during_checkpoint": True,
++    "private_commit": git("rev-parse", "HEAD").decode().strip(), "patch_sha256": digest(patch),
++    "scope": "ER01-ER03 thin icon-strip presentation, reused commands, safe Clear confirmation and native fixtures. Preceding editor interactions, vehicle work and shared index preserved."
++}
++(OUT / "source-checkpoint.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
++print(json.dumps({key: value for key, value in receipt.items() if key != "files"}, indent=2))

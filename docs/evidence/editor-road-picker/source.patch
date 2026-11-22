@@ -1,0 +1,584 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 278cfabf2540520c369ff2dfa3abc0edf93fb98c..05bb83696cdcccd7eeede66631ffce30f91bc354 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ROAD-PICKER -->
++## Road endpoint picker (2026-11-18)
++RP01–RP03 open a circular picker of all seven road pieces on a double-click or double-tap at an open end. The chosen piece previews from that exact position, direction and width. The existing check mark places one undoable piece. Native 173 Compatibility and 173 desktop Mobile checks passed, alongside 253 editor workflow checks and 599 production scripts parsed. The short-screen header and check-mark overlap findings were fixed. Desktop captures and a reversible private checkpoint are available. Physical Android testing remains pending. [Changes and validation](docs/EDITOR_ROAD_PICKER.md).
++<!-- /EDITOR-ROAD-PICKER -->
++
+ <!-- CAR-MODEL-QUALITY-20261118 -->
+ ## Rally bonnet and Hovercraft canopy refined (2026-11-18)
+ Reviewed both detail tiers of all six stock cars. The Rally gets a continuous bonnet with separately painted panels, and the Hovercraft gets a fitted canopy, gasket and sill. Racing triangles fall by 742 and full-detail triangles fall by 5,808 across the roster. Both desktop renderers pass the actual Garage and race checks. The complete prepared set passes in a pinned snapshot. A concurrent race/effect change leaves a live cache refresh pending. Physical Android testing remains pending. [Review and validation](docs/CAR_MODEL_QUALITY_2026_11_18.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index 0dfaed5b50f2926c8f79ba0ce698cbe011991caa..5dc3759ae19e975bc10b204eb596dc7658dc69be 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ROAD-PICKER -->
++## Road endpoint picker (2026-11-18)
++RP01–RP03 open a circular picker of all seven road pieces on a double-click or double-tap at an open end. The chosen piece previews from that exact position, direction and width. The existing check mark places one undoable piece. Native 173 Compatibility and 173 desktop Mobile checks passed, alongside 253 editor workflow checks and 599 production scripts parsed. The short-screen header and check-mark overlap findings were fixed. Desktop captures and a reversible private checkpoint are available. Physical Android testing remains pending. [Changes and validation](docs/EDITOR_ROAD_PICKER.md).
++<!-- /EDITOR-ROAD-PICKER -->
++
+ <!-- CAR-MODEL-QUALITY-20261118 -->
+ ## Rally bonnet and Hovercraft canopy refined (2026-11-18)
+ Reviewed both detail tiers of all six stock cars. The Rally gets a continuous bonnet with separately painted panels, and the Hovercraft gets a fitted canopy, gasket and sill. Racing triangles fall by 742 and full-detail triangles fall by 5,808 across the roster. Both desktop renderers pass the actual Garage and race checks. The complete prepared set passes in a pinned snapshot. A concurrent race/effect change leaves a live cache refresh pending. Physical Android testing remains pending. [Review and validation](docs/CAR_MODEL_QUALITY_2026_11_18.md).
+diff --git a/docs/EDITOR_ROAD_PICKER.md b/docs/EDITOR_ROAD_PICKER.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..22bb16e6471cdaa2627e3daba62d35494ab6f4a1
+--- /dev/null
++++ b/docs/EDITOR_ROAD_PICKER.md
+@@ -0,0 +1,39 @@
++# Continue a road from its endpoint
++
++Double-click or double-tap the small ring at an open road end. The circular picker shows all seven road pieces using the existing artwork and names. Choose a piece to preview it from that end. Use the existing check mark to place it, or cancel the preview. Close the picker with its centre button, Escape, or a click outside it.
++
++| Requirement | Implementation |
++|---|---|
++| RP01 | Recognise two short taps at the same open endpoint in Road mode. Single taps keep selecting roads. Moving the pointer, a second finger, camera intent or a cancelled touch interrupts tap recognition. |
++| RP02 | Place seven labelled choices around the point under the pointer. Shift the picker inward near screen edges and mark the actual endpoint if the picker moves. |
++| RP03 | Use the selected endpoint's exact position, outward tangent and width. Recheck the endpoint when the user chooses a piece. Leave placement, validation and Undo to the existing road preview workflow. |
++
++`editor_canvas.gd` recognises the gesture using the existing open-end data. `road_picker.gd` draws the circular menu and routes its controls. `core/features/editor.gd` opens the picker and passes the verified continuation pose to the canvas. At 960×432, the native preview exposed a clipped header when open-end issues were visible. `editor_layout.gd` now lets the track title shorten so Close stays on screen.
++
++Translation uses the existing road names and Cancel label. The default double-tap interval is 400 ms. A completed circuit has no open ends for the picker, and a pending road preview must be placed or cancelled before opening another picker.
++
++## Validation
++
++| Check | Result |
++|---|---|
++| Actual desktop App with Compatibility | 173 checks passed |
++| Actual desktop App with Mobile | 173 checks passed |
++| Editor construction and practice workflow | 253 checks passed |
++| Production script parsing | 599 scripts passed |
++
++The native fixture uses disposable offline storage and exercises mouse input and synthetic native finger events at 1280×720 and 960×432. It checks all seven labelled choices and their bounds, exact tangent and width at both ends of a taper, cancellation, pinch interruption, placement through the check mark, connected ends and exact Undo. Physical Android testing was not performed.
++
++The initial short-screen capture showed a clipped Close button when open-end issues were visible. The track title now shortens in that state. A later test clicked the actual check mark at low zoom and found that a nearby edit handle could take the press. The check mark now receives taps at its centre, while the surrounding adjustment targets remain available. The original capture and failed result are in `validation/`.
++
++The pinned Godot wrapper ran these commands serially via `.tmp/editor-road-picker/validate.ps1`.
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_road_picker.gd -Graphical -RenderingMethod gl_compatibility -CommandTimeoutSeconds 240
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_road_picker.gd -Graphical -RenderingMethod mobile -CommandTimeoutSeconds 240
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_workflow.gd -CommandTimeoutSeconds 240
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_shipping_parse.gd -CommandTimeoutSeconds 240
++```
++
++[Circular picker](evidence/editor-road-picker/gl_compatibility/01-open-end-1280x720.png) · [Short landscape](evidence/editor-road-picker/gl_compatibility/01-open-end-960x432.png) · [Continuation preview](evidence/editor-road-picker/gl_compatibility/02-continuation-preview-1280x720.png)
++
++[Delivery receipt](evidence/editor-road-picker/delivery.json) · [Task checkpoint](evidence/editor-road-picker/source-checkpoint.json) · [Reversible source patch](evidence/editor-road-picker/source.patch)
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index 2e5c6e6a06ab7d19ad4a56ba064f6c0b127eab32..ac56480c44482c7bfe9793c6c8f776d047bacdfb 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ROAD-PICKER -->
++## Road endpoint picker (2026-11-18)
++RP01–RP03 open a circular picker of all seven road pieces on a double-click or double-tap at an open end. The chosen piece previews from that exact position, direction and width. The existing check mark places one undoable piece. Native 173 Compatibility and 173 desktop Mobile checks passed, alongside 253 editor workflow checks and 599 production scripts parsed. The short-screen header and check-mark overlap findings were fixed. Desktop captures and a reversible private checkpoint are available. Physical Android testing remains pending. [Changes and validation](EDITOR_ROAD_PICKER.md).
++<!-- /EDITOR-ROAD-PICKER -->
++
+ <!-- CAR-MODEL-QUALITY-20261118 -->
+ ## Rally bonnet and Hovercraft canopy refined (2026-11-18)
+ Reviewed both detail tiers of all six stock cars. The Rally gets a continuous bonnet with separately painted panels, and the Hovercraft gets a fitted canopy, gasket and sill. Racing triangles fall by 742 and full-detail triangles fall by 5,808 across the roster. Both desktop renderers pass the actual Garage and race checks. The complete prepared set passes in a pinned snapshot. A concurrent race/effect change leaves a live cache refresh pending. Physical Android testing remains pending. [Review and validation](CAR_MODEL_QUALITY_2026_11_18.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index 0dff97f63ef48ac7acde8fd6e35082167758e4b3..49c9c335ae9cedb5d577dfa3690873256874c26a 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ROAD-PICKER -->
++## Road endpoint picker (2026-11-18)
++RP01–RP03 open a circular picker of all seven road pieces on a double-click or double-tap at an open end. The chosen piece previews from that exact position, direction and width. The existing check mark places one undoable piece. Native 173 Compatibility and 173 desktop Mobile checks passed, alongside 253 editor workflow checks and 599 production scripts parsed. The short-screen header and check-mark overlap findings were fixed. Desktop captures and a reversible private checkpoint are available. Physical Android testing remains pending. [Changes and validation](EDITOR_ROAD_PICKER.md).
++<!-- /EDITOR-ROAD-PICKER -->
++
+ <!-- EDITOR-ART-LABELS-20261118 -->
+ ## Original editor category artwork and quieter footer restored (2026-11-18)
+ AL01-AL02 restore the original illustrated road/terrain-stack/tree category icons on the owner-preferred left rail, superseding monoline replacements. Routine road instructions no longer occupy the footer; tool/category names stay readable and normal tools use one 64-unit row. Explicit camera/hint/error feedback and preparation/Retry remain. Compact art fits above captions. Native503/0 per desktop renderer, parser598/0, 21 before/after views and six stable source/asset inputs pass. Initial hidden-label geometry failures and unsuccessful eager sizing remain recorded; resetting hidden feedback to its themed minimum resolves them without changing bounds assertions. Existing art, object workflows, geometry, persistence and concurrent work/index are preserved with an exact private checkpoint. Android/player and prior broader findings remain; no owner-save/process, service mutation, confirmed import/export or deployment action. Standard retention, no task pin. [Changes, views and validation](EDITOR_ART_LABELS_2026_11_18.md).
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index 083a9d1b29f8da79b2c020df91609fc450a0503e..0d629b824fa8ef0ef5868d47c2eeb579ac8576e5 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -25,6 +25,7 @@ signal notice_requested(message: String)
+ signal navigation_requested(screen: String)
+ const PublicationPrompt = preload("res://ui/publication_dialog.gd")
+ const LAYOUT = preload("res://editor/editor_layout.gd")
++const RoadPicker = preload("res://editor/road_picker.gd")
+ 
+ func run_queue_editor_preview() -> void:
+ 	if editor_state.preview_thread != null:
+@@ -423,6 +424,7 @@ func run_editor() -> void:
+ 		lighting.toggled.connect(editor_state.world.set_race_lighting_preview)
+ 		metadata.add_child(lighting)
+ 	LAYOUT.install(self,overlay)
++	editor_state.canvas.road_picker_requested.connect(run_open_road_picker.bind(overlay))
+ 	editor_state.canvas.selection_changed.connect(LAYOUT.selection_changed.bind(self))
+ 	editor_state.canvas.fit_area = run_editor_fit_area
+ 	editor_state.surface_toolbar.resized.connect(run_layout_editor_feedback)
+@@ -445,6 +447,25 @@ func run_editor() -> void:
+ 	mount.resized.connect(run_layout_editor_feedback)
+ 	mount.resized.connect(run_layout_editor_surface_toolbar)
+ 
++func run_open_road_picker(endpoint: Vector2i, overlay: Control) -> void:
++	var canvas: EditorCanvas = editor_state.canvas
++	var continuation: Dictionary = canvas.road_continuation(endpoint)
++	if continuation.is_empty() or overlay.has_node("RoadPicker"): return
++	editor_state.tools_panel.hide()
++	editor_state.map_panel.hide()
++	var picker := RoadPicker.new()
++	picker.name = "RoadPicker"
++	picker.mouse_filter = Control.MOUSE_FILTER_STOP
++	overlay.add_child(picker)
++	MenuStyle.fill(picker)
++	var to_overlay: Transform2D = overlay.get_global_transform().affine_inverse()*canvas.get_global_transform()
++	picker.open_at(to_overlay*canvas.to_screen(continuation.position),to_overlay*run_editor_fit_area())
++	overlay.resized.connect(picker.dismiss)
++	picker.piece_chosen.connect(func(kind: String) -> void:
++		if editor_state.canvas != canvas or canvas.road_continuation(endpoint) != continuation: return
++		editor_state.geometry = ""
++		canvas.choose_piece(kind,continuation))
++
+ func _layout_map_panel(overlay: Control, panel: PanelContainer, scroll: ScrollContainer, metadata: VBoxContainer) -> void:
+ 	if not is_instance_valid(overlay) or not is_instance_valid(panel) or not is_instance_valid(scroll) or not is_instance_valid(metadata): return
+ 	LAYOUT.fit_menu_panel(overlay,panel,scroll,metadata)
+@@ -1579,6 +1600,8 @@ func run_editor_help() -> void:
+ func run_unhandled_key_input(event: InputEvent) -> void:
+ 	if is_instance_valid(editor_state.object_population_panel): return
+ 	if self.navigation.screen != "create" or is_instance_valid(race_state.game) or not event is InputEventKey or not event.pressed or event.echo: return
++	var picker: Control = mount.find_child("RoadPicker",true,false)
++	if picker != null and picker.is_visible_in_tree(): return
+ 	var focus: Control = get_viewport().gui_get_focus_owner()
+ 	if focus is LineEdit or focus is TextEdit: return
+ 	var key: Key = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+diff --git a/game/editor/editor_canvas.gd b/game/editor/editor_canvas.gd
+index 97a22889104ae6d4820090ab622cbd077cfef55e..fcf83bd7ac91dbdf2714133f039a520f551094e6 100644
+--- a/game/editor/editor_canvas.gd
++++ b/game/editor/editor_canvas.gd
+@@ -9,9 +9,20 @@ signal edit_cancelled
+ signal hint_changed(text: String)
+ signal selection_changed
+ signal native_changed(track: NativeTrack)
++signal road_picker_requested(endpoint: Vector2i)
+ 
+ const PLANNING_PITCH: float = 70.0
+ const OBJECT_DRAG_THRESHOLD: float = 6.0
++const ROAD_END_TAP_MS: int = 400
++const ROAD_END_HIT_RADIUS: float = 24.0
++const ROAD_END_TAP_SLOP: float = 6.0
++const NO_ROAD_END := Vector2i(-1,-1)
++
++var _pressed_road_end: Vector2i = NO_ROAD_END
++var _road_end_pressed_at: int = 0
++var _last_road_end: Vector2i = NO_ROAD_END
++var _last_road_end_tap: int = 0
++var _last_road_end_point := Vector2.ZERO
+ 
+ var document: Dictionary
+ var mode: String = "road"
+@@ -155,6 +166,7 @@ func to_world(point: Vector2) -> Vector2:
+ 	return Vector2(local.x, -local.y/sin(deg_to_rad(PLANNING_PITCH)))
+ 
+ func fit() -> void:
++	_reset_road_end_taps()
+ 	if size.x < 10 or size.y < 10: return
+ 	fit_pending_native = native_preview == null and document.get("base_track","") != ""
+ 	fitted = true
+@@ -191,6 +203,7 @@ func fit() -> void:
+ 	queue_redraw()
+ 
+ func zoom_by(factor: float, anchor: Vector2 = Vector2.INF) -> void:
++	_reset_road_end_taps()
+ 	fit_pending_native = false
+ 	if anchor == Vector2.INF: anchor = size*0.5
+ 	var before: Vector2 = to_world(anchor)
+@@ -235,6 +248,7 @@ func toggle_multi_select() -> void:
+ 	selection_changed.emit(); queue_redraw()
+ 
+ func cancel_gesture(discard_previews: bool = true) -> void:
++	_reset_road_end_taps()
+ 	# Passive UI/navigation cancels the pointer transaction while keeping
+ 	# completed previews. Explicit Cancel/Discard still clears those previews.
+ 	var had_pointer: bool = active_pointer != -99
+@@ -292,7 +306,7 @@ func _gui_input(event: InputEvent) -> void:
+ 			if event.pressed: _begin(event.position, -1)
+ 			else:
+ 				_prepare_release(event.position,-1)
+-				_end(-1)
++				if not _finish_road_end_tap(event.position,-1): _end(-1)
+ 	elif event is InputEventMouseMotion and active_pointer < 0 and active_pointer != -99:
+ 		_move(event.position)
+ 	elif event is InputEventScreenTouch:
+@@ -300,6 +314,7 @@ func _gui_input(event: InputEvent) -> void:
+ 			touches[event.index] = event.position
+ 			if touches.size() == 1: _begin(event.position, event.index)
+ 			else:
++				_reset_road_end_taps()
+ 				_rollback_navigation_edit()
+ 				_navigation_only = true
+ 				pending_road_tap = false
+@@ -320,6 +335,7 @@ func _gui_input(event: InputEvent) -> void:
+ 			var was_pinching: bool = touches.size() >= 2
+ 			touches.erase(event.index)
+ 			if event.canceled:
++				_reset_road_end_taps()
+ 				if event.index == active_pointer: _rollback_navigation_edit()
+ 				pending_paint_accept = false
+ 				paint_handle = -1
+@@ -335,7 +351,7 @@ func _gui_input(event: InputEvent) -> void:
+ 				if paint_mode == "free": paint_points.clear()
+ 				elif mode == "paint": paint_points = paint_before_gesture.duplicate(true)
+ 			if not event.canceled: _prepare_release(event.position,event.index)
+-			_end(event.index)
++			if event.canceled or not _finish_road_end_tap(event.position,event.index): _end(event.index)
+ 			if was_pinching and touches.size() == 1:
+ 				# Either finger may lift first. The remaining finger continues
+ 				# navigation, including after a platform cancellation event.
+@@ -412,6 +428,8 @@ func _begin(point: Vector2, pointer: int) -> void:
+ 	_selection_toggle = -1
+ 	pending_object_selection = -1
+ 	gesture.begin(ghost,preparing or navigation_override)
++	_pressed_road_end = _road_end_at(point)
++	_road_end_pressed_at = Time.get_ticks_msec()
+ 	if _navigation_only:
+ 		panning = true; dragging = false
+ 		return
+@@ -517,6 +535,8 @@ func _begin(point: Vector2, pointer: int) -> void:
+ 	queue_redraw()
+ 
+ func _move(point: Vector2) -> void:
++	if _pressed_road_end != NO_ROAD_END and press_position.distance_to(point) >= ROAD_END_TAP_SLOP:
++		_reset_road_end_taps()
+ 	if _navigation_only:
+ 		pan += point-previous_pointer; previous_pointer = point; queue_redraw()
+ 		return
+@@ -878,18 +898,67 @@ func _draw() -> void:
+ 	draw_line(base-Vector2(ruler*scale_factor(),0),base,Color("e5ece8"),2,true)
+ 	draw_string(ThemeDB.fallback_font,base-Vector2(42,9),"%.1f m" % ruler,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("e5ece8"))
+ 
+-func choose_piece(kind: String) -> void:
++func _reset_road_end_taps() -> void:
++	_pressed_road_end = NO_ROAD_END
++	_last_road_end = NO_ROAD_END
++
++func _can_extend_road() -> bool:
++	return mode == "road" and ghost.is_empty() and not preparing and not navigation_override and not _navigation_only
++
++func _road_end_at(point: Vector2) -> Vector2i:
++	if not _can_extend_road() or document.pieces.is_empty(): return NO_ROAD_END
++	var nearest: float = ROAD_END_HIT_RADIUS
++	var result: Vector2i = NO_ROAD_END
++	for join: Dictionary in prepared_joins():
++		if join.message != "Open road end": continue
++		var distance: float = to_screen(join.position).distance_to(point)
++		if distance < nearest:
++			nearest = distance
++			result = Vector2i(join.index,join.endpoint)
++	return result
++
++func _finish_road_end_tap(point: Vector2, pointer: int) -> bool:
++	if pointer != active_pointer: return false
++	var now: int = Time.get_ticks_msec()
++	var endpoint: Vector2i = _pressed_road_end
++	_pressed_road_end = NO_ROAD_END
++	var is_tap: bool = now-_road_end_pressed_at <= ROAD_END_TAP_MS and press_position.distance_to(point) < ROAD_END_TAP_SLOP
++	if endpoint == NO_ROAD_END or not is_tap or pending_piece_accept or pending_start_flip or changed_in_gesture or _road_end_at(point) != endpoint:
++		_last_road_end = NO_ROAD_END
++		return false
++	if endpoint == _last_road_end and now-_last_road_end_tap <= ROAD_END_TAP_MS and _last_road_end_point.distance_to(point) < ROAD_END_HIT_RADIUS:
++		cancel_gesture(false)
++		road_picker_requested.emit(endpoint)
++		return true
++	_last_road_end = endpoint
++	_last_road_end_tap = now
++	_last_road_end_point = point
++	return false
++
++func road_continuation(endpoint: Vector2i) -> Dictionary:
++	if not _can_extend_road(): return {}
++	for join: Dictionary in prepared_joins():
++		if join.index != endpoint.x or join.endpoint != endpoint.y or join.message != "Open road end": continue
++		var piece: Dictionary = document.pieces[endpoint.x]
++		var pose: Dictionary = RoadPieces._pose(piece,endpoint.y)
++		return {"position":pose.position,"heading":fposmod(float(pose.heading)+180.0,360.0),"width":RoadPieces.endpoint_width(piece,endpoint.y)}
++	return {}
++
++func choose_piece(kind: String, continuation: Dictionary = {}) -> void:
+ 	cancel_gesture()
+ 	navigation_override = false
+ 	mode = "road"
+ 	selected_piece = -1
+ 	piece_kind = kind
+ 	ghost = RoadPieces.create(kind,to_world(size*0.5)-Vector2(14,0))
+-	if not document.pieces.is_empty():
++	if not continuation.is_empty():
++		ghost = RoadPieces.create(kind,continuation.position,continuation.heading,continuation.width)
++	elif not document.pieces.is_empty():
+ 		var end: Dictionary = RoadPieces.end_pose(document.pieces[-1])
+ 		ghost = RoadPieces.create(kind,end.position,end.heading,RoadPieces.endpoint_width(document.pieces[-1],1))
+ 	spline_point = 2
+-	_snap_ghost()
++	if continuation.is_empty(): _snap_ghost()
++	else: snap_matched = snap_enabled
+ 	selection_changed.emit()
+ 	queue_redraw()
+ 
+@@ -929,6 +998,14 @@ func _begin_road(point: Vector2) -> void:
+ 	pending_road_tap = false
+ 	pending_piece_accept = false
+ 	var current: Dictionary = ghost if not ghost.is_empty() else document.pieces[selected_piece] if selected_piece >= 0 else {}
++	var accept_rect: Rect2 = piece_accept_rect(current) if not current.is_empty() else Rect2()
++	# The mark at the centre of the button stays tappable when the preview's
++	# endpoint and width hit areas are close together at low zoom.
++	if not ghost.is_empty() and accept_rect.grow(-16).has_point(point):
++		pending_piece_accept = true
++		drag_origin = Vector2(current.position[0],current.position[1])
++		dragging = true
++		return
+ 	var candidates: Array[int] = []
+ 	if ghost.is_empty(): candidates = road_candidates(point)
+ 	var other_body: bool = false
+@@ -954,7 +1031,7 @@ func _begin_road(point: Vector2) -> void:
+ 				piece_before_drag = current.duplicate(true)
+ 				dragging = true
+ 				return
+-	if not current.is_empty() and piece_accept_rect(current).has_point(point) and piece_accept_rect(current).get_center().distance_to(point) <= other_distance+0.001:
++	if not current.is_empty() and accept_rect.has_point(point) and accept_rect.get_center().distance_to(point) <= other_distance+0.001:
+ 		pending_piece_accept = true
+ 		drag_origin = Vector2(current.position[0],current.position[1])
+ 		dragging = true
+diff --git a/game/editor/editor_layout.gd b/game/editor/editor_layout.gd
+index 94172d0e3b8afa60bb1fb0fe0c5f30a9476f811a..0f6d9f9a61eb76dc3dea901e231e569a57dcc35c 100644
+--- a/game/editor/editor_layout.gd
++++ b/game/editor/editor_layout.gd
+@@ -287,6 +287,10 @@ static func arrange(editor: Node) -> void:
+ 	var dock: PanelContainer = editor.mount.find_child("EditorToolDock",true,false)
+ 	var header: PanelContainer = editor.mount.find_child("EditorTopBar",true,false)
+ 	if overlay == null or dock == null or header == null: return
++	var document: Button = header.find_child("EditorDocumentName",true,false)
++	var header_room: float = overlay.size.x + header.offset_right - header.offset_left
++	var fixed_header_width: float = header.get_combined_minimum_size().x - document.get_combined_minimum_size().x
++	document.custom_minimum_size.x = clampf(header_room-fixed_header_width,96,200)
+ 	var heading: Control = dock.find_child("EditorDockHeading",true,false)
+ 	var feedback: bool = editor.editor_state.canvas.navigation_override or editor.editor_state.hint_active or editor.editor_state.save_error != OK
+ 	editor.editor_state.status.visible = feedback
+diff --git a/game/editor/road_picker.gd b/game/editor/road_picker.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..9905d9220eb5575a6be752a40fbe8568ff968462
+--- /dev/null
++++ b/game/editor/road_picker.gd
+@@ -0,0 +1,87 @@
++extends Control
++## A temporary palette above the editor. Only choosing a card starts a preview.
++
++signal piece_chosen(kind: String)
++
++const Catalog = preload("res://editor/road_piece_catalog.gd")
++const RADIUS: float = 100.0
++const CARD_SIZE := Vector2(76,56)
++const HALF_EXTENT := Vector2(138,128)
++
++var _anchor: Vector2
++var _center: Vector2
++var _background_button: MouseButton = MOUSE_BUTTON_NONE
++
++func open_at(anchor_point: Vector2, available: Rect2) -> void:
++	_anchor = anchor_point
++	var bounds: Rect2 = available.intersection(Rect2(Vector2.ZERO,size))
++	if bounds.size.x < HALF_EXTENT.x*2 or bounds.size.y < HALF_EXTENT.y*2:
++		bounds = Rect2(Vector2.ZERO,size)
++	var inset: Vector2 = HALF_EXTENT.min(bounds.size*0.5)
++	_center = _anchor.clamp(bounds.position+inset,bounds.end-inset)
++	var choices: Array[Button] = []
++	for index: int in range(Catalog.KINDS.size()):
++		var kind: String = Catalog.KINDS[index]
++		var button := EditorButton.make(Catalog.title(kind),kind,_choose.bind(kind))
++		button.name = "RoadPicker_"+kind
++		button.compact = true
++		button.clip_text = true
++		button.focus_mode = Control.FOCUS_ALL
++		button.custom_minimum_size = CARD_SIZE
++		add_child(button)
++		var arm: Vector2 = Vector2.UP.rotated(TAU*index/Catalog.KINDS.size())*RADIUS
++		button.size = CARD_SIZE
++		button.position = _center+arm-CARD_SIZE*0.5
++		choices.append(button)
++	var close := EditorButton.make("","close",dismiss)
++	close.name = "CloseRoadPicker"
++	close.tooltip_text = GameText.message("Cancel")
++	close.accessibility_name = close.tooltip_text
++	close.focus_mode = Control.FOCUS_ALL
++	close.custom_minimum_size = Vector2(48,48)
++	add_child(close)
++	close.size = close.custom_minimum_size
++	close.position = _center-close.size*0.5
++	choices.append(close)
++	for index: int in range(choices.size()):
++		var button: Button = choices[index]
++		button.focus_next = button.get_path_to(choices[(index+1)%choices.size()])
++		button.focus_previous = button.get_path_to(choices[posmod(index-1,choices.size())])
++	get_viewport().gui_release_focus()
++	queue_redraw()
++
++func _draw() -> void:
++	draw_circle(_center,RADIUS,Color(EditorStyle.SHELL,0.96),true,-1.0,true)
++	draw_circle(_center,RADIUS,EditorStyle.EDGE,false,1.0,true)
++	if _anchor.distance_to(_center) > 8:
++		draw_line(_anchor,_center,Color(EditorStyle.ACCENT,0.72),1.5,true)
++		draw_circle(_anchor,7,EditorStyle.ACCENT,false,2.0,true)
++
++func _gui_input(event: InputEvent) -> void:
++	# Background presses belong to the picker. Close on release so they
++	# cannot also edit or pan the canvas behind it.
++	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
++		if event.pressed:
++			_background_button = event.button_index
++		elif _background_button == event.button_index:
++			dismiss()
++	accept_event()
++
++func _input(event: InputEvent) -> void:
++	if is_visible_in_tree() and event.is_action_pressed("ui_cancel"):
++		get_viewport().set_input_as_handled()
++		dismiss()
++	elif is_visible_in_tree() and event.is_action_pressed("ui_focus_next") and get_viewport().gui_get_focus_owner() == null:
++		get_child(0).grab_focus()
++		get_viewport().set_input_as_handled()
++
++func _notification(what: int) -> void:
++	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]: dismiss()
++
++func _choose(kind: String) -> void:
++	dismiss()
++	piece_chosen.emit(kind)
++
++func dismiss() -> void:
++	hide()
++	queue_free()
+diff --git a/game/tests/test_editor_road_picker.gd b/game/tests/test_editor_road_picker.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..dee37e69ee702c65886dd152c8246c77f1308706
+--- /dev/null
++++ b/game/tests/test_editor_road_picker.gd
+@@ -0,0 +1,122 @@
++extends "res://tests/test_editor_workflows_2026_11_17.gd"
++## Real editor input, previews, and commits with disposable offline storage.
++
++func fixture() -> void:
++	if is_instance_valid(app.canvas): await settle()
++	app.canvas = null; app.editor_pending_tools.clear(); app.editor_view.clear()
++	app.history.clear(); app.redo_history.clear(); app.editor_saved_snapshot.clear()
++	var doc: Dictionary = TrackDocument.create_blank()
++	doc.id = "road_picker_review"; doc.name = "Road picker"; doc["automatic_scenery"] = false
++	var first: Dictionary = RoadPieces.create("taper",Vector2(-38,-12),18.0,14.0)
++	var last: Dictionary = RoadPieces.create("straight",Vector2(5,20),12.0,10.0)
++	doc.pieces = [first,last]
++	app.document = doc
++	await app._show_screen("create"); await settle()
++	app.canvas.fit(); await frames(5)
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-road-picker/"+RenderingServer.get_current_rendering_method())
++	DirAccess.make_dir_recursive_absolute(out)
++
++func picker() -> Control:
++	return app.root_ui.find_child("RoadPicker",true,false) as Control
++
++func mouse_button(point: Vector2, pressed: bool) -> void:
++	var event := InputEventMouseButton.new()
++	event.position = point; event.global_position = point
++	event.button_index = MOUSE_BUTTON_LEFT; event.pressed = pressed
++	root.push_input(event,true)
++
++func mouse_tap(point: Vector2) -> void:
++	mouse_button(point,true); mouse_button(point,false)
++
++func double_click(point: Vector2) -> void:
++	mouse_tap(point); mouse_tap(point)
++
++func in_world(point: Vector2) -> Vector2:
++	return app.canvas.get_global_transform()*app.canvas.to_screen(point)
++
++func verify_ring(menu: Control) -> void:
++	var card_rects: Array[Rect2] = []
++	for kind: String in RoadPieces.KINDS:
++		var button: Button = menu.get_node_or_null("RoadPicker_"+kind)
++		check(button != null and button.is_visible_in_tree() and not button.text.is_empty(),"ring has labelled choice "+kind)
++		if button == null: continue
++		var rect: Rect2 = button.get_global_rect()
++		check(root.get_visible_rect().encloses(rect) and rect.size.x >= 48 and rect.size.y >= 48,"choice fits landscape and retains touch target: "+kind)
++		for other: Rect2 in card_rects: check(not rect.intersects(other),"ring choices do not overlap")
++		card_rects.append(rect)
++
++func workflow_reviews() -> void:
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,432)]:
++		root.size = dimensions; root.content_scale_size = dimensions
++		await fixture()
++		bounds()
++		var initial: Dictionary = app.document.duplicate(true)
++		var first: Dictionary = app.document.pieces[0]
++		var end: Dictionary = RoadPieces.end_pose(first)
++		var at: Vector2 = in_world(end.position)
++		var start: Vector2 = in_world(Vector2(first.position[0],first.position[1]))
++		mouse_tap(at)
++		check(picker() == null,"single click preserves existing selection")
++		mouse_button(at,true)
++		check(picker() == null,"second press does not open before release")
++		mouse_button(at,false); await frames(5)
++		var menu: Control = picker()
++		check(menu != null,"double-click opens ring at an earlier piece's open end")
++		if menu == null: continue
++		verify_ring(menu)
++		check(app.document == initial and app.history.is_empty() and app.canvas.ghost.is_empty(),"opening the ring authors nothing")
++		await shot("01-open-end-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await key(KEY_ESCAPE)
++		check(picker() == null and app.document == initial,"Escape closes without editing")
++		double_click(at); await frames(3)
++		mouse_button(Vector2(2,2),false); await frames(3)
++		check(picker() != null,"an unmatched release cannot dismiss the picker")
++		mouse_tap(Vector2(2,2)); await frames(3)
++		check(picker() == null and app.document == initial,"outside click dismisses without editing behind the menu")
++		mouse_tap(start); mouse_tap(at); await frames(3)
++		check(picker() == null,"clicking two different endpoints does not open a picker")
++		app.canvas.cancel_gesture(false)
++		var by_touch: Vector2 = app.canvas.to_screen(end.position)
++		tap(app.canvas,by_touch)
++		touch(app.canvas,by_touch,true)
++		var second_finger := InputEventScreenTouch.new()
++		second_finger.index = 5; second_finger.position = by_touch+Vector2(75,0); second_finger.pressed = true
++		app.canvas._gui_input(second_finger)
++		second_finger.pressed = false; app.canvas._gui_input(second_finger)
++		touch(app.canvas,by_touch,false); await frames(3)
++		check(picker() == null and app.document == initial,"a second finger cancels tap recognition before pinch navigation")
++		# The first pair is sent through the canvas's native finger path.
++		tap(app.canvas,by_touch)
++		tap(app.canvas,by_touch); await frames(4)
++		check(picker() != null,"two native finger taps open the same ring")
++		if picker() == null: continue
++		await click_named("RoadPicker_curve"); await frames(4)
++		var ghost: Dictionary = app.canvas.ghost
++		check(picker() == null and ghost.get("kind","") == "curve","choosing a card closes the ring and starts a preview")
++		if ghost.is_empty(): continue
++		check(Vector2(ghost.position[0],ghost.position[1]).is_equal_approx(end.position) and is_equal_approx(float(ghost.heading),float(end.heading)),"preview starts at exact chosen position and outward tangent")
++		check(float(ghost.width) == RoadPieces.endpoint_width(first,1),"taper continuation uses the chosen end's narrower width")
++		check(app.document == initial and app.history.is_empty(),"preview still requires confirmation")
++		await shot("02-continuation-preview-"+str(dimensions.x)+"x"+str(dimensions.y))
++		double_click(at); await frames(3)
++		check(picker() == null and app.document == initial and not app.canvas.ghost.is_empty(),"double-clicking with a pending preview does not open a second picker")
++		await click(app.canvas.get_global_transform()*app.canvas.piece_accept_rect(app.canvas.ghost).get_center()); await settle()
++		check(app.document.pieces.size() == initial.pieces.size()+1 and app.history.size() == 1,"confirmation appends exactly one road and one undo entry")
++		double_click(at); await frames(3)
++		check(picker() == null,"connected ends cannot open a branching picker")
++		app._undo(); await settle()
++		check(app.document == initial,"undo restores both original pieces exactly")
++		double_click(start); await frames(3)
++		check(picker() != null,"the first endpoint can also continue outwards")
++		if picker() == null: continue
++		await click_named("RoadPicker_straight"); await frames(3)
++		ghost = app.canvas.ghost
++		check(not ghost.is_empty() and is_equal_approx(float(ghost.heading),198.0) and float(ghost.width) == 14.0,"start-end extension reverses direction and uses the wide end")
++		await key(KEY_ESCAPE)
++		check(app.canvas.ghost.is_empty() and app.document == initial,"cancelling a continuation leaves the authored track exact")
++
++func command_reviews() -> void:
++	pass
++
++func object_flow() -> void:
++	pass

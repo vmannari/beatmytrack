@@ -91,8 +91,7 @@ def domain(tmp_path, request):
             },
         )
     settings = Settings(
-        environment="test", allow_sync_track_validation=True, local_drafts_only=False,
-        studio_legacy_keys_enabled=True, temporary_ad_resumes_enabled=True,
+        environment="test", allow_sync_track_validation=True, studio_legacy_keys_enabled=True, temporary_ad_resumes_enabled=True,
         database_url=database_url,
         object_dir=str(tmp_path / "objects"),
         rate_limit_per_minute=10000,
@@ -645,14 +644,14 @@ def test_unknown_vehicle_and_changed_runtime_manifest_rejected(domain):
 
 
 def test_checkpoint_rules_upgrade_keeps_track_and_historical_board(domain, monkeypatch):
-    from bmt_backend import runs
+    from bmt_backend import board_reads, runs
 
     previous, current = runs.CHECKPOINT_RULES_TRANSITION
     base = domain.app.state.verifier.manifest()
     domain.app.state.verifier.manifest = lambda: {**base, "rules_key": previous}
     # Establish the historical state using the previous ticket policy.
     with monkeypatch.context() as old_policy:
-        old_policy.setattr(runs, "current_manifest", lambda value: value)
+        old_policy.setattr(board_reads, "current_manifest", lambda value: value)
         version, old_board_id = public_course(domain)
     with domain.factory() as session:
         original = dict(session.get(TrackVersion, version["version_id"]).manifest)

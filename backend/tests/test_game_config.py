@@ -192,6 +192,25 @@ def test_configuration_ab_assignment_exposure_pause_and_comparative_results(conf
     assert not checked(client.get("/v1/game-config" + CONTEXT, headers=auth))["assignments"]
 
 
+def test_late_configuration_reports_update_only_their_own_group(configured):
+    from types import SimpleNamespace
+
+    app, _, player, _ = configured
+    def observation(group, stamp, generation, status="applied"):
+        return SimpleNamespace(source="client", player_id=player, name="config_"+status,
+            platform="android", build_id="build", occurred_at=stamp,
+            properties={"config_generation": generation, "config_resolution": "a"*64, "config_group": group})
+
+    with app.state.session_factory() as db:
+        project(db, [observation("ads", 30, 3, "rejected"), observation("menu", 20, 2),
+                     observation("menu", 10, 1), observation("store", 15, 1)])
+        db.commit()
+        row = db.get(GameConfigDelivery, player)
+        assert (row.generation, row.status, row.observed_at) == (3, "rejected", 30)
+        assert {k: (v["generation"], v["observed_at"]) for k, v in row.applied_groups.items()} == {
+            "menu": (2, 20), "store": (1, 15)}
+
+
 def test_nested_bucket_is_stable():
     subjects = [str(uuid4()) for _ in range(100)]
     narrow = {s for s in subjects if bucket(s, "same release") < 500}
@@ -283,14 +302,16 @@ def test_normal_product_events_keep_valid_configuration_attribution():
 
 
 def test_public_configuration_and_assignments_survive_workload_separation(tmp_path):
+    from fastapi.testclient import TestClient
+
     from bmt_backend.app import create_app
     from bmt_backend.config import Settings
     for workload in ("api", "admin"):
         app = create_app(Settings(environment="production", workload_role=workload,
             database_url="sqlite://", object_dir=str(tmp_path / workload)))
-        paths = app.openapi()["paths"]
-        assert ("/v1/game-config" in paths) is (workload == "api")
-        assert ("/v1/experiments/assignments" in paths) is (workload == "api")
-        assert ("/v1/admin/game-config" in paths) is (workload == "admin")
-        app.state.studio_reporting.close()
+        with TestClient(app):
+            paths = app.openapi()["paths"]
+            assert ("/v1/game-config" in paths) is (workload == "api")
+            assert ("/v1/experiments/assignments" in paths) is (workload == "api")
+            assert ("/v1/admin/game-config" in paths) is (workload == "admin")
         app.state.engine.dispose()

@@ -48,8 +48,8 @@ static func begin(app: Node, value: NativeTrack, car: String, daily: Dictionary,
 	prepared._identity = value.identity
 	prepared._source = Event.identity(value.metadata.get("cloud_entry",{}))
 	prepared._content_hash = "" if value.metadata.get("metadata_only",false) else value.content_hash
-	var event: Dictionary = app._selected_preparation_event
-	if event.get("kind","") == "daily" and app._selected_preparation_track == value:
+	var event: Dictionary = app.selected_preparation.daily_event_for(value) if app.selected_preparation != null else {}
+	if not event.is_empty():
 		prepared._page = event.page
 		prepared._event_pin = event.pin.duplicate(true)
 		prepared.expires_msec = int(event.expires)

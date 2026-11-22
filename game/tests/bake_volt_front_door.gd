@@ -44,7 +44,7 @@ func run() -> void:
 	preload("res://vehicle/modular_car_base.gd").enabled = false
 	preload("res://vehicle/modular_car_kits.gd").enabled = false
 	preload("res://vehicle/prepared_car_cache.gd").enabled = false
-	for simple: bool in [false, true]:
+	for simple: bool in [true]:
 		var car := CarVisual.new()
 		car.vehicle_id = "electric"
 		car.simple_model = simple

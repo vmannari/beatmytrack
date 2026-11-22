@@ -9,10 +9,11 @@ The electric car's [rear and whole-car quality pass](docs/ELECTRIC_QUALITY_PASS_
 The electric car's [smooth nose correction](docs/ELECTRIC_SMOOTH_NOSE_2026_10_25.md) adds a smooth nose profile, an inward-tapered bonnet and consistent reflections across its fitted border. Matched side views and actual mesh measurements are linked in the report.
 
 Beat my track is a Godot racing game and local track editor for Windows and Android.
-Ordinary races have five laps and five fictional cars: Compact, Pickup, Classic,
-Formula and Kart. The app includes Free Race discovery, local creation and untimed
-practice, verified online results, Weekly Rivalry, Challenges and a Garage with
-appearance customisation and a parking-hall test drive.
+Ordinary races have five laps. The six playable cars are Rally, Super Rally,
+Volt, Kart, Forklift and Hovercraft. Older vehicle IDs still identify saved
+achievement progress. The app includes Free Race discovery, local creation and
+untimed practice, verified online results, Weekly Rivalry, Challenges and a
+Garage with appearance customisation and a parking-hall test drive.
 
 The current World Ranking implementation is prospective: launch and matching
 client, API and worker rollout are separate from running this checkout. Backend

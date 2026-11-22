@@ -72,8 +72,8 @@ func start(kind: String, source: Dictionary={}) -> void:
 
 func wait_ready() -> void:
 	var deadline: int=Time.get_ticks_msec()+45000
-	while app._selected_preparation_pending and Time.get_ticks_msec()<deadline: await process_frame
-	check(not app._selected_preparation_pending,"one selected worker finishes")
+	while app._selection_controller()._pending and Time.get_ticks_msec()<deadline: await process_frame
+	check(not app._selection_controller()._pending,"one selected worker finishes")
 
 func run() -> void:
 	folder=ProjectSettings.globalize_path("res://../build/selected-events-retention-20261104/fixture-"+TrackLibrary.unique_id())
@@ -93,32 +93,32 @@ func run() -> void:
 		setup(kind)
 		var stale: Dictionary=entry.duplicate(true); stale["canonical_track_hash"]="b".repeat(64)
 		app._prepare_selected_event(kind,page,stale,document)
-		check(not app._selected_preparation_pending and app.selected_track==null,kind+" rejects a source pin different from its current event")
+		check(not app._selection_controller()._pending and app.selected_track==null,kind+" rejects a source pin different from its current event")
 		start(kind,document)
-		check(app._selected_preparation_pending and app._selected_preparation_job==null,kind+" queues only the selected event after settling")
+		check(app._selection_controller()._pending and app._selection_controller()._job==null,kind+" queues only the selected event after settling")
 		app._poll_selected_preparation()
-		check(app._selected_preparation_job==null,kind+" does not start during settle interval")
-		var generation: int=app._selected_preparation_generation
+		check(app._selection_controller()._job==null,kind+" does not start during settle interval")
+		var generation: int=app._selection_controller()._generation
 		start(kind,document)
-		check(app._selected_preparation_generation==generation,kind+" repeated presentation deduplicates work")
-		app._selected_preparation_event.due=0
+		check(app._selection_controller()._generation==generation,kind+" repeated presentation deduplicates work")
+		app._selection_controller()._event.due=0
 		app._poll_selected_preparation(); app._poll_selected_preparation()
-		check(app._selected_preparation_job!=null,kind+" uses the existing single CPU worker")
+		check(app._selection_controller()._job!=null,kind+" uses the existing single CPU worker")
 		var began: int=Time.get_ticks_usec()
 		var deadline: int=Time.get_ticks_msec()+45000
-		while app._selected_preparation_pending and Time.get_ticks_msec()<deadline:
+		while app._selection_controller()._pending and Time.get_ticks_msec()<deadline:
 			app._poll_selected_preparation(); await process_frame
-		check(not app._selected_preparation_pending and not app.selected_track.metadata.get("metadata_only",false),kind+" publishes hydrated exact event")
+		check(not app._selection_controller()._pending and not app.selected_track.metadata.get("metadata_only",false),kind+" publishes hydrated exact event")
 		check(app._selected_event_track(entry)==app.selected_track,kind+" race handoff reuses the prepared object")
 		check(app.selected_track._race_gates.get("rules_key","")==RaceRules.KEY,kind+" prepares canonical gates before race")
 		check(app.selected_track.metadata.cloud_version==entry.version_id,kind+" retains exact version")
 		rows.append({"kind":kind,"worker_ms":(Time.get_ticks_usec()-began)/1000.0})
 		for change: String in ["car","scope","navigation","hash","hidden","owner","event","preview"]:
 			setup(kind); start(kind,document)
-			check(app._selected_preparation_pending,kind+" cancellation begins "+change)
+			check(app._selection_controller()._pending,kind+" cancellation begins "+change)
 			match change:
 				"car": VehicleCatalog.selected="kart"
-				"scope": app._selected_preparation_scope+="changed"
+				"scope": app._selection_controller()._scope+="changed"
 				"navigation": app._navigation_generation+=1
 				"hash": app.selected_track.metadata.cloud_entry.content_hash="changed"
 				"hidden": page.hide()
@@ -130,21 +130,21 @@ func run() -> void:
 					if kind=="daily": page.page_preview=true
 					else: app.rivalry.cached_snapshot=true
 			app._poll_selected_preparation()
-			check(not app._selected_preparation_pending and app._selected_preparation_job==null,kind+" cancels stale "+change)
+			check(not app._selection_controller()._pending and app._selection_controller()._job==null,kind+" cancels stale "+change)
 	setup("daily"); start("daily",document)
 	page._busy=true; page._ends_at=0
-	check(not app._selected_preparation_obsolete(app._selected_preparation_generation),"Daily revalidation preserves the exact worker while refreshing")
-	app._selected_preparation_event.expires=Time.get_ticks_msec()-1
+	check(not app._selection_controller().obsolete(app._selection_controller()._generation),"Daily revalidation preserves the exact worker while refreshing")
+	app._selection_controller()._event.expires=Time.get_ticks_msec()-1
 	app._poll_selected_preparation()
-	check(not app._selected_preparation_pending,"Daily expiry cancels even during revalidation")
+	check(not app._selection_controller()._pending,"Daily expiry cancels even during revalidation")
 	setup("daily")
 	var old_cloud: Node=app.cloud
 	var slow:=SlowCloud.new(); slow.client=app.online.client; slow.source=document; slow.root_override=folder.path_join("slow-cloud"); app.add_child(slow); app.cloud=slow
-	start("daily"); app._selected_preparation_event.due=0; app._poll_selected_preparation()
+	start("daily"); app._selection_controller()._event.due=0; app._poll_selected_preparation()
 	check(slow.downloads==1,"metadata starts one cancellable document request")
 	page.hide(); app._poll_selected_preparation()
 	await create_timer(0.2).timeout
-	check(not app._selected_preparation_pending and app._selected_preparation_job==null,"late document cannot launch stale event preparation")
+	check(not app._selection_controller()._pending and app._selection_controller()._job==null,"late document cannot launch stale event preparation")
 	app.cloud=old_cloud; slow.free()
 	# Real Rivalry composition consumes prepared geometry, but still asks for a
 	# fresh ticket and rejects an event replaced while that request is in flight.
@@ -153,9 +153,9 @@ func run() -> void:
 	var old_rivalry: Node=app.rivalry
 	var tickets:=Tickets.new(); tickets.client=auth; app.add_child(tickets); app.rivalry=tickets
 	setup("rivalry"); start("rivalry",document)
-	app._selected_preparation_event.due=0
+	app._selection_controller()._event.due=0
 	var deadline: int=Time.get_ticks_msec()+45000
-	while app._selected_preparation_pending and Time.get_ticks_msec()<deadline:
+	while app._selection_controller()._pending and Time.get_ticks_msec()<deadline:
 		app._poll_selected_preparation(); await process_frame
 	var prepared: NativeTrack=app.selected_track
 	check(not prepared.metadata.get("metadata_only",false),"Rivalry exact geometry finishes before its race tap")

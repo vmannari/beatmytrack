@@ -32,6 +32,7 @@ ROUTES = {
     "quality",
     "economy",
     "tracks",
+    "reported-tracks",
     "publications",
     "competitions",
     "alarms",
@@ -57,7 +58,7 @@ FILTERS = {
     "all", "status", "time_field", "device_model", "os_version", "track_version_id", "version",
     "renderer", "render_context_key", "context_state", "car_detail", "category", "metric",
     "theme", "visibility", "origin", "sort", "direction", "min_rating", "min_finishers", "limit",
-    "view", "draft",
+    "view", "draft", "priority",
 }
 
 
@@ -124,7 +125,7 @@ def saved_location(route, filters):
     if len(parts) == 2:
         root, leaf = parts
         valid = ((root == "system" and leaf in ("jobs", "audit", "access"))
-                 or (root in ("players", "tracks", "races", "cases", "competitions")
+                 or (root in ("players", "tracks", "reported-tracks", "races", "cases", "competitions")
                      and re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", leaf))
                  or (root == "alarms" and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", leaf)))
         if not valid:

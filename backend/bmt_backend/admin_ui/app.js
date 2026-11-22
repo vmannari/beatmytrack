@@ -9,11 +9,11 @@ function setReportingPolicy(policy){
  if($('#days').selectedOptions[0]?.disabled)$('#days').value='7';
  $('#days').title=reportingPolicy.mode==='shared_limited'?'Early-stage reports: up to 7 days. Refresh manually.':'Reporting window';
 }
-const sections=[['overview','Overview','\u25eb','START HERE'],['alarms','Operations & alarms','!',''],
- ['usage','Usage & costs','\u25f4',''],
- ['product','Player behaviour','\u2197','UNDERSTAND'],['quality','Game quality','\u2301',''],['economy','Monetisation','\u25a3',''],
- ['tracks','Content & competitions','\u25b1','INVESTIGATE'],['reported-tracks','Reported tracks','\u2691',''],['cases','Player support','\u25c7',''],
- ['studio','Administration','\u25a4','MANAGE']];
+const sections=[['overview','Overview','overview','Monitor'],['product','Player behaviour','activity',''],
+ ['economy','Monetisation','wallet',''],['quality','Game quality','quality',''],
+ ['cases','Player support','support','Operate'],['alarms','Operations & alarms','alarm',''],
+ ['tracks','Content & competitions','flag',''],['reported-tracks','Reported tracks','report',''],
+ ['usage','Usage & costs','server','Manage'],['studio','Administration','settings','']];
 const titles={...Object.fromEntries(sections.map(x=>[x[0],x[1]])),players:'Players',races:'Race evidence',publications:'Publications',competitions:'Competitions',system:'Service health'};
 const date=v=>v?new Date(v*1000).toISOString().replace('T',' ').slice(0,19)+' UTC':'—';
 const status=v=>`<span class="console-state ${['failed','rejected','queued','disabled','hidden'].includes(String(v))?'warn':''}">${esc(v)}</span>`;
@@ -40,8 +40,9 @@ async function api(path,body,options={}){
 }
 function login(message=''){
  generation++;readController?.abort();
+ document.body.classList.add('studio-locked');
  $('#main').removeAttribute('aria-busy');
- $('#main').innerHTML=`<div class="console-login">${intro('BMT Studio','Sign in with a dedicated administrator credential.')}<form id="login" class="card console-padding"><label for="key">Staff identity token or legacy key</label><input id="key" type="password" autocomplete="off" required minlength="32"><p class="console-note">Credentials remain in this tab’s memory. Lock or reload to clear access. Game sign-in credentials do not grant console access.</p><div class="console-actions"><button class="btn btn-primary">Connect</button></div><p id="login-error" class="console-error" ${message?'':'hidden'}>${esc(message)}</p></form></div>`;
+ $('#main').innerHTML=`<div class="studio-entry"><div class="studio-entry-art"><div class="studio-brand"><i class="race-mark" aria-hidden="true"></i><strong>Beat My Track</strong></div><div class="entry-title">Backend<br>Studio<span>.</span></div></div><div class="studio-entry-form"><header><small>Staff access</small><h1>Sign in to Studio</h1></header><form id="login"><label for="key">Staff identity token or legacy key</label><input id="key" type="password" autocomplete="off" required minlength="32"><p class="console-note">Lock or reload this tab to clear your credential.</p><button class="btn btn-primary">Connect</button><p id="login-error" role="alert" class="console-error" ${message?'':'hidden'}>${esc(message)}</p></form></div></div>`;
  $('#login').onsubmit=async e=>{e.preventDefault();authGeneration++;key=$('#key').value;await render();};
  const legacyForm=$('#login'), loginContainer=document.createElement('div'), expectedGeneration=authGeneration;
  legacyForm.replaceWith(loginContainer);loginContainer.append(legacyForm);
@@ -57,9 +58,15 @@ function periodTarget(target,d){return target+(target.includes('?')?'&':'?')+'si
 function rangeParams(params){const result=new URLSearchParams(params);if(result.has('all')){result.delete('since');result.delete('until');}else if(!result.has('since')&&reporting){result.set('since',reporting.since);result.set('until',reporting.until);}return result;}
 function reportingDates(){
  if(!reporting)return;
+ $('#days').value=currentWindow(new URLSearchParams(location.hash.split('?')[1]));
  const day=value=>new Date(value*1000).toISOString().slice(0,10);
  modal(`<h2>Reporting dates · UTC</h2><form id="reporting-dates"><label>From<input id="report-from" type="date" value="${day(reporting.since)}" required></label><label>Through<input id="report-through" type="date" value="${day(reporting.until-1)}" required></label><p id="dates-error" class="console-error" hidden></p><div class="console-actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary">Apply dates</button></div></form>`);
  $('#reporting-dates').onsubmit=event=>{event.preventDefault();const since=Date.parse($('#report-from').value+'T00:00:00Z')/1000,until=Date.parse($('#report-through').value+'T00:00:00Z')/1000+86400;if(!Number.isFinite(since)||!Number.isFinite(until)||since<0||until<=since||until-since>reportingPolicy.max_days*86400){$('#dates-error').hidden=false;$('#dates-error').textContent=`Choose a range of 1–${reportingPolicy.max_days} calendar days.`;return;}const [path,qs]=location.hash.slice(1).split('?'),params=new URLSearchParams(qs);for(const name of ['all','offset','cursor'])params.delete(name);params.set('since',since);params.set('until',until);$('#days').value='custom';$('#dialog').close();location.hash=path+'?'+params;};
+}
+function currentWindow(params){
+ if(params.has('since'))return 'custom';
+ const requested=params.get('days');
+ return ['7','30','90'].includes(requested)&&Number(requested)<=reportingPolicy.max_days?requested:'7';
 }
 
 function playerType(value){return value===true?'Artificial':value===false?'Real':'Unavailable';}
@@ -91,6 +98,8 @@ async function render(){
  if($('#dialog').open)$('#dialog').close();
  const raw=location.hash.slice(1)||'overview',[path,qs]=raw.split('?'),[section,id]=path.split('/');
  let params=new URLSearchParams(qs);
+ document.body.classList.remove('studio-locked');
+ $('#current-workspace').textContent=titles[section]||'Workspace';
  $('#main').setAttribute('aria-busy','true');
  $('#main').innerHTML='<p class="console-empty" role="status">Loading current records…</p>';
  $('#freshness').textContent='Loading evidence…';
@@ -99,9 +108,11 @@ async function render(){
   if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  });
  try{
-  const overviewQuery=new URLSearchParams({days:$('#days').value==='custom'?'7':$('#days').value});
+  const windowChoice=currentWindow(params);
+  $('#days').value=windowChoice;
+  const overviewQuery=new URLSearchParams({days:windowChoice==='custom'?'7':windowChoice});
   if(params.has('since')){overviewQuery.set('since',params.get('since'));overviewQuery.set('until',params.get('until'));}
-  const d=await api((['usage','alarms','quality','reported-tracks','cases','competitions','publications','tracks','players','races','studio','system','economy','live','product','analytics'].includes(section)?'studio/context?':'overview?')+overviewQuery);if(ticket!==generation)return;
+  const d=await api('studio/context?'+overviewQuery);if(ticket!==generation)return;
   role=d.role;reporting=d;params=rangeParams(params);
   let html='';
   if(section==='alarms')html=await platformIncidents(id,params);
@@ -112,7 +123,7 @@ async function render(){
   else if(section==='competitions'&&!id)html=await platformCompetitions(params);
   else if(['competitions','cases','publications'].includes(section)){html=await operationsView(section,id,params);if(section==='cases'&&id)html+=await platformCaseTriage(id);}
   else if(section==='product')html=await platformBehaviour(params);
-  else if(section==='overview')html=await platformOverview(d,params);
+  else if(section==='overview')html=dashboardShell(d,params);
   else if(section==='studio')html=params.get('tab')==='legacy'?await studioCoverage():await platformAdmin(params);
   else if(['players','tracks','races','audit','jobs','grants'].includes(section)){
    html=id?await inspect(section,id,params):intro(titles[section]||section,'Server records · search, filter and inspect stable identities')+await listing(section,params);
@@ -126,15 +137,20 @@ async function render(){
   else if(section==='analytics')html=intro('Race evidence','Inspect submitted results and their verification outcomes.','INVESTIGATE')+await listing('races',params);
   else html=intro('Page not found','Use the navigation to choose a workspace.');
   if(ticket!==generation)return;
-  if(['tracks','reported-tracks','publications','competitions'].includes(section))html=pTabs([['tracks','Track catalogue'],['reported-tracks','Reported tracks'],['publications','Publication requests'],['competitions','Competitions']],section,params)+html;if(['cases','players','races'].includes(section))html=pTabs([['cases','Support cases'],['players','Player directory'],['races','Race evidence']],section,params)+html;html='<div class="platform-actions"><button class="btn" id="platform-save">Save view</button>'+pExportAction(section,params)+'</div>'+html;$('#main').innerHTML=html;
+  if(['tracks','reported-tracks','publications','competitions'].includes(section))html=pTabs([['tracks','Track catalogue'],['reported-tracks','Reported tracks'],['publications','Publication requests'],['competitions','Competitions']],section,params)+html;
+  if(['cases','players','races'].includes(section))html=pTabs([['cases','Support cases'],['players','Player directory'],['races','Race evidence']],section,params)+html;
+  $('#main').innerHTML=html;
+  const actions='<div class="platform-actions"><button class="btn" id="platform-save">Save view</button>'+pExportAction(section,params)+'</div>';
+  const heading=$('#main .console-intro');
+  if(heading)heading.insertAdjacentHTML('beforeend',actions);else $('#main').insertAdjacentHTML('afterbegin',actions);
   if(lastRenderedRoute!==raw){window.scrollTo({top:0,behavior:'instant'});lastRenderedRoute=raw;}
   $('#role').textContent=role+' access';$('#environment').textContent=d.environment;
   $('#connection').textContent=location.host;$('#connection').title=location.origin;
   $('#freshness').textContent='Queried '+date(d.as_of);
-  $('#date-range').textContent=new Date(d.since*1000).toISOString().slice(5,10)+' – '+new Date((d.until-1)*1000).toISOString().slice(5,10);
-  if(new URLSearchParams(qs).has('since'))$('#days').value='custom';
+  $('#range-label').textContent=deskDate(d.since)+' – '+deskDate(d.until-1);
   document.querySelectorAll('.console-nav').forEach(a=>{a.href=scopedHref(a.dataset.route,params);});
   wire(params);
+  if(section==='overview')await loadDashboard(d,params,ticket);
  }catch(error){
   if(ticket!==generation||error.name==='AbortError')return;
   if(!key){login(error.message);return;}
@@ -185,20 +201,32 @@ function clearAccess(){
  supportCurrent=null;supportBack.clear();studioCurrent=null;
  $('#role').textContent='Authentication required';$('#environment').textContent='Disconnected';
  $('#connection').textContent='Same-origin backend';$('#freshness').textContent='';
- $('#date-range').textContent='Dates';if($('#dialog').open)$('#dialog').close();
+ lastRenderedRoute='';$('#days').value='7';
+ $('#range-label').textContent='Dates';if($('#dialog').open)$('#dialog').close();
  dialogGeneration++;$('#dialog').replaceChildren();dialogOpener=null;
 }
-function setNavigation(open){$('#sidebar').classList.toggle('open',open);$('#menu').setAttribute('aria-expanded',String(open));}
-$('#nav').innerHTML=sections.map(([id,name,icon,group])=>`${group?`<p class="nav-group">${group}</p>`:''}<a class="console-nav" data-route="${id}" href="#${id}"><span aria-hidden="true">${icon}</span>${esc(name)}</a>`).join('');
+function setNavigation(open){
+ $('#sidebar').classList.toggle('open',open);
+ $('#menu').setAttribute('aria-expanded',String(open));
+ $('#nav-shade').hidden=!open;
+ $('.workspace').inert=open;
+ if(open)$('#close-nav').focus();
+}
+$('#nav').innerHTML=sections.map(([id,name,icon,group])=>`${group?`<p class="nav-group">${group}</p>`:''}<a class="console-nav" data-route="${id}" href="#${id}">${deskIcon(icon)}${esc(name)}</a>`).join('');
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=deskIcon(el.dataset.icon));
+$('#nav-shade').onclick=()=>{setNavigation(false);$('#menu').focus();};
+$('#nav').addEventListener('click',e=>{if(e.target.closest('a')&&$('#sidebar').classList.contains('open')){setNavigation(false);$('#main').focus();}});
+matchMedia('(min-width: 741px)').addEventListener('change',e=>{if(e.matches)setNavigation(false);});
 $('#dialog').addEventListener('close',()=>{dialogGeneration++;if(dialogOpener?.isConnected)dialogOpener.focus();dialogOpener=null;});
 $('.studio-skip').onclick=event=>{event.preventDefault();$('#main').focus();};
-$('#close-nav').onclick=()=>setNavigation(false);
+$('#close-nav').onclick=()=>{setNavigation(false);$('#menu').focus();};
 $('#menu').onclick=()=>setNavigation(!$('#sidebar').classList.contains('open'));
 $('#refresh').onclick=render;
 $('#days').onchange=()=>{
  if($('#days').value==='custom'){reportingDates();return;}
  const [path,qs]=location.hash.slice(1).split('?'),params=new URLSearchParams(qs);
- for(const name of ['since','until','cursor','offset','all'])params.delete(name);
+ for(const name of ['since','until','cursor','offset','all','days'])params.delete(name);
+ if($('#days').value!=='7')params.set('days',$('#days').value);
  const next='#'+(path||'overview')+(params.size?'?'+params:'');if(location.hash===next)render();else location.hash=next;
 };
 $('#date-range').onclick=reportingDates;

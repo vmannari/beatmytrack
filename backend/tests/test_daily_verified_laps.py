@@ -8,9 +8,9 @@ from test_daily_lap_standings import prepare
 from test_daily_standings import auth, auth_app, daily  # noqa: F401
 from test_trajectory_integrity import course, path
 
+from bmt_backend.board_reads import board_manifest
 from bmt_backend.daily_standings_models import DailyBest
 from bmt_backend.identity_models import Player
-from bmt_backend.runs import board_manifest
 from bmt_backend.track_models import PersonalBest, Run, digest
 from bmt_backend.trajectory_verifier import check
 from bmt_backend.verifier import VerificationError

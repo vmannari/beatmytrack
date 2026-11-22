@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from test_domains import domain as domain_fixture
 from test_domains import headers, public_course, race, ticket
 
-from bmt_backend import runs
+from bmt_backend import board_reads
 from bmt_backend.histogram_snapshots import refresh_all_for_diagnostics, refresh_one
 from bmt_backend.identity_models import Player
 from bmt_backend.lap_bests import accepted_lap, backfill_all_for_diagnostics, backfill_one
@@ -122,7 +122,7 @@ def test_expired_builder_cannot_overwrite_or_clear_replacement(domain,monkeypatc
     refresh_all_for_diagnostics(domain.app)
     race(domain,version,"Alice",frames=20)
     clock=snapshot(domain,version).next_refresh_at
-    original=runs.comparison_populations
+    original=board_reads.comparison_populations
     replaced=[]
     def replace_during_build(*args,**kwargs):
         fields=original(*args,**kwargs)
@@ -133,7 +133,7 @@ def test_expired_builder_cannot_overwrite_or_clear_replacement(domain,monkeypatc
             replaced[0]=snapshot(domain,version)
             if late_failure:raise RuntimeError("Old worker failed after replacement published")
         return fields
-    monkeypatch.setattr(runs,"comparison_populations",replace_during_build)
+    monkeypatch.setattr(board_reads,"comparison_populations",replace_during_build)
     assert refresh_one(domain.app,clock=clock) is (not late_failure)
     after=snapshot(domain,version);winner=replaced[0]
     assert after.generation==winner.generation and after.payload==winner.payload
@@ -157,7 +157,7 @@ def test_failed_refresh_keeps_previous_snapshot_and_retries(domain,monkeypatch,f
         if sql.startswith("UPDATE histogram_snapshots SET") and "payload=" in sql:
             raise OperationalError("owned publication failure",{},Exception("fixture"))
     with monkeypatch.context() as patch:
-        if failure=="generation":patch.setattr(runs,"comparison_populations",fail)
+        if failure=="generation":patch.setattr(board_reads,"comparison_populations",fail)
         else:event.listen(domain.app.state.engine,"before_cursor_execute",fail_publish)
         try:assert not refresh_one(domain.app,clock=clock)
         finally:
@@ -175,7 +175,7 @@ def test_failed_refresh_keeps_previous_snapshot_and_retries(domain,monkeypatch,f
 
 def test_real_reset_fences_a_verification_already_computing(domain,monkeypatch):
     _,public=public_course(domain)
-    domain.app.state.settings=replace(domain.app.state.settings,environment="development",local_drafts_only=True,dev_auth_enabled=True,
+    domain.app.state.settings=replace(domain.app.state.settings,environment="development",dev_auth_enabled=True,
         dev_auth_key=DEV_KEY,test_drivers_enabled=True)
     with domain.factory() as session:
         session.get(Player,domain.players["Alice"]).is_test_driver=True
@@ -222,7 +222,7 @@ def wait_for_lock(factory,pid):
 def test_reset_waiting_for_finalization_preserves_inventory_without_deadlock(domain):
     if not domain.postgres:pytest.skip("Real PostgreSQL writer locks required")
     _,public=public_course(domain)
-    domain.app.state.settings=replace(domain.app.state.settings,environment="development",local_drafts_only=True,dev_auth_enabled=True,
+    domain.app.state.settings=replace(domain.app.state.settings,environment="development",dev_auth_enabled=True,
         dev_auth_key=DEV_KEY,test_drivers_enabled=True)
     with domain.factory() as session:
         session.get(Player,domain.players["Alice"]).is_test_driver=True

@@ -35,7 +35,7 @@ func own(node: Node, owner: Node) -> void:
 func run() -> void:
 	var hashes: Dictionary = {}
 	var original: Dictionary = {}
-	for file: String in ["driver.res","driver_steering.res","driver_static.res","helmet_static.res"]:
+	for file: String in ["driver_steering.res","driver_static.res","helmet_static.res"]:
 		hashes[file] = FileAccess.get_sha256(ROOT+file)
 		original[file] = geometry(load(ROOT+file))
 	var containers: Array[Node3D] = []
@@ -46,7 +46,7 @@ func run() -> void:
 		containers.append(body)
 		DRIVER.build(body,CompactFinish.rubber(Color("20272a")),simple)
 		var driver := body.get_node("TomkartDriver") as MeshInstance3D
-		check(driver.mesh == load(ROOT+("driver_steering.res" if simple else "driver.res")),"original native driver resource retained")
+		check(driver.mesh == load(ROOT+"driver_steering.res"),"original native driver resource retained")
 		check(driver.mesh.get_blend_shape_count() == STEERING.STEPS*2,"all steering samples retained")
 		var suit: Material
 		for part: MeshInstance3D in suit_parts(driver):

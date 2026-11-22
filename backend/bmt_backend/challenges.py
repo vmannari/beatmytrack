@@ -13,6 +13,7 @@ from sqlalchemy import and_, case, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
+from .board_reads import board_manifest
 from .challenge_models import (
     Challenge,
     ChallengeMember,
@@ -24,7 +25,7 @@ from .cursors import decode_cursor, encode_cursor
 from .identity_models import Player
 from .middleware import ParsedJSONRoute
 from .name_moderation import require_allowed_names
-from .runs import _ticket_payload, board_manifest
+from .runs import _ticket_payload
 from .security import bearer, current_player
 from .track_models import (
     Board,

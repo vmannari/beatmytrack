@@ -29,7 +29,7 @@ paths = set(provenance["sources"]) | {
 for vehicle in provenance["hashes"]:
     paths.update(
         {
-            f"game/assets/garage/cars_v1/{vehicle}.scn",
+            f"game/assets/vehicles/modular_car_bases_v1/{vehicle}_simple_editable.scn",
             f"game/assets/garage/previews_v1/{vehicle}.png",
         }
     )
@@ -58,7 +58,7 @@ def rejects(path, mutate):
 
 
 rejects(
-    "game/assets/garage/cars_v1/compact.scn", lambda value: value + b"changed-scene"
+    "game/assets/vehicles/modular_car_bases_v1/compact_simple_editable.scn", lambda value: value + b"changed-scene"
 )
 
 

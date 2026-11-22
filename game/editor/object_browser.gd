@@ -22,14 +22,14 @@ var recent: Array[String] = []
 var tiles: HBoxContainer
 var details: HBoxContainer
 var options: Properties
-var categories: HBoxContainer
+var categories: OptionButton
 var page: int = 0
 var previous: Button
 var next: Button
 var page_size: int = 6
 var _tile_key: Array = []
 var _detail_key: Array = []
-var _styled_category: String = ""
+var _category_key: Array = []
 var rotation_button: Button
 var stamp_rotation: float = 0.0
 var snap_step: float = 1.0:
@@ -47,12 +47,15 @@ func _ready() -> void:
 	top.name = "ObjectBrowserNavigation"
 	column.add_theme_constant_override("separation",4)
 	column.add_child(top)
-	categories = _scroll_row(top)
-	for value: String in ["All","Recent"]+CreatorCatalog.CATEGORIES:
-		var button: Button = _button(value,func() -> void:
-			category = value; page = 0; _tiles())
-		button.name = "Category_"+value
-		categories.add_child(button)
+	categories = OptionButton.new()
+	categories.name = "ObjectCategory"
+	categories.custom_minimum_size = Vector2(140,48)
+	categories.fit_to_longest_item = false
+	categories.tooltip_text = GameText.message("Objects")
+	EditorStyle.apply(categories); EditorStyle.popup(categories.get_popup())
+	top.add_child(categories)
+	categories.item_selected.connect(func(index: int) -> void:
+		category = str(categories.get_item_metadata(index)); page = 0; _tiles())
 	var snapping := OptionButton.new()
 	snapping.name = "ObjectSnap"
 	snapping.fit_to_longest_item = false
@@ -140,10 +143,16 @@ func choose(kind: String) -> void:
 func _tiles() -> void:
 	if tiles == null or not is_visible_in_tree(): return
 	if category not in ["All","Recent"] and CreatorCatalog.filtered(category,"",[],biome).is_empty(): category = "All"; page = 0
-	for button: Button in categories.get_children(): button.visible = button.text in ["All","Recent"] or not CreatorCatalog.filtered(button.text,"",[],biome).is_empty()
-	if _styled_category != category:
-		_styled_category = category
-		for button: Button in categories.get_children(): EditorStyle.card(button,button.text==category)
+	var category_key: Array = [biome,TranslationServer.get_locale()]
+	if _category_key != category_key:
+		_category_key = category_key
+		categories.clear()
+		for value: String in ["All","Recent"]+CreatorCatalog.CATEGORIES:
+			if value not in ["All","Recent"] and CreatorCatalog.filtered(value,"",[],biome).is_empty(): continue
+			categories.add_item(GameText.message(value))
+			categories.set_item_metadata(categories.item_count-1,value)
+	for index: int in range(categories.item_count):
+		if categories.get_item_metadata(index) == category: categories.select(index)
 	var entries: Array = CreatorCatalog.filtered(category,"",recent,biome)
 	page = clampi(page,0,maxi(0,(entries.size()-1)/page_size))
 	previous.visible=true; previous.disabled=page<=0

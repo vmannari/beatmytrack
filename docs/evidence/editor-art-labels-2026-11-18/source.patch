@@ -1,0 +1,302 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index c8c011d00bb28fd8c497197968b99d8673cee7ef..ecc4de2cf8e8285368bc2c8342e7481cb9f9a280 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ART-LABELS-20261118 -->
++## Original editor category artwork and quieter footer restored (2026-11-18)
++AL01-AL02 restore the original illustrated road/terrain-stack/tree category icons on the owner-preferred left rail, superseding monoline replacements. Routine road instructions no longer occupy the footer; tool/category names stay readable and normal tools use one 64-unit row. Explicit camera/hint/error feedback and preparation/Retry remain. Compact art fits above captions. Native503/0 per desktop renderer, parser598/0, 21 before/after views and six stable source/asset inputs pass. Initial hidden-label geometry failures and unsuccessful eager sizing remain recorded; resetting hidden feedback to its themed minimum resolves them without changing bounds assertions. Existing art, object workflows, geometry, persistence and concurrent work/index are preserved with an exact private checkpoint. Android/player and prior broader findings remain; no owner-save/process, service mutation, confirmed import/export or deployment action. Standard retention, no task pin. [Changes, views and validation](docs/EDITOR_ART_LABELS_2026_11_18.md).
++<!-- /EDITOR-ART-LABELS-20261118 -->
++
+ <!-- PROFILE-PICTURE-BACKGROUND-20261118 -->
+ ## Profile car pictures restore before display and on resume (2026-11-18)
+ PCB01-PCB03 remove the foreground-only saved-PNG gate and restore only the selected correctly keyed picture before the header's first draw and directly on focus/resume. Queued/in-flight duplicate reads retire; remaining pictures stay asynchronous. Captures retain foreground/idle policy and race/loading exclusions remain. Focused22/0 headless and23/0 per desktop renderer, startup/shared16/0 per renderer, equipped45/0 Compatibility and parser598/0 pass. Exact task-start App controls fail the four intended first-picture/resume assertions; former read-gate controls fail two. Desktop saved restores sample2–5.2ms; no Android latency claim. Native placeholder/restored views, initial fixture/verifier findings and a reversible private source checkpoint are retained. Preceding/concurrent work and shared index are preserved; standard retention, no task pin. Reload/owner/physical-device acceptance remains; no device test, owner-save/process, live service, export or deployment action. [Changes, commands, views and limits](docs/PROFILE_PICTURE_BACKGROUND_2026_11_18.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index 686d406f56db26cb07ace0bc412cec1c3e6830d2..b9efed094b6297b8ebb13e7041de7dd976cdf0b6 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ART-LABELS-20261118 -->
++## Original editor category artwork and quieter footer restored (2026-11-18)
++AL01-AL02 restore the original illustrated road/terrain-stack/tree category icons on the owner-preferred left rail, superseding monoline replacements. Routine road instructions no longer occupy the footer; tool/category names stay readable and normal tools use one 64-unit row. Explicit camera/hint/error feedback and preparation/Retry remain. Compact art fits above captions. Native503/0 per desktop renderer, parser598/0, 21 before/after views and six stable source/asset inputs pass. Initial hidden-label geometry failures and unsuccessful eager sizing remain recorded; resetting hidden feedback to its themed minimum resolves them without changing bounds assertions. Existing art, object workflows, geometry, persistence and concurrent work/index are preserved with an exact private checkpoint. Android/player and prior broader findings remain; no owner-save/process, service mutation, confirmed import/export or deployment action. Standard retention, no task pin. [Changes, views and validation](docs/EDITOR_ART_LABELS_2026_11_18.md).
++<!-- /EDITOR-ART-LABELS-20261118 -->
++
+ <!-- PROFILE-PICTURE-BACKGROUND-20261118 -->
+ ## Profile car pictures restore before display and on resume (2026-11-18)
+ PCB01-PCB03 remove the foreground-only saved-PNG gate and restore only the selected correctly keyed picture before the header's first draw and directly on focus/resume. Queued/in-flight duplicate reads retire; remaining pictures stay asynchronous. Captures retain foreground/idle policy and race/loading exclusions remain. Focused22/0 headless and23/0 per desktop renderer, startup/shared16/0 per renderer, equipped45/0 Compatibility and parser598/0 pass. Exact task-start App controls fail the four intended first-picture/resume assertions; former read-gate controls fail two. Desktop saved restores sample2–5.2ms; no Android latency claim. Native placeholder/restored views, initial fixture/verifier findings and a reversible private source checkpoint are retained. Preceding/concurrent work and shared index are preserved; standard retention, no task pin. Reload/owner/physical-device acceptance remains; no device test, owner-save/process, live service, export or deployment action. [Changes, commands, views and limits](docs/PROFILE_PICTURE_BACKGROUND_2026_11_18.md).
+diff --git a/docs/EDITOR_ART_LABELS_2026_11_18.md b/docs/EDITOR_ART_LABELS_2026_11_18.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..994996d96434a987b80ea51dcb710ed9bea594ee
+--- /dev/null
++++ b/docs/EDITOR_ART_LABELS_2026_11_18.md
+@@ -0,0 +1,45 @@
++# Illustrated category icons and quieter footer — 18 November 2026
++
++The owner's marked screenshot rejects the monoline replacements for the original side-menu artwork and the persistent instruction line above the road palette. Keep the left rail and the necessary category/tool names.
++
++| ID | Change | Acceptance |
++|---|---|---|
++| AL01 | Reconnect the existing road, surfaces and objects PNG illustrations | Original coloured road, terrain-stack and tree/object artwork on the left; category captions and selected states remain; existing assets unchanged |
++| AL02 | Remove routine guidance from the footer | Idle, preview, library and surface states have no persistent instruction row; normal tool footer is 64 logical units; temporary camera feedback, explicit hints, preparation status and save-error/Retry remain available |
++
++Two runtime components change: `editor_button.gd` registers the existing surfaces illustration and fits compact category art above its caption; `editor_layout.gd` selects the original category assets and shows text feedback only when relevant to an active action/error. Loading can show its existing preparation status without repeating general road instructions. Header, left rail placement, tool captions, material previews, object workflows, input, history, geometry and persistence keep their existing implementations.
++
++This supersedes EF03's monoline category direction and the earlier persistent road-guidance row. The original assets are reused; no raster editing, new artwork or dependencies are needed. No new player-facing strings or localization changes.
++
++Native review uses an actual blank new track matching the owner's screenshot, road preview, short-screen expanded library, surface tools, explicit camera intent and a simulated save failure. It uses disposable offline storage and verifies no document/history changes from tool navigation. Device and player acceptance remain separate from desktop captures. Existing geometry, localization and render-transition findings are retained.
++
++Validation, views and the exact task checkpoint are recorded below.
++
++## Actual validation and delivery
++
++| Check | Result |
++|---|---|
++| Actual offline App, Compatibility | 503 checks / 0 failures |
++| Actual offline App, desktop Mobile | 503 checks / 0 failures |
++| Production parsing | 598 scripts / 0 failures |
++| Source/asset fence | Six unchanged final inputs across review: two runtime sources, native fixture and three reused PNGs |
++| Native views | 21 canonical views: one preceding native before and ten after views per desktop renderer |
++
++Review sizes: 1280×720 and 960×432. States: actual blank new track, curve preview, expanded object library, surface tools and simulated save error. Category buttons are clicked through the actual GUI; drawing resources/captions, viewport bounds, normal 64-unit footer, absence of persistent guidance, explicit camera feedback and save-error/Retry are checked. Tool changes leave the document and history exact. No physical Android, cutout/dp, performance or real-player validation is claimed.
++
++The initial native review retained eight failures because the now-hidden feedback Label kept legacy geometry instead of its compact themed size. Eager sizing before theme/layout completion did not resolve them. Resetting hidden feedback to its current themed minimum in layout does; existing single-line and bounds assertions remain unchanged. Both failed logs/reports are retained in `validation/initial-hidden-label` and `validation/second-hidden-label`.
++
++Commands ran serially through `.tmp/editor-art-labels-20261118/validate.ps1` using pinned Godot 4.7.2:
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/review_editor_art_labels_2026_11_18.gd -Graphical -RenderingMethod gl_compatibility -CommandTimeoutSeconds 240
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/review_editor_art_labels_2026_11_18.gd -Graphical -RenderingMethod mobile -CommandTimeoutSeconds 240
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_shipping_parse.gd -CommandTimeoutSeconds 180
++python .tmp/editor-art-labels-20261118/finalize.py
++python scripts/checkpoint_editor_art_labels.py
++python .tmp/editor-art-labels-20261118/verify_artifacts.py
++```
++
++[Before: monoline categories and routine road guidance](evidence/editor-art-labels-2026-11-18/before/01-road-960x540.png). This copied preceding review uses a closed track; it is not a matched blank-track/device control. [After: original icons, blank new track and one footer row](evidence/editor-art-labels-2026-11-18/gl_compatibility/01-new-road-1280x720.png), [compact library](evidence/editor-art-labels-2026-11-18/gl_compatibility/03-library-960x432.png), [surfaces](evidence/editor-art-labels-2026-11-18/gl_compatibility/04-surfaces-1280x720.png), [save-error feedback](evidence/editor-art-labels-2026-11-18/gl_compatibility/05-save-error-1280x720.png).
++
++[Delivery](evidence/editor-art-labels-2026-11-18/delivery.json), [image hashes](evidence/editor-art-labels-2026-11-18/native-images.json), [source checkpoint](evidence/editor-art-labels-2026-11-18/source-checkpoint.json) and [reversible patch](evidence/editor-art-labels-2026-11-18/source.patch) record the task scope and limits. The shared Git index and preceding/concurrent work are preserved. Wrapper standard retention applies; recent/protected build data is not force-deleted and no task pin is added.
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index 86fb0dc91abd1924321e91eb1f82cfd70adaf57f..ae5a3972baf216405d330ae21130cefc31a593b7 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ART-LABELS-20261118 -->
++## Original editor category artwork and quieter footer restored (2026-11-18)
++AL01-AL02 restore the original illustrated road/terrain-stack/tree category icons on the owner-preferred left rail, superseding monoline replacements. Routine road instructions no longer occupy the footer; tool/category names stay readable and normal tools use one 64-unit row. Explicit camera/hint/error feedback and preparation/Retry remain. Compact art fits above captions. Native503/0 per desktop renderer, parser598/0, 21 before/after views and six stable source/asset inputs pass. Initial hidden-label geometry failures and unsuccessful eager sizing remain recorded; resetting hidden feedback to its themed minimum resolves them without changing bounds assertions. Existing art, object workflows, geometry, persistence and concurrent work/index are preserved with an exact private checkpoint. Android/player and prior broader findings remain; no owner-save/process, service mutation, confirmed import/export or deployment action. Standard retention, no task pin. [Changes, views and validation](EDITOR_ART_LABELS_2026_11_18.md).
++<!-- /EDITOR-ART-LABELS-20261118 -->
++
+ <!-- PROFILE-PICTURE-BACKGROUND-20261118 -->
+ ## Profile car pictures restore before display and on resume (2026-11-18)
+ PCB01-PCB03 remove the foreground-only saved-PNG gate and restore only the selected correctly keyed picture before the header's first draw and directly on focus/resume. Queued/in-flight duplicate reads retire; remaining pictures stay asynchronous. Captures retain foreground/idle policy and race/loading exclusions remain. Focused22/0 headless and23/0 per desktop renderer, startup/shared16/0 per renderer, equipped45/0 Compatibility and parser598/0 pass. Exact task-start App controls fail the four intended first-picture/resume assertions; former read-gate controls fail two. Desktop saved restores sample2–5.2ms; no Android latency claim. Native placeholder/restored views, initial fixture/verifier findings and a reversible private source checkpoint are retained. Preceding/concurrent work and shared index are preserved; standard retention, no task pin. Reload/owner/physical-device acceptance remains; no device test, owner-save/process, live service, export or deployment action. [Changes, commands, views and limits](PROFILE_PICTURE_BACKGROUND_2026_11_18.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index 7234bf8d8b009daab64adbcdf9ea9e5de46e4ced..0dff97f63ef48ac7acde8fd6e35082167758e4b3 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-ART-LABELS-20261118 -->
++## Original editor category artwork and quieter footer restored (2026-11-18)
++AL01-AL02 restore the original illustrated road/terrain-stack/tree category icons on the owner-preferred left rail, superseding monoline replacements. Routine road instructions no longer occupy the footer; tool/category names stay readable and normal tools use one 64-unit row. Explicit camera/hint/error feedback and preparation/Retry remain. Compact art fits above captions. Native503/0 per desktop renderer, parser598/0, 21 before/after views and six stable source/asset inputs pass. Initial hidden-label geometry failures and unsuccessful eager sizing remain recorded; resetting hidden feedback to its themed minimum resolves them without changing bounds assertions. Existing art, object workflows, geometry, persistence and concurrent work/index are preserved with an exact private checkpoint. Android/player and prior broader findings remain; no owner-save/process, service mutation, confirmed import/export or deployment action. Standard retention, no task pin. [Changes, views and validation](EDITOR_ART_LABELS_2026_11_18.md).
++<!-- /EDITOR-ART-LABELS-20261118 -->
++
+ <!-- EDITOR-CATEGORY-RAIL-20261117 -->
+ ## Previous editor category menu restored (2026-11-17)
+ EN01-EN02 restore the owner-preferred left Road/Surfaces/Objects icon-and-caption menu, superseding MW01's rejected footer tabs. Context actions centre across the full footer and Fit view avoids the rail. Standard 86x76 cards retain their appearance; short landscapes use whole-unit heights and compact glyphs above the 48-unit target floor. Object Done/Add more, secondary selectors and thin right options remain. Native513/0 per desktop renderer and parser598/0 pass across 1280x720,960x540,960x432; 28 before/after views retained. Initial two one-pixel rounding failures are preserved with their fix. Stable source fence, exact private checkpoint and standard retention preserve concurrent work/index. Android/player and earlier geometry/localization/render-transition acceptance remain; no owner-save/process, live service, confirmed import/export or deployment action. [Changes, views and validation](EDITOR_CATEGORY_RAIL_2026_11_17.md).
+diff --git a/game/editor/editor_button.gd b/game/editor/editor_button.gd
+index 1e3d60ef0d0b81195a60f97dbcb29fea3f7e8cb5..3364df5063603afa38bdf8710079665018c14d10 100644
+--- a/game/editor/editor_button.gd
++++ b/game/editor/editor_button.gd
+@@ -10,6 +10,7 @@ const ILLUSTRATIONS: Dictionary = {
+ 	"hairpin": preload("res://assets/editor/hairpin.png"),
+ 	"bridge": preload("res://assets/editor/bridge.png"),
+ 	"objects": preload("res://assets/editor/objects.png"),
++	"surfaces": preload("res://assets/editor/surfaces.png"),
+ }
+ 
+ const MATERIAL_PREVIEW = preload("res://editor/surface_thumbnail.gd")
+@@ -157,6 +158,7 @@ func _draw() -> void:
+ 	elif ILLUSTRATIONS.has(glyph):
+ 		var illustration: Texture2D = ILLUSTRATIONS[glyph]
+ 		var bounds := Vector2(36,36) if horizontal else Vector2(size.x-8,48)
++		if compact and glyph in ["road","surfaces","objects"]: bounds.y = 40
+ 		var image_size: Vector2 = illustration.get_size()
+ 		var fitted_size: Vector2 = image_size * minf(bounds.x/image_size.x,bounds.y/image_size.y)
+ 		draw_texture_rect(illustration,Rect2(center-fitted_size*0.5,fitted_size),false,Color(1,1,1,0.35 if disabled else 1.0))
+diff --git a/game/editor/editor_layout.gd b/game/editor/editor_layout.gd
+index 7b2afa394f36612a05e28c57332f3da93498b13c..7796c2efd15188d244dbcd7db1e44782547bbfea 100644
+--- a/game/editor/editor_layout.gd
++++ b/game/editor/editor_layout.gd
+@@ -135,7 +135,7 @@ static func install(editor: Node, overlay: Control) -> void:
+ 	column.add_child(workspace)
+ 	for key: String in editor.editor_state.mode_buttons:
+ 		var button: EditorButton = editor.editor_state.mode_buttons[key]
+-		button.glyph = {"road":"road_nav","paint":"surface","objects":"objects_nav"}[key]
++		button.glyph = {"road":"road","paint":"surfaces","objects":"objects"}[key]
+ 		EditorStyle.card(button)
+ 	var tool_column := VBoxContainer.new()
+ 	tool_column.name = "EditorToolContent"
+@@ -283,9 +283,11 @@ static func arrange(editor: Node) -> void:
+ 	var dock: PanelContainer = editor.mount.find_child("EditorToolDock",true,false)
+ 	var header: PanelContainer = editor.mount.find_child("EditorTopBar",true,false)
+ 	if overlay == null or dock == null or header == null: return
+-	var picker: bool = editor.editor_state.object_browser.visible
+ 	var heading: Control = dock.find_child("EditorDockHeading",true,false)
+-	heading.visible = (not picker and editor.editor_state.canvas.mode == "road") or editor.editor_state.canvas.navigation_override or editor.editor_state.hint_active or editor.editor_state.save_error != OK or editor.editor_state.loading.visible
++	var feedback: bool = editor.editor_state.canvas.navigation_override or editor.editor_state.hint_active or editor.editor_state.save_error != OK
++	editor.editor_state.status.visible = feedback
++	if not feedback: editor.editor_state.status.reset_size()
++	heading.visible = feedback or editor.editor_state.loading.visible
+ 	var height: float = dock.get_combined_minimum_size().y
+ 	dock.offset_top = -12-height
+ 	var rail: Control = editor.mount.find_child("EditorRailPanel",true,false)
+diff --git a/game/tests/review_editor_art_labels_2026_11_18.gd b/game/tests/review_editor_art_labels_2026_11_18.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3988bca605fe0fc3174d13881badc0f199e6032
+--- /dev/null
++++ b/game/tests/review_editor_art_labels_2026_11_18.gd
+@@ -0,0 +1,62 @@
++extends "res://tests/test_editor_workflows_2026_11_17.gd"
++## Focused native appearance review; disposable offline document/storage only.
++func fixture() -> void:
++	if is_instance_valid(app.canvas) and is_instance_valid(app.editor_world): await settle()
++	app.canvas = null; app.editor_pending_tools.clear(); app.editor_view.clear()
++	app.history.clear(); app.redo_history.clear(); app.editor_saved_snapshot.clear()
++	var doc: Dictionary = TrackDocument.create_blank()
++	doc.id = "art_labels_review"; doc["automatic_scenery"] = false
++	app.document = doc
++	await app._show_screen("create"); await settle(); await frames(8)
++	app.canvas.fit(); await frames(4)
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-art-labels-2026-11-18/"+RenderingServer.get_current_rendering_method())
++	DirAccess.make_dir_recursive_absolute(out)
++
++func art_and_footer() -> void:
++	if app.editor_status.size.y > 28:
++		print("FEEDBACK_GEOMETRY ",{"size":app.editor_status.size,"minimum":app.editor_status.get_combined_minimum_size(),"visible":app.editor_status.is_visible_in_tree()})
++	bounds()
++	for key: String in ["road","paint","objects"]:
++		var button: EditorButton = app.editor_mode_buttons[key]
++		var expected: String = {"road":"road","paint":"surfaces","objects":"objects"}[key]
++		check(button.glyph == expected and EditorButton.ILLUSTRATIONS.has(expected),"category uses original illustrated artwork: "+key)
++		var texture: Texture2D = EditorButton.ILLUSTRATIONS[expected]
++		check(texture.get_width() > 0 and texture.get_height() > 0,"category illustration is loaded: "+key)
++		var caption: Label = button.find_child("ToolCaption",true,false)
++		check(caption != null and caption.is_visible_in_tree(),"category name stays visible: "+key)
++	var heading: Control = app.root_ui.find_child("EditorDockHeading",true,false)
++	check(not heading.visible and not app.editor_status.is_visible_in_tree(),"normal tools have no persistent instruction row")
++	if not app.object_browser.visible:
++		var dock: Control = app.root_ui.find_child("EditorToolDock",true,false)
++		check(dock.size.y <= 64,"normal tools use a single compact footer row")
++
++func workflow_reviews() -> void:
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,432)]:
++		root.size = dimensions; root.content_scale_size = dimensions
++		await fixture(); art_and_footer()
++		await shot("01-new-road-"+str(dimensions.x)+"x"+str(dimensions.y))
++		var initial: Dictionary = app.document.duplicate(true)
++		app.canvas.choose_piece("curve"); await frames(8); art_and_footer()
++		await shot("02-road-preview-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await click_named("EditorObjects"); await frames(8); art_and_footer()
++		await shot("03-library-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await click_named("EditorSurface"); await frames(8); art_and_footer()
++		await shot("04-surfaces-"+str(dimensions.x)+"x"+str(dimensions.y))
++		check(app.document == initial and app.history.is_empty(),"visual/tool changes do not author document content")
++		await click_named("EditorMoveView"); await frames(6)
++		check(app.canvas.navigation_override and app.editor_status.is_visible_in_tree(),"explicit camera mode retains its temporary feedback")
++		await click_named("EditorMoveView"); await frames(6); art_and_footer()
++		app.editor_save_error = ERR_FILE_CANT_WRITE
++		app.editor_save_message = "Could not save: fixture failure"
++		app._build_editor_tools(); await frames(6)
++		check(app.editor_status.is_visible_in_tree() and app.editor_save_button.is_visible_in_tree(),"save failure retains its message and Retry action")
++		check(app.editor_status.text == app.editor_save_message,"save failure is not replaced with general instructions")
++		await shot("05-save-error-"+str(dimensions.x)+"x"+str(dimensions.y))
++		app.editor_save_error = OK; app.editor_save_message = ""; app._build_editor_tools(); await frames(6)
++		art_and_footer()
++
++func command_reviews() -> void:
++	pass
++
++func object_flow() -> void:
++	pass
+diff --git a/scripts/checkpoint_editor_art_labels.py b/scripts/checkpoint_editor_art_labels.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..377074e3ec6c3399503b72644ac7c3c5795e4965
+--- /dev/null
++++ b/scripts/checkpoint_editor_art_labels.py
+@@ -0,0 +1,78 @@
++"""Byte-exact private AL01-AL02 source checkpoint; no shared index writes."""
++from pathlib import Path
++import hashlib
++import json
++import re
++import subprocess
++
++ROOT = Path(__file__).resolve().parents[1]
++WORK = ROOT / ".tmp/editor-art-labels-20261118"
++OUT = ROOT / "docs/evidence/editor-art-labels-2026-11-18"
++MARKER = "EDITOR-ART-LABELS-20261118"
++TRACKERS = ["AGENTS.md", "DEVELOPMENT_STATUS.md", "docs/PHASE_0_PLAN.md", "docs/track_editor_ux_plan.md"]
++digest = lambda data: hashlib.sha256(data).hexdigest()
++before, after = {}, {}
++for original in (WORK / "before").rglob("*"):
++    if not original.is_file():
++        continue
++    name = original.relative_to(WORK / "before").as_posix()
++    data = (ROOT / name).read_bytes()
++    if data != original.read_bytes():
++        before[name], after[name] = original.read_bytes(), data
++for name in TRACKERS:
++    after[name] = (ROOT / name).read_bytes()
++    pattern = (r"<!-- " + MARKER + r" -->\r?\n.*?<!-- /" + MARKER + r" -->\r?\n(?:\r?\n)?").encode()
++    before[name], count = re.subn(pattern, b"", after[name], flags=re.S)
++    assert count == 1, name
++for name in ["game/tests/review_editor_art_labels_2026_11_18.gd", "docs/EDITOR_ART_LABELS_2026_11_18.md", "scripts/checkpoint_editor_art_labels.py"]:
++    after[name] = (ROOT / name).read_bytes()
++uid = "game/tests/review_editor_art_labels_2026_11_18.gd.uid"
++if (ROOT / uid).exists():
++    after[uid] = (ROOT / uid).read_bytes()
++
++private = (WORK / "source-checkpoint-delivery").resolve()
++assert private.is_relative_to(WORK.resolve()) and not private.exists()
++private.mkdir(parents=True)
++index = digest((ROOT / ".git/index").read_bytes())
++
++def git(*args):
++    result = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol", *args], cwd=private, capture_output=True)
++    assert result.returncode == 0, result.stderr.decode(errors="replace")
++    return result.stdout
++
++def write(files):
++    for name, data in files.items():
++        path = private / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(data)
++
++git("init", "--quiet")
++git("config", "user.name", "Local source checkpoint")
++git("config", "user.email", "checkpoint@invalid.local")
++write(before)
++git("add", "--all")
++git("commit", "--quiet", "-m", "Before original category art and footer copy refinement")
++write(after)
++git("add", "--all")
++patch = git("diff", "--cached", "--binary", "--full-index", "HEAD")
++(OUT / "source.patch").write_bytes(patch)
++git("apply", "--check", "--reverse", str(OUT / "source.patch"))
++git("apply", "--reverse", "--whitespace=error", str(OUT / "source.patch"))
++for name in after:
++    path = private / name
++    assert path.read_bytes() == before[name] if name in before else not path.exists(), name
++git("apply", "--whitespace=error", str(OUT / "source.patch"))
++for name, data in after.items():
++    assert (private / name).read_bytes() == data, name
++git("diff", "--cached", "--check")
++git("commit", "--quiet", "-m", "AL01-AL02 illustrated categories and quieter tool footer")
++assert digest((ROOT / ".git/index").read_bytes()) == index
++receipt = {
++    "files": {name: {"before_sha256": digest(before[name]) if name in before else None, "sha256": digest(data)} for name, data in sorted(after.items())},
++    "forward_byte_exact": True, "reverse_byte_exact": True,
++    "shared_index_unchanged_during_checkpoint": True,
++    "private_commit": git("rev-parse", "HEAD").decode().strip(), "patch_sha256": digest(patch),
++    "scope": "AL01-AL02: Original illustrated side categories and no persistent road instruction row. Necessary captions, temporary feedback, errors and other workflows preserved."
++}
++(OUT / "source-checkpoint.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
++print(json.dumps({key: value for key, value in receipt.items() if key != "files"}, indent=2))

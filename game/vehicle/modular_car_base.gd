@@ -15,7 +15,7 @@ static func build_revision(id: String) -> String:
 	return str(revisions.get(id,""))
 
 static func path_for(car: CarVisual) -> String:
-	return DIRECTORY.path_join("%s_%s_%s.scn" % [car.model_id,"simple" if car.simple_model else "full","editable" if car.editable_kits else "fixed"])
+	return DIRECTORY.path_join("%s_simple_%s.scn" % [car.model_id,"editable" if car.editable_kits else "fixed"])
 
 static func key_for(car: CarVisual) -> Array:
 	var config: HandlingConfig = VehicleCatalog.config(car.model_id)

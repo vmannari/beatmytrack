@@ -12,11 +12,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from .appearance_routes import owner_for_write
+from .board_reads import PINNED_FIELDS, BoardDB, board_manifest
 from .contracts import compatible_physics_versions, vehicle_build_contract
 from .identity_models import Player
 from .middleware import ParsedJSONRoute
 from .rivalry_models import RivalryArchivedBest, RivalryBest, RivalryGroup, RivalryMember, RivalryTicket
-from .runs import PINNED_FIELDS, BoardDB, _ticket_payload, board_manifest
+from .runs import _ticket_payload
 from .test_population import check_scope, contract_scope
 from .track_models import (
     Board,

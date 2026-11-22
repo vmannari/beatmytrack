@@ -22,12 +22,12 @@ func show_state(values: Dictionary, is_selected: bool, property: String) -> void
 	alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_theme_constant_override("separation",6)
 	if state.has("mode") and editing == "":
-		var select: Button = _action("Select","multi_select",func() -> void: _edit("mode","objects"),"ObjectSelectMode",state.mode == "objects")
-		var place: Button = _action("Place","place_single",func() -> void: _edit("mode","place"),"ObjectPlaceMode",state.mode != "objects")
-		select.custom_minimum_size.x = 62
-		place.custom_minimum_size.x = 62
-		place.disabled = selected and bool(state.get("multiple",false))
-		place.tooltip_text = "Place" if not selected else "Copy"
+		if not selected and state.mode == "objects": return
+		if selected and not bool(state.get("multiple",false)):
+			var more: Button = _action("Add more","place_single",func() -> void: _edit("mode","place"),"ObjectPlaceMode")
+			more.custom_minimum_size.x = 82
+		var done: Button = _action("Done","confirm",func() -> void: _edit("mode","objects"),"ObjectSelectMode")
+		done.custom_minimum_size.x = 64
 	if editing in ["scale","rotation","span"]: _adjustment()
 	else: _overview()
 
@@ -36,6 +36,7 @@ func _action(caption: String, glyph: String, action: Callable, node_name: String
 	var button: Button = EditorButton.make(caption,glyph,func() -> void:
 		if revision == _revision: action.call(),chosen)
 	button.name = node_name
+	button.custom_minimum_size = Vector2(64,56)
 	button.focus_mode = Control.FOCUS_ALL
 	EditorStyle.quiet(button,chosen)
 	add_child(button)
@@ -72,9 +73,18 @@ func _overview() -> void:
 	orientation.disabled = automatic
 	orientation.tooltip_text = "Orientation follows the run automatically." if automatic else "Orientation"
 	if not selected and kind in CreatorCatalog.LINES:
+		var placement := OptionButton.new()
+		placement.name = "ObjectPlacement"
+		placement.custom_minimum_size = Vector2(108,56)
+		placement.tooltip_text = GameText.message("Place")
+		EditorStyle.apply(placement)
 		for pair: Array in [["single","Single","place_single"],["line","Line","place_line"],["curve","Curve","place_curve"],["road edge","Road edge","place_edge"]]:
-			var value: String = pair[0]
-			_action(pair[1],pair[2],func() -> void: _edit("placement",value),"Placement_"+value.replace(" ","_"),state.get("placement","single") == value)
+			placement.add_item(GameText.message(pair[1]))
+			if state.get("placement","single") == pair[0]: placement.select(placement.item_count-1)
+		var revision: int = _revision
+		placement.item_selected.connect(func(index: int) -> void:
+			if revision == _revision: _edit("placement",["single","line","curve","road edge"][index]))
+		add_child(placement)
 	if selected and kind == "speed_bump" and not multiple:
 		_action("Fit road","snap",func() -> void: fit_requested.emit(),"FitRoadWidth")
 	if kind == "container" and not multiple:

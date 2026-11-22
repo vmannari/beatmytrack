@@ -1,0 +1,479 @@
+{
+  "closest_visible_triangle_count": {
+    "before": 23096,
+    "after": 22800
+  },
+  "normal_measurements": {
+    "bonnet_geometry_identical": true,
+    "samples_per_model": 1010,
+    "p95_normal_slope_change_degrees": [
+      0.5435468819814792,
+      0.2592728249211314
+    ],
+    "p99_normal_slope_change_degrees": [
+      1.072942413564031,
+      0.9214297145349541
+    ]
+  },
+  "visible_background_measurements": {
+    "outer lamp at an angle": {
+      "before_after_background_pixels": [
+        156,
+        0
+      ],
+      "view": "nose-close",
+      "pixel_bounds": [
+        1041,
+        529,
+        1049,
+        565
+      ]
+    },
+    "near lamp at a low angle": {
+      "before_after_background_pixels": [
+        0,
+        0
+      ],
+      "view": "nose-low",
+      "pixel_bounds": [
+        1116,
+        501,
+        1152,
+        547
+      ]
+    },
+    "other lamp at a low angle": {
+      "before_after_background_pixels": [
+        287,
+        56
+      ],
+      "view": "nose-low",
+      "pixel_bounds": [
+        469,
+        505,
+        485,
+        559
+      ]
+    },
+    "lower intake": {
+      "before_after_background_pixels": [
+        1083,
+        0
+      ],
+      "view": "front",
+      "pixel_bounds": [
+        568,
+        750,
+        1035,
+        766
+      ]
+    },
+    "outer air duct": {
+      "before_after_background_pixels": [
+        233,
+        0
+      ],
+      "view": "nose-close",
+      "pixel_bounds": [
+        493,
+        804,
+        548,
+        835
+      ]
+    },
+    "cowl near corner": {
+      "before_after_background_pixels": [
+        185,
+        0
+      ],
+      "view": "cabin-left",
+      "pixel_bounds": [
+        487,
+        660,
+        581,
+        685
+      ]
+    },
+    "cowl far edge": {
+      "before_after_background_pixels": [
+        141,
+        0
+      ],
+      "view": "cabin-left",
+      "pixel_bounds": [
+        316,
+        518,
+        344,
+        550
+      ]
+    },
+    "side glass rear edge": {
+      "before_after_background_pixels": [
+        5,
+        0
+      ],
+      "view": "cabin-left",
+      "pixel_bounds": [
+        1099,
+        590,
+        1126,
+        635
+      ]
+    },
+    "roof join left": {
+      "before_after_background_pixels": [
+        9,
+        7
+      ],
+      "view": "front",
+      "pixel_bounds": [
+        647,
+        391,
+        658,
+        411
+      ]
+    },
+    "roof join right": {
+      "before_after_background_pixels": [
+        20,
+        11
+      ],
+      "view": "front",
+      "pixel_bounds": [
+        938,
+        391,
+        954,
+        415
+      ]
+    },
+    "inboard rear wheel": {
+      "before_after_background_pixels": [
+        582,
+        0
+      ],
+      "view": "rear-low",
+      "pixel_bounds": [
+        904,
+        712,
+        947,
+        756
+      ]
+    },
+    "tail shelf": {
+      "before_after_background_pixels": [
+        19,
+        1
+      ],
+      "view": "rear-low",
+      "pixel_bounds": [
+        1068,
+        408,
+        1086,
+        425
+      ]
+    }
+  },
+  "scope": "Stock Super Rally, both desktop renderers, editable Garage and fixed race",
+  "checks": {
+    "bake-coarse": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/publish_coarse.gd",
+        "--headless",
+        "--",
+        "--vehicle=super_rally"
+      ],
+      "result": "COARSE_BAKE super_rally resources=5"
+    },
+    "normal-live": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://tests/test_super_rally_surface_normals.gd",
+        "--headless"
+      ],
+      "result": "SUPER_RALLY_NORMALS 16 checks, 0 failures"
+    },
+    "fit-live": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/fit.gd",
+        "--headless",
+        "--",
+        "--production"
+      ],
+      "result": "CHALLENGER_HOOD_FITTING 72 checks, 0 failures, maximum_mm=0.98919868469238"
+    },
+    "live-trunk": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/live-trunk.gd",
+        "--headless"
+      ],
+      "result": "TRUNK_SEAMS {\"checks\":4,\"failures\":0,\"simple\":{\"gap_mm\":[0.913619995117188,3.33690643310547],\"half_width_maximum_error_mm\":0.0353031512349844,\"misses\":0,\"samples\":80}}"
+    },
+    "prepared-final": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/verify_prepared.gd",
+        "--headless"
+      ],
+      "result": "PREPARED_ASSETS 41 resources; 233 checks, 0 failures"
+    },
+    "modules": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://tests/test_modular_car_assets.gd",
+        "--headless",
+        "--",
+        "--all-kits",
+        "--vehicle=super_rally"
+      ],
+      "result": "MODULAR_CAR_ASSETS: 1434 checks, 0 failures"
+    },
+    "kit-fit": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://tests/test_super_rally_c3_kits.gd",
+        "--headless"
+      ],
+      "result": "SUPER_RALLY_C3_KITS: 316 checks, 0 failures"
+    },
+    "final-gl": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/review.gd",
+        "--rendering-method",
+        "gl_compatibility"
+      ],
+      "result": "SUPER_RALLY_ANGLES 22800 visible triangles, 25 images"
+    },
+    "final-mobile": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/review.gd",
+        "--rendering-method",
+        "mobile"
+      ],
+      "result": "SUPER_RALLY_ANGLES 22800 visible triangles, 25 images"
+    },
+    "final-probe": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/diagnostics.gd",
+        "--rendering-method",
+        "gl_compatibility"
+      ],
+      "result": "SUPER_RALLY_ANGLES 22800 triangles, 12 diagnostic images"
+    },
+    "native-reproduction": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://tests/bake_challenger_hellcat.gd",
+        "--headless",
+        "--",
+        "--dest=res://../build/super-rally-fit/reproduced"
+      ],
+      "result": "CHALLENGER_NATIVE_BAKE [\"simple\"]"
+    },
+    "stable-native": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/verify-reproduction.gd",
+        "--headless"
+      ],
+      "result": "IDENTICAL_MESHES 22"
+    },
+    "parser-final": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://tests/check_model_refinement_parse.gd",
+        "--headless"
+      ],
+      "result": "PRODUCTION_PARSE 619 scripts, 0 failures"
+    },
+    "app-gl-final": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/race.gd",
+        "--rendering-method",
+        "gl_compatibility",
+        "--",
+        "--vehicle=super_rally"
+      ],
+      "result": "CAR_SIMPLIFICATION_APP 10 checks, 0 failures"
+    },
+    "app-mobile": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../build/super-rally-fit/race.gd",
+        "--rendering-method",
+        "mobile",
+        "--",
+        "--vehicle=super_rally"
+      ],
+      "result": "CAR_SIMPLIFICATION_APP 10 checks, 0 failures"
+    },
+    "art": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://tests/bake_super_rally_art.gd",
+        "--rendering-method",
+        "gl_compatibility"
+      ],
+      "result": "SUPER_RALLY_ART: three native pictures saved"
+    },
+    "liveries": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://tests/bake_livery_previews.gd",
+        "--rendering-method",
+        "gl_compatibility",
+        "--",
+        "--vehicle=super_rally"
+      ],
+      "result": "LIVERY_PREVIEWS: 49 captures complete"
+    },
+    "catalogue": {
+      "command": [
+        "C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--script",
+        "res://../scripts/bake_garage_previews.gd",
+        "--rendering-method",
+        "gl_compatibility",
+        "--",
+        "--exclude-vehicle=compact",
+        "--exclude-vehicle=electric",
+        "--exclude-vehicle=kart",
+        "--exclude-vehicle=forklift",
+        "--exclude-vehicle=hovercraft"
+      ],
+      "result": "NATIVE_THUMBNAIL super_rally (2048, 512) 15e0d112e7d242a06f5dc3aa80ddc29dfa38f94ec4fdb796e66b74b7443cd20b"
+    }
+  },
+  "recipe_sha256": "1579204a2ad6519b9ceb0f8e393038a4ee70565b7dd29f69e7d2a9c7eb1688b2"
+}

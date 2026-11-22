@@ -1,6 +1,7 @@
 extends RefCounted
+const Strip = preload("res://editor/editor_icon_strip.gd")
 ## Editor presentation: a shared header, navigation rail and one contextual dock.
-## Authoring state and commands remain with App and EditorCanvas.
+## Authoring state and commands belong to the editor controller and EditorCanvas.
 
 static func _reset(control: Control) -> void:
 	control.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -8,7 +9,7 @@ static func _reset(control: Control) -> void:
 	control.size_flags_horizontal = Control.SIZE_FILL
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-static func install(app: Node, overlay: Control) -> void:
+static func install(editor: Node, overlay: Control) -> void:
 	var header := PanelContainer.new()
 	header.name = "EditorTopBar"
 	header.add_theme_stylebox_override("panel",EditorStyle.workspace_panel())
@@ -32,7 +33,7 @@ static func install(app: Node, overlay: Control) -> void:
 	document.custom_minimum_size = Vector2(200,48)
 	document.tooltip_text = GameText.message("Rename track")
 	EditorStyle.quiet(document)
-	document.pressed.connect(app._rename_track)
+	document.pressed.connect(editor.run_rename_track)
 	name_row.add_child(document)
 	name_label.reparent(document)
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -60,7 +61,7 @@ static func install(app: Node, overlay: Control) -> void:
 	var history: PanelContainer = overlay.get_node("EditorHistory")
 	history.reparent(row); _reset(history)
 	history.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	EditorStyle.quiet(app.editor_undo); EditorStyle.quiet(app.editor_redo)
+	EditorStyle.quiet(editor.editor_state.undo); EditorStyle.quiet(editor.editor_state.redo)
 	var old_view: Control = overlay.get_node("EditorViewControls")
 	var view := HBoxContainer.new()
 	view.name = "EditorViewControls"
@@ -78,18 +79,18 @@ static func install(app: Node, overlay: Control) -> void:
 	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	saved.reparent(actions); actions.move_child(saved,1)
 	# Publication is a document action; it does not need a disabled canvas slot.
-	var document_actions: Control = app.share_button.get_parent()
-	app.publish_button.reparent(document_actions)
-	document_actions.move_child(app.publish_button,3)
-	app.publish_button.custom_minimum_size = Vector2(0,48)
+	var document_actions: Control = editor.editor_state.share_button.get_parent()
+	editor.editor_state.publish_button.reparent(document_actions)
+	document_actions.move_child(editor.editor_state.publish_button,3)
+	editor.editor_state.publish_button.custom_minimum_size = Vector2(0,48)
 	for button: Control in actions.get_children():
 		if button is Button:
 			button.custom_minimum_size.y = 48
-			if button != app.test_button: EditorStyle.quiet(button)
+			if button != editor.editor_state.test_button: EditorStyle.quiet(button)
 			if button.name == "EditorSaveAction": button.custom_minimum_size.x = 64
 	var close: Button = overlay.get_node("CloseEditor")
 	close.reparent(actions); _reset(close); EditorStyle.quiet(close)
-	for button: Button in [app.editor_undo,app.editor_redo,close]: button.custom_minimum_size = Vector2(48,48)
+	for button: Button in [editor.editor_state.undo,editor.editor_state.redo,close]: button.custom_minimum_size = Vector2(48,48)
 	var dock := PanelContainer.new()
 	dock.name = "EditorToolDock"
 	dock.add_theme_stylebox_override("panel",EditorStyle.workspace_panel())
@@ -110,29 +111,45 @@ static func install(app: Node, overlay: Control) -> void:
 	title.add_theme_color_override("font_color",EditorStyle.INK)
 	heading.add_child(title)
 	title.hide()
-	app.editor_status.reparent(heading); _reset(app.editor_status)
-	app.editor_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	app.editor_status.custom_minimum_size = Vector2(0,22)
-	app.editor_status.autowrap_mode = TextServer.AUTOWRAP_OFF
-	app.editor_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	app.editor_status.clip_text = true
-	app.editor_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	app.editor_status.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	app.editor_status.add_theme_color_override("font_color",EditorStyle.MUTED)
+	editor.editor_state.status.reparent(heading); _reset(editor.editor_state.status)
+	editor.editor_state.status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	editor.editor_state.status.custom_minimum_size = Vector2(0,22)
+	editor.editor_state.status.autowrap_mode = TextServer.AUTOWRAP_OFF
+	editor.editor_state.status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	editor.editor_state.status.clip_text = true
+	editor.editor_state.status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	editor.editor_state.status.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	editor.editor_state.status.add_theme_color_override("font_color",EditorStyle.MUTED)
 	var browse: Button = EditorStyle.button("Objects",func() -> void:
-		set_picker(app,not bool(overlay.get_meta("object_picker_open",false))))
+		set_picker(editor,not bool(overlay.get_meta("object_picker_open",false))))
 	browse.name = "EditorBrowseObjects"
 	browse.custom_minimum_size = Vector2(116,48)
+	browse.clip_text = true
+	browse.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	EditorStyle.quiet(browse)
 	heading.add_child(browse)
-	app.editor_save_button.reparent(heading); _reset(app.editor_save_button)
+	editor.editor_state.save_button.reparent(heading); _reset(editor.editor_state.save_button)
+	var workspace := HBoxContainer.new()
+	workspace.name = "EditorWorkspace"
+	workspace.add_theme_constant_override("separation",12)
+	column.add_child(workspace)
+	for key: String in editor.editor_state.mode_buttons:
+		var button: EditorButton = editor.editor_state.mode_buttons[key]
+		button.glyph = {"road":"road","paint":"surfaces","objects":"objects"}[key]
+		EditorStyle.card(button)
+	var tool_column := VBoxContainer.new()
+	tool_column.name = "EditorToolContent"
+	tool_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tool_column.add_theme_constant_override("separation",4)
+	workspace.add_child(tool_column)
+	tool_column.resized.connect(arrange.bind(editor))
 	var body := HBoxContainer.new()
 	body.name = "EditorDockBody"
 	body.add_theme_constant_override("separation",12)
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(body)
-	var old_palette: Control = app.editor_palette
+	tool_column.add_child(body)
+	var old_palette: Control = editor.editor_state.palette
 	var palette := HBoxContainer.new()
 	palette.name = "EditorPalette"
 	body.add_child(palette)
@@ -140,71 +157,82 @@ static func install(app: Node, overlay: Control) -> void:
 	palette_content.reparent(palette)
 	palette_content.size_flags_horizontal = Control.SIZE_FILL
 	old_palette.get_parent().remove_child(old_palette); old_palette.queue_free()
-	app.editor_palette = palette
-	app.editor_palette.size_flags_horizontal = Control.SIZE_FILL
-	(app.editor_palette.get_child(0) as PanelContainer).add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	(app.editor_context.get_parent() as ScrollContainer).horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	(app.editor_context.get_parent() as ScrollContainer).custom_minimum_size.y = 56
-	install_menu_panel(app.editor_tools_panel,app.editor_inspector,"Surfaces")
-	var map_scroll: ScrollContainer = app.editor_map_panel.get_child(0)
-	install_menu_panel(app.editor_map_panel,map_scroll,"Track")
-	app.editor_inspector.minimum_size_changed.connect(func() -> void: arrange.call_deferred(app))
-	app.editor_tools_panel.visibility_changed.connect(func() -> void: arrange.call_deferred(app))
-	app.surface_toolbar.reparent(body); _reset(app.surface_toolbar)
-	app.surface_toolbar.size_flags_horizontal = Control.SIZE_FILL
-	app.surface_actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	app.surface_toolbar.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	app.object_controls_panel.reparent(body); _reset(app.object_controls_panel)
-	app.object_controls_panel.size_flags_horizontal = Control.SIZE_FILL
-	app.object_controls_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	app.object_browser.reparent(column); _reset(app.object_browser)
-	app.object_browser.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	app.object_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	editor.editor_state.palette = palette
+	editor.editor_state.palette.size_flags_horizontal = Control.SIZE_FILL
+	(editor.editor_state.palette.get_child(0) as PanelContainer).add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	(editor.editor_state.context.get_parent() as ScrollContainer).horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	(editor.editor_state.context.get_parent() as ScrollContainer).custom_minimum_size.y = 56
+	install_menu_panel(editor.editor_state.tools_panel,editor.editor_state.inspector,"Surfaces")
+	var map_scroll: ScrollContainer = editor.editor_state.map_panel.get_child(0)
+	install_menu_panel(editor.editor_state.map_panel,map_scroll,"Track")
+	editor.editor_state.inspector.minimum_size_changed.connect(func() -> void: arrange.call_deferred(editor))
+	editor.editor_state.tools_panel.visibility_changed.connect(func() -> void:
+		if editor.editor_state.tools_panel.visible: editor.editor_state.map_panel.hide()
+		arrange.call_deferred(editor))
+	editor.editor_state.map_panel.visibility_changed.connect(func() -> void:
+		if editor.editor_state.map_panel.visible: editor.editor_state.tools_panel.hide()
+		arrange.call_deferred(editor))
+	editor.editor_state.surface_toolbar.reparent(body); _reset(editor.editor_state.surface_toolbar)
+	editor.editor_state.surface_toolbar.size_flags_horizontal = Control.SIZE_FILL
+	editor.editor_state.surface_actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	editor.editor_state.surface_toolbar.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	editor.editor_state.object_controls_panel.reparent(body); _reset(editor.editor_state.object_controls_panel)
+	editor.editor_state.object_controls_panel.size_flags_horizontal = Control.SIZE_FILL
+	editor.editor_state.object_controls_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	editor.editor_state.object_browser.reparent(tool_column); _reset(editor.editor_state.object_browser)
+	editor.editor_state.object_browser.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	editor.editor_state.object_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Loading is a compact status in the same dock, never a centre-screen card.
-	app.editor_loading.reparent(heading); _reset(app.editor_loading)
-	app.editor_loading.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	for key: String in app.editor_mode_buttons:
-		var button: EditorButton = app.editor_mode_buttons[key]
-		button.glyph = {"road":"road_nav","paint":"surface","objects":"objects_nav"}[key]
-		EditorStyle.card(button)
-	for panel: Control in [header,dock]: panel.minimum_size_changed.connect(arrange.bind(app))
-	overlay.resized.connect(arrange.bind(app))
-	set_picker(app,false,false)
-	arrange.call_deferred(app)
+	editor.editor_state.loading.reparent(heading); _reset(editor.editor_state.loading)
+	editor.editor_state.loading.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	for panel: Control in [header,dock]: panel.minimum_size_changed.connect(arrange.bind(editor))
+	overlay.resized.connect(arrange.bind(editor))
+	set_picker(editor,false,false)
+	arrange.call_deferred(editor)
 
-static func set_picker(app: Node, opened: bool, rebuild: bool = true) -> void:
-	if not is_instance_valid(app.canvas): return
-	var overlay: Control = app.root_ui.find_child("EditorOverlay",true,false)
+static func set_picker(editor: Node, opened: bool, rebuild: bool = true) -> void:
+	if not is_instance_valid(editor.editor_state.canvas): return
+	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
 	if overlay == null: return
-	app.canvas.cancel_gesture(false)
-	if opened: app.canvas.navigation_override = false
+	editor.editor_state.canvas.cancel_gesture(false)
+	if opened: editor.editor_state.canvas.navigation_override = false
 	overlay.set_meta("object_picker_open",opened)
-	if opened: app.object_browser.reveal_current()
-	if rebuild: app._build_editor_tools()
+	if opened: editor.editor_state.object_browser.reveal_current()
+	if rebuild: editor.run_build_editor_tools()
 
-static func selection_changed(app: Node) -> void:
-	if is_instance_valid(app.canvas) and app.canvas.mode == "objects" and app.canvas.selected_object >= 0:
-		var overlay: Control = app.root_ui.find_child("EditorOverlay",true,false)
+static func selection_changed(editor: Node) -> void:
+	if is_instance_valid(editor.editor_state.canvas) and editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.selected_object >= 0:
+		var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
 		if overlay != null: overlay.set_meta("object_picker_open",false)
-	app._build_editor_tools()
+	editor.run_build_editor_tools()
 
-static func refresh(app: Node, category: String) -> void:
-	var dock: Control = app.root_ui.find_child("EditorToolDock",true,false)
+static func refresh(editor: Node, category: String) -> void:
+	var dock: Control = editor.mount.find_child("EditorToolDock",true,false)
 	if dock == null: return
-	var overlay: Control = app.root_ui.find_child("EditorOverlay",true,false)
+	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
 	var picker: bool = category == "objects" and bool(overlay.get_meta("object_picker_open",false))
-	app.object_browser.visible = picker
-	app.object_controls_panel.visible = category == "objects" and not picker
-	app.editor_palette.visible = category != "objects" or (not picker and app.canvas.selected_object >= 0)
-	app.surface_toolbar.visible = category == "paint"
+	editor.editor_state.object_browser.visible = picker
+	var selected: bool = editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.selected_object >= 0
+	var placing: bool = editor.editor_state.canvas.mode in ["place","run"]
+	editor.editor_state.object_controls_panel.visible = category == "objects" and not picker and (selected or placing)
+	editor.editor_state.palette.visible = category != "objects" or (not picker and editor.editor_state.canvas.selected_object >= 0)
+	editor.editor_state.surface_toolbar.visible = category == "paint"
 	var browse: Button = dock.find_child("EditorBrowseObjects",true,false)
-	var adjusting: bool = category == "objects" and app.editor_object_property != ""
+	var adjusting: bool = category == "objects" and editor.editor_state.object_property != ""
 	browse.visible = category == "objects" and not adjusting
-	if adjusting: app.editor_palette.hide()
+	if adjusting: editor.editor_state.palette.hide()
 	browse.text = GameText.message("Close") if picker else GameText.message("Objects")+" ▾"
 	browse.custom_minimum_size.x = 64 if picker else 116
+	if category == "objects" and not picker:
+		var kind: String = str(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object].kind) if selected else editor.editor_state.canvas.stamp_kind
+		var label: String = CreatorCatalog.label(kind)
+		if kind == "jump":
+			var profile: String = JumpProfiles.id(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object]) if selected else editor.editor_state.canvas.stamp_jump_profile
+			label = JumpProfiles.label(profile if not profile.is_empty() else JumpProfiles.default_for(str(editor.editor_state.document.theme)))
+		browse.text = GameText.message(label)+" ▾" if selected or placing else GameText.message("Objects")+" +"
+		browse.tooltip_text = GameText.message("Objects")
 	var body: Control = dock.find_child("EditorDockBody",true,false)
-	var browse_parent: Control = app.object_browser.find_child("ObjectBrowserNavigation",true,false) if picker else body
+	var browse_parent: Control = editor.editor_state.object_browser.find_child("ObjectBrowserNavigation",true,false) if picker else body
 	if browse.get_parent() != browse_parent:
 		browse.reparent(browse_parent)
 		browse_parent.move_child(browse,browse_parent.get_child_count()-1)
@@ -218,94 +246,125 @@ static func refresh(app: Node, category: String) -> void:
 		title.add_theme_font_size_override("font_size",16)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		body.move_child(title,0)
-	title.visible = category == "objects" and not picker and not adjusting
+	title.hide() # The asset/library button identifies the object once.
 	title.text = GameText.message({"road":"Road","paint":"Surfaces","objects":"Objects"}[category])
 	if category == "objects" and not picker:
-		var selected: bool = app.canvas.mode == "objects" and app.canvas.selected_object >= 0
-		var kind: String = str(app.document.objects[app.canvas.selected_object].kind) if selected else app.canvas.stamp_kind
+		var kind: String = str(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object].kind) if selected else editor.editor_state.canvas.stamp_kind
 		title.text = GameText.message(CreatorCatalog.label(kind))
-		if selected and app.canvas.object_indices().size() > 1: title.text = GameText.message("Objects")
+		if selected and editor.editor_state.canvas.object_indices().size() > 1: title.text = GameText.message("Objects")
 	if category == "objects":
-		app.object_controls_panel.get_parent().move_child(app.object_controls_panel,1)
-		for button: Button in app.editor_context.get_children():
+		if browse.get_parent() == body: body.move_child(browse,0)
+		editor.editor_state.object_controls_panel.get_parent().move_child(editor.editor_state.object_controls_panel,1)
+		for button: Button in editor.editor_state.context.get_children():
 			if button.text == "Palette": button.hide()
+			elif button.get_meta("workflow_secondary",false): button.reparent(editor.editor_state.inspector)
 			else:
-				button.custom_minimum_size = Vector2(76,56)
+				button.custom_minimum_size = Vector2(64 if not button.caption.is_empty() else 48,56)
 				(button as EditorButton).compact = true
 				EditorStyle.card(button)
 	elif category == "paint":
-		for button: Button in app.editor_context.get_children():
+		for button: Button in editor.editor_state.context.get_children():
 			button.custom_minimum_size = Vector2(maxf(76,EditorStyle.FONT.get_string_size(GameText.message(button.text),HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+20),56)
 			EditorStyle.card(button,button.button_pressed)
-	_compact_controls(app.object_controls_panel)
-	_compact_controls(app.surface_toolbar)
-	if category == "road": _compact_controls(app.editor_palette)
-	EditorStyle.menu_tree(app.editor_inspector)
-	var commands: ScrollContainer = app.editor_map_panel.find_child("EditorMenuScroll",true,false)
-	if commands != null and commands.get_child_count() > 0: EditorStyle.menu_tree(commands.get_child(0))
-	EditorStyle.popup((app.object_browser.find_child("ObjectSnap",true,false) as OptionButton).get_popup())
-	app.editor_status.tooltip_text = app.editor_status.text
-	arrange.call_deferred(app)
+			if button is OptionButton: EditorStyle.popup(button.get_popup())
+	_compact_controls(editor.editor_state.object_controls_panel)
+	_compact_controls(editor.editor_state.surface_toolbar)
+	if category == "road": _compact_controls(editor.editor_state.palette)
+	EditorStyle.menu_tree(editor.editor_state.inspector)
+	var commands: ScrollContainer = editor.editor_state.map_panel.find_child("EditorMenuScroll",true,false)
+	if commands != null and commands.get_child_count() > 0 and not editor.editor_state.map_panel.has_meta("strip_source"): EditorStyle.menu_tree(commands.get_child(0))
+	Strip.refresh(editor.editor_state.tools_panel)
+	Strip.refresh(editor.editor_state.map_panel)
+	for key: String in editor.editor_state.mode_buttons:
+		EditorStyle.card(editor.editor_state.mode_buttons[key],key == category)
+	EditorStyle.popup((editor.editor_state.object_browser.find_child("ObjectSnap",true,false) as OptionButton).get_popup())
+	editor.editor_state.status.tooltip_text = editor.editor_state.status.text
+	arrange.call_deferred(editor)
 
-static func arrange(app: Node) -> void:
-	if not is_instance_valid(app) or not is_instance_valid(app.canvas) or not is_instance_valid(app.root_ui): return
-	var overlay: Control = app.root_ui.find_child("EditorOverlay",true,false)
-	var dock: PanelContainer = app.root_ui.find_child("EditorToolDock",true,false)
-	var header: PanelContainer = app.root_ui.find_child("EditorTopBar",true,false)
+static func arrange(editor: Node) -> void:
+	if not is_instance_valid(editor) or not is_instance_valid(editor.editor_state.canvas) or not is_instance_valid(editor.mount): return
+	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+	var dock: PanelContainer = editor.mount.find_child("EditorToolDock",true,false)
+	var header: PanelContainer = editor.mount.find_child("EditorTopBar",true,false)
 	if overlay == null or dock == null or header == null: return
-	var picker: bool = app.object_browser.visible
+	var document: Button = header.find_child("EditorDocumentName",true,false)
+	var header_room: float = overlay.size.x + header.offset_right - header.offset_left
+	var fixed_header_width: float = header.get_combined_minimum_size().x - document.get_combined_minimum_size().x
+	document.custom_minimum_size.x = clampf(header_room-fixed_header_width,96,200)
 	var heading: Control = dock.find_child("EditorDockHeading",true,false)
-	heading.visible = (not picker and app.canvas.mode == "road") or app.canvas.navigation_override or app.editor_hint_active or app.editor_save_error != OK or app.editor_loading.visible
+	var feedback: bool = editor.editor_state.canvas.navigation_override or editor.editor_state.hint_active or editor.editor_state.save_error != OK
+	editor.editor_state.status.visible = feedback
+	if not feedback: editor.editor_state.status.reset_size()
+	heading.visible = feedback or editor.editor_state.loading.visible
 	var height: float = dock.get_combined_minimum_size().y
 	dock.offset_top = -12-height
-	var rail: Control = app.root_ui.find_child("EditorRailPanel",true,false)
+	var rail: Control = editor.mount.find_child("EditorRailPanel",true,false)
 	if rail != null:
+		var rail_room: float = dock.position.y-header.offset_bottom-16
+		var rail_chrome: float = rail.get_theme_stylebox("panel").get_minimum_size().y+12
+		var target_height: float = clampf(floorf((rail_room-rail_chrome)/3),48,76)
+		for button: EditorButton in editor.editor_state.mode_buttons.values():
+			button.custom_minimum_size.y = target_height
+			button.compact = target_height < 68
+			button.queue_redraw()
+		rail.size.y = rail.get_combined_minimum_size().y
 		var middle: float = (header.offset_bottom+dock.position.y)*0.5
 		rail.position.y = middle-rail.size.y*0.5
 	var body: Control = dock.find_child("EditorDockBody",true,false)
-	var available: float = maxf(200,dock.size.x-16)
-	var palette_width: float = app.editor_context.get_combined_minimum_size().x if app.editor_palette.visible else 0.0
+	# Use the intended viewport width, never an overflowing container's size.
+	var available: float = maxf(200,overlay.size.x-32-dock.get_theme_stylebox("panel").get_minimum_size().x)
+	var palette_width: float = editor.editor_state.context.get_combined_minimum_size().x if editor.editor_state.palette.visible else 0.0
 	var fixed: float = 0
 	var count: int = 0
 	for child: Control in body.get_children():
 		if not child.visible: continue
 		count += 1
-		if child not in [app.editor_palette,app.object_controls_panel]: fixed += child.get_combined_minimum_size().x
+		if child not in [editor.editor_state.palette,editor.editor_state.object_controls_panel]: fixed += child.get_combined_minimum_size().x
 	var room: float = available-fixed-maxi(0,count-1)*body.get_theme_constant("separation")
-	if app.object_controls_panel.visible:
-		var property_scroll: ScrollContainer = app.object_controls.get_parent()
-		property_scroll.custom_minimum_size.x = minf(app.object_controls.get_combined_minimum_size().x,maxf(140,room-palette_width))
-		app.object_controls.size_flags_horizontal = Control.SIZE_FILL
+	if editor.editor_state.object_controls_panel.visible:
+		var property_scroll: ScrollContainer = editor.editor_state.object_controls.get_parent()
+		property_scroll.custom_minimum_size.x = minf(editor.editor_state.object_controls.get_combined_minimum_size().x,maxf(140,room-palette_width))
+		editor.editor_state.object_controls.size_flags_horizontal = Control.SIZE_FILL
 		room -= property_scroll.custom_minimum_size.x
-	if app.editor_palette.visible:
-		var scroll: ScrollContainer = app.editor_context.get_parent()
+	if editor.editor_state.palette.visible:
+		var scroll: ScrollContainer = editor.editor_state.context.get_parent()
 		scroll.custom_minimum_size.x = minf(palette_width,maxf(140,room))
-		app.editor_palette.size_flags_horizontal = Control.SIZE_FILL
-	var navigation: HBoxContainer = app.object_browser.find_child("ObjectBrowserNavigation",true,false)
+		editor.editor_state.palette.size_flags_horizontal = Control.SIZE_FILL
+	var navigation: HBoxContainer = editor.editor_state.object_browser.find_child("ObjectBrowserNavigation",true,false)
 	navigation.alignment = BoxContainer.ALIGNMENT_CENTER
-	var tabs: ScrollContainer = app.object_browser.categories.get_parent()
-	var utilities: float = 0
-	for child: Control in navigation.get_children():
-		if child != tabs and child.visible: utilities += child.get_combined_minimum_size().x+navigation.get_theme_constant("separation")
-	tabs.custom_minimum_size.x = minf(app.object_browser.categories.get_combined_minimum_size().x,maxf(140,available-utilities))
-	tabs.size_flags_horizontal = Control.SIZE_FILL
-	app.object_browser.tiles.alignment = BoxContainer.ALIGNMENT_CENTER
-	var brush_scroll: ScrollContainer = app.editor_tools_panel.find_child("EditorMenuScroll",true,false)
-	fit_menu_panel(overlay,app.editor_tools_panel,brush_scroll,app.editor_inspector)
-	var map_scroll: ScrollContainer = app.editor_map_panel.find_child("EditorMenuScroll",true,false)
+	editor.editor_state.object_browser.tiles.alignment = BoxContainer.ALIGNMENT_CENTER
+	var brush_scroll: ScrollContainer = editor.editor_state.tools_panel.find_child("EditorMenuScroll",true,false)
+	fit_menu_panel(overlay,editor.editor_state.tools_panel,brush_scroll,editor.editor_state.inspector)
+	var map_scroll: ScrollContainer = editor.editor_state.map_panel.find_child("EditorMenuScroll",true,false)
 	if map_scroll != null and map_scroll.get_child_count() > 0:
-		fit_menu_panel(overlay,app.editor_map_panel,map_scroll,map_scroll.get_child(0))
-	update_document_name(app)
+		fit_menu_panel(overlay,editor.editor_state.map_panel,map_scroll,map_scroll.get_child(0))
+	update_document_name(editor)
 	# Keep the same dock width and alignment across tools and selections.
 	body.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	app.canvas.queue_redraw()
+	editor.editor_state.canvas.queue_redraw()
 
-static func update_document_name(app: Node) -> void:
-	if not is_instance_valid(app.root_ui): return
-	var title: Label = app.root_ui.find_child("TrackName",true,false)
+static func dismiss_layer(editor: Node) -> bool:
+	# Dismiss one layer; do not also cancel the selection underneath it.
+	for panel: Control in [editor.editor_state.tools_panel,editor.editor_state.map_panel]:
+		if panel.visible:
+			panel.hide()
+			return true
+	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+	if overlay != null and bool(overlay.get_meta("object_picker_open",false)):
+		set_picker(editor,false)
+		return true
+	if editor.editor_state.object_property != "":
+		editor.editor_state.object_property = ""
+		editor.run_build_editor_tools()
+		return true
+	return false
+
+static func update_document_name(editor: Node) -> void:
+	if not is_instance_valid(editor.mount): return
+	var title: Label = editor.mount.find_child("TrackName",true,false)
 	if title == null: return
-	var name: String = str(app.document.get("name",""))
-	var unnamed: bool = name.strip_edges().is_empty() or (name == "My circuit" and app.editor_saved_snapshot.is_empty())
+	var name: String = str(editor.editor_state.document.get("name",""))
+	var unnamed: bool = name.strip_edges().is_empty() or (name == "My circuit" and editor.editor_state.saved_snapshot.is_empty())
 	title.text = GameText.message("New track") if unnamed else name
 	title.get_parent().tooltip_text = title.text+" / "+GameText.message("Rename track")
 
@@ -322,36 +381,13 @@ static func _compact_controls(parent: Node) -> void:
 		if control is OptionButton: EditorStyle.popup(control.get_popup())
 		_compact_controls(control)
 
-static func install_menu_panel(panel: PanelContainer, content: Control, title: String) -> void:
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation",6)
-	panel.add_child(column)
-	var heading := HBoxContainer.new()
-	column.add_child(heading)
-	var label: Label = MenuStyle.label(title,18)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(label)
-	var close: Button = EditorButton.make("","close",panel.hide)
-	close.name = "Close"+str(panel.name)
-	close.tooltip_text = GameText.message("Close")
-	close.custom_minimum_size = Vector2(48,48)
-	EditorStyle.quiet(close)
-	heading.add_child(close)
-	var scroll: ScrollContainer
-	if content is ScrollContainer:
-		scroll = content; content.reparent(column)
-	else:
-		scroll = ScrollContainer.new()
-		column.add_child(scroll); content.reparent(scroll)
-	scroll.name = "EditorMenuScroll"
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	if not content is ScrollContainer: content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -322; panel.offset_right = -16
-	panel.offset_top = 76; panel.offset_bottom = 76
+static func install_menu_panel(panel: PanelContainer, content: Control, _title: String) -> void:
+	Strip.install(panel,content)
 
 static func fit_menu_panel(overlay: Control, panel: PanelContainer, scroll: ScrollContainer, content: Control) -> void:
+	if is_instance_valid(panel) and panel.has_meta("strip_source"):
+		Strip.fit(overlay,panel)
+		return
 	if not is_instance_valid(panel) or not is_instance_valid(scroll): return
 	var header: Control = overlay.get_node_or_null("EditorTopBar")
 	var dock: Control = overlay.get_node_or_null("EditorToolDock")

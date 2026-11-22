@@ -57,7 +57,8 @@ def seeded_build(app, monkeypatch, count=16, player_ids=()):
         db.add(snapshot)
         db.flush()
         for index in range(count):
-            player = db.get(Player, player_ids[index]) if index < len(player_ids) else Player(display_name=f"WorldDriver{index}")
+            player_id = player_ids[index] if index < len(player_ids) else None
+            player = db.get(Player, player_id) if player_id else Player(display_name=f"WorldDriver{index}")
             player.country_code = "FI" if index%2 else "SE"
             db.add(player)
             db.flush()
@@ -109,7 +110,10 @@ def test_sqlite_settlement_and_atomic_shared_winners(auth_app, monkeypatch):
 
 def test_bounded_http_pages_profiles_and_cursor_scope(auth_app, auth_client, sign_in, monkeypatch):
     alice = sign_in("RankAlice")
-    settings = seeded_build(auth_app, monkeypatch, 60, [alice["player"]["id"]])
+    last = sign_in("RankLast")
+    starters = [None] * 60
+    starters[0], starters[-1] = alice["player"]["id"], last["player"]["id"]
+    settings = seeded_build(auth_app, monkeypatch, 60, starters)
     auth_app.state.settings = settings
     settle(auth_app, settings)
     headers = {"Authorization": "Bearer "+alice["access_token"]}
@@ -122,7 +126,17 @@ def test_bounded_http_pages_profiles_and_cursor_scope(auth_app, auth_client, sig
     wrong = auth_client.get("/v1/ranking", params={"cursor": payload["next_cursor"], "scope":"season"}, headers=headers)
     assert wrong.status_code == 422
     near = auth_client.get("/v1/ranking?around=true", headers=headers)
-    assert near.status_code == 200 and len(near.json()["items"]) <= 9
+    assert near.status_code == 200 and near.json()["items"] == payload["items"][:9]
+    assert not near.json()["next_cursor"]
+    near_last = auth_client.get("/v1/ranking?around=true", headers={
+        "Authorization": "Bearer "+last["access_token"]}).json()
+    assert near_last["items"] == more.json()["items"][-9:] and not near_last["next_cursor"]
+    unranked = sign_in("UnrankedDriver")
+    other = {"Authorization": "Bearer "+unranked["access_token"]}
+    fallback = auth_client.get("/v1/ranking?around=true", headers=other).json()
+    assert fallback["items"] == payload["items"][:9] and not fallback["next_cursor"]
+    other_country = auth_client.get("/v1/ranking?around=true&scope=country&country=FI", headers=headers).json()
+    assert len(other_country["items"]) == 9 and not other_country["next_cursor"]
     country = auth_client.get("/v1/ranking?scope=country", headers=headers)
     assert country.status_code == 200 and len(country.json()["items"]) == 30
     me = auth_client.get("/v1/ranking/me", headers=headers)

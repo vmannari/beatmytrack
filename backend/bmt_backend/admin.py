@@ -76,7 +76,7 @@ def console(request: Request):
 
 @router.get("/admin/assets/{name}", include_in_schema=False)
 def asset(name: str):
-    if name in ("usage.js", "usage.css"):
+    if name in ("usage.js", "usage.css", "dashboard.js", "workspace.css", "blacktop-thunder.jpg"):
         return FileResponse(UI / name)
     if name not in ("app.js", "signin.js", "commerce.js", "support.js", "studio.js", "product_analytics.js", "operations.js", "reported_tracks.js", "style.css", "catalogue.js", "catalogue.css", "monitor.js", "network.js", "monitor.css", "monitor_views.js", "monitor_views.css", "insights.js", "insights.css", "platform.js", "platform.css", "game_config.js", "game_config.css", "ranking.js"):
         raise HTTPException(404)
@@ -113,18 +113,19 @@ def overview(request: Request, role: Access, window: Window, days: int = Query(7
         states = dict(db.execute(select(Run.status, func.count()).where(
             Run.status.in_(("verified", "skipped", "failed", "rejected")),
             Run.finished_at >= stamp - 300, Run.finished_at <= stamp).group_by(Run.status)).all())
-        queue = db.get(QueueCapacity, 1)
-        publications = {}
-        for key, statuses in (("pending", ("queued", "verifying")), ("failed", ("failed",))):
+        def publication_count(*statuses):
             candidates = select(PublicationIntent.id).where(PublicationIntent.status.in_(statuses)).limit(5001)
-            publications[key] = db.scalar(select(func.count()).select_from(candidates.subquery()))
-        publications["failed_count_capped"] = publications["failed"] > 5000
-        publications["pending_count_capped"] = publications["pending"] > 5000
-        publications["failed"] = min(5000, publications["failed"])
-        publications["pending"] = min(5000, publications["pending"])
+            return select(func.count()).select_from(candidates.subquery()).scalar_subquery()
+
+        queue, pending, failed = db.execute(select(
+            select(QueueCapacity.pending).where(QueueCapacity.id == 1).scalar_subquery(),
+            publication_count("queued", "verifying"), publication_count("failed"),
+        )).one()
+        publications = {"pending": min(5000, pending), "pending_count_capped": pending > 5000,
+                        "failed": min(5000, failed), "failed_count_capped": failed > 5000}
         return {"role": role, "environment": request.app.state.settings.environment,
             "as_of": stamp, "days": days, "since": window[0], "until": window[1],
-            "pending": queue.pending if queue else 0, "states": states, "publications": publications,
+            "pending": queue or 0, "states": states, "publications": publications,
             "pulse_since": stamp - 300, "pulse_until": stamp,
             "database": "reachable", "schema": SCHEMA_HEAD,
             "coverage": "Current shared verification queue and terminal results in the last five minutes; all player types. Lifetime account/content totals and raw submission-history charts are retired."}
@@ -153,7 +154,7 @@ def entities(
     conditions = during(timestamp, window)
     if time_field == "finished_at":
         conditions.append(timestamp.is_not(None))
-    if kind == "tracks" and request.app.state.settings.local_drafts_only:
+    if kind == "tracks":
         conditions.append(TrackVersion.state == "published")
     if q:
         search_fields = [
@@ -181,7 +182,7 @@ def entities(
             load_only(*(getattr(model, field) for field in fields.split()))), timestamp, model.id,
             scope=digest({"kind": kind, "window": window, "q": q, "state": state,
                           "failure": failure_code, "time_field": time_field,
-                          "published": request.app.state.settings.local_drafts_only}),
+                          "published": True}),
             cursor=cursor, offset=offset, limit=limit, descending=True, numeric=True)
         rows = [row[0] for row in selected]
         items = [record(kind, row) for row in rows]
@@ -203,7 +204,7 @@ def detail(kind: str, entity_id: str, request: Request, role: Access):
         row = db.get(FIELDS[kind][0], entity_id)
         if row is None:
             raise HTTPException(404, "ENTITY_NOT_FOUND")
-        if kind == "tracks" and request.app.state.settings.local_drafts_only and row.state != "published":
+        if kind == "tracks" and row.state != "published":
             raise HTTPException(404, "ENTITY_NOT_FOUND")
         result = record(kind, row)
         if kind == "players":

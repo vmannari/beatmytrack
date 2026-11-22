@@ -11,6 +11,9 @@ static func factors(state: VehicleState, objects: Array) -> Vector2:
 		if object.kind == "puddle" and CreatorObjects.contains(object,state.position):
 			grip = minf(grip,0.45)
 			drag = maxf(drag,state.velocity.length()*0.65)
+		if object.kind == "gravel_trap" and CreatorObjects.contains(object,state.position):
+			grip = minf(grip,0.66)
+			drag = maxf(drag,state.velocity.length()*0.30)
 	return Vector2(grip,drag)
 
 static func ramp_height(point: Vector2, objects: Array) -> float:
@@ -42,7 +45,11 @@ static func launch(state: VehicleState, previous: Vector2, objects: Array) -> vo
 					var forward_speed: float = state.velocity.rotated(turn).x
 					if forward_speed < 5.0: continue
 					state.jump_height = JumpProfiles.peak(profile)*float(object.get("scale",1.0))
-					state.jump_velocity = minf(2.2 if profile == "kicker_v1" else 1.6,forward_speed*JumpProfiles.peak(profile)/JumpProfiles.dimensions(profile).x)
+					if profile == "timber_ramp_v1":
+						# The quadratic deck ends at twice its average slope.
+						state.jump_velocity = minf(1.85,2.0*forward_speed*JumpProfiles.peak(profile)/JumpProfiles.dimensions(profile).x)
+					else:
+						state.jump_velocity = minf(2.2 if profile == "kicker_v1" else 1.6,forward_speed*JumpProfiles.peak(profile)/JumpProfiles.dimensions(profile).x)
 					state.bridge_descending = false
 					state.bridge_landing_speed = 0.0
 					state.jump_cooldown = 120

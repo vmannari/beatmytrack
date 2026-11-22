@@ -6,20 +6,21 @@ static var _pending: Dictionary = {}
 static func fetch(client: Node, path: String, authorized: bool, expected_run_id: String = "") -> Dictionary:
 	var scope: String = client.base_url()+"/"+str(client.player.get("id",""))
 	var generation: int = int(client.get("_session_generation"))
-	var key: String = str(client.get_instance_id())+"/"+str(generation)+"/"+path+"/"+expected_run_id
+	var key: Array = [client.get_instance_id(),scope,generation,authorized,path,expected_run_id]
 	if _pending.has(key):
 		var shared: Dictionary = _pending[key]
+		shared.joined = true
 		while not shared.done:
 			await client.get_tree().process_frame
 			if generation != int(client.get("_session_generation")): return {}
 		return shared.recording.duplicate(true) if _current(client,scope,generation,str(shared.get("owner",""))) else {}
 	if _pending.size() >= 16: return {}
-	var pending: Dictionary = {"done":false,"recording":{},"owner":""}
+	var pending: Dictionary = {"done":false,"joined":false,"recording":{},"owner":""}
 	_pending[key] = pending
 	pending.recording = await _fetch(client,path,authorized,scope,generation,pending,expected_run_id)
 	pending.done = true
 	_pending.erase(key)
-	return pending.recording
+	return pending.recording.duplicate(true) if pending.joined else pending.recording
 
 static func _current(client: Node, scope: String, generation: int, player_id: String = "") -> bool:
 	return generation == int(client.get("_session_generation")) and scope == client.base_url()+"/"+str(client.player.get("id","")) and (not is_instance_valid(client.get("safety")) or not client.safety.is_blocked(player_id))

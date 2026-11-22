@@ -58,7 +58,7 @@ func run() -> void:
 	await create_timer(0.85).timeout
 	check(app._garage_preloader.Pictures == null,"Daily idle leaves unused Garage picture code unloaded")
 	check(not ResourceLoader.has_cached("res://ui/garage_preview_cache.gd"),"Daily idle does not initialize the Garage picture/model graph")
-	check(app.preparation_calls == 0 and not app._selected_preparation_pending,"cold Daily browsing does not initialize speculative compilation")
+	check(app.preparation_calls == 0 and app.selected_preparation == null,"cold Daily browsing does not initialize speculative compilation")
 	for path: String in ["res://core/features/selected_track.gd","res://race/selected_track_preparation.gd","res://track/native_track_visual.gd"]:
 		check(not ResourceLoader.has_cached(path),"displaying Daily does not load "+path)
 	# Selecting the exact metadata object is also cheap before the loading cover.
@@ -90,13 +90,13 @@ func run() -> void:
 	var builder_script: Script = load("res://track/native_track_visual.gd")
 	check(feature_script != null and worker_script != null and builder_script != null,"explicit race initialization primes all preparation code")
 	page.preparation_requested.emit(page.entry)
-	check(app.preparation_calls == 1 and app._selected_preparation_pending,"warm Daily still queues its existing selected-event worker")
-	var generation: int = app._selected_preparation_generation
+	check(app.preparation_calls == 1 and app._selection_controller()._pending,"warm Daily still queues its existing selected-event worker")
+	var generation: int = app._selection_controller()._generation
 	page.preparation_requested.emit(page.entry)
-	check(app._selected_preparation_generation == generation,"warm repeated presentation still coalesces work")
+	check(app._selection_controller()._generation == generation,"warm repeated presentation still coalesces work")
 	var deadline: int = Time.get_ticks_msec()+45000
-	while app._selected_preparation_pending and Time.get_ticks_msec() < deadline: await process_frame
-	check(not app._selected_preparation_pending and not selected.metadata.get("metadata_only",false),"warm worker hydrates the exact selected object")
+	while app._selection_controller()._pending and Time.get_ticks_msec() < deadline: await process_frame
+	check(not app._selection_controller()._pending and not selected.metadata.get("metadata_only",false),"warm worker hydrates the exact selected object")
 	check(app._selected_event_track(page.entry) == selected,"warm event handoff reuses completed geometry")
 	app._garage_preloader._sync_pictures()
 	check(app._garage_preloader.Pictures != null,"explicit Garage picture demand can still initialize on Daily")

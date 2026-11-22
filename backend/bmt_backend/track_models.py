@@ -103,6 +103,7 @@ class Board(Base):
     created_at: Mapped[int] = mapped_column(Integer, default=now)
     stats_revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     lap_revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    daily_lap_revision: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     public_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     all_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 

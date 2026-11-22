@@ -2,9 +2,13 @@ extends RefCounted
 ## Optional local CPU implementation. Never called by the simulation step.
 static var enabled: bool = true
 static var roads_enabled: bool = true
+static var queries_enabled: bool = true
 static var checkpoints_enabled: bool = true
 static var winter_enabled: bool = true
 static var raster_enabled: bool = true
+
+static func queries() -> RefCounted:
+	return _feature("road_queries_algorithm_version") if queries_enabled else null
 
 static func checkpoints() -> RefCounted:
 	return _feature("checkpoint_algorithm_version") if checkpoints_enabled else null

@@ -140,8 +140,8 @@ def test_week_boundary_pending_and_finished_personal_bests_invalidate(reuse_doma
     # The clock changes without changing a row. Complete snapshots must not stay active.
     with d.factory() as session:
         group = session.get(RivalryGroup, group_id)
+        from bmt_backend.board_reads import board_manifest
         from bmt_backend.rivalry_models import RivalryTicket
-        from bmt_backend.runs import board_manifest
         from bmt_backend.track_models import Board
         board_id = group.tracks[0]["board_id"]
         if session.get(Board, board_id) is None:

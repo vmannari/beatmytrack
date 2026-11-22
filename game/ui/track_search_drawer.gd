@@ -17,6 +17,7 @@ var scroll: ScrollContainer
 var count_label: Label
 var apply_button: Button
 var more_button: Button
+var _browse_matches: bool = false
 var scopes: Array[Button] = []
 var return_focus: Control
 var motion: Tween
@@ -137,7 +138,7 @@ func _ready() -> void:
 	results.add_theme_constant_override("separation",8)
 	scroll.add_child(results)
 	more_button = MenuStyle.button("",func() -> void:
-		if is_instance_valid(server_pages) and server_pages.total > matches.size() and shown >= matches.size(): _apply(); return
+		if _browse_matches: _apply(); return
 		shown += 20
 		refresh_results())
 	more_button.name = "MoreSearchResults"
@@ -197,7 +198,7 @@ func _layout() -> void:
 	scope_label.visible = not typing
 	choices.visible = not typing or available_height >= 260
 	keyboard_done.visible = typing
-	more_button.visible = not typing and matches.size() > shown
+	more_button.visible = not typing and (matches.size() > shown or _browse_matches)
 	layout.add_theme_constant_override("separation",4 if typing else 6)
 	var style := panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
 	style.set_content_margin_all(8 if typing else 20)
@@ -251,11 +252,16 @@ func clear_search() -> void:
 	edit.grab_focus()
 
 func refresh_results() -> void:
-	matches = discovery.query(catalog,draft,records.settings.get("favorites",[]),records.settings.get("track_ratings",{}),records.settings.get("raced_tracks",[]))
-	if is_instance_valid(server_pages) and server_pages.query_key == JSON.stringify(preload("res://backend/discovery_filters.gd").payload(draft,records.settings.get("favorites",[]),records.settings.get("raced_tracks",[]))):
+	var favorites: Array = records.settings.get("favorites",[])
+	var raced: Array = records.settings.get("raced_tracks",[])
+	var current_page: bool = (is_instance_valid(server_pages)
+		and server_pages.origin == server_pages.scope()
+		and server_pages.query == server_pages.payload(draft,favorites,raced))
+	if current_page:
 		matches.clear()
-		if server_pages.total >= 0:
-			for metadata: Dictionary in server_pages.entries(): matches.append(cloud.entry_from_metadata(metadata))
+		for metadata: Dictionary in server_pages.entries(): matches.append(cloud.entry_from_metadata(metadata))
+	else:
+		matches = discovery.query(catalog,draft,favorites,records.settings.get("track_ratings",{}),raced)
 	for index: int in range(scopes.size()):
 		var active: bool = index == int(draft.get("search_kind",0))
 		var style := MenuStyle.box(MenuStyle.ACCENT if active else Color("10232f"),10)
@@ -265,10 +271,8 @@ func refresh_results() -> void:
 		scopes[index].add_theme_color_override("font_color",MenuStyle.INK if active else MenuStyle.TEXT)
 		scopes[index].add_theme_color_override("font_focus_color",MenuStyle.INK if active else MenuStyle.TEXT)
 	count_label.text = GameText.plural("{count} track found","{count} tracks found",matches.size())
-	if is_instance_valid(server_pages):
-		if server_pages.total >= 0:
-			count_label.text = GameText.plural("{count} track found","{count} tracks found",int(server_pages.total))
-			if server_pages.has_method("status_text"): count_label.text = server_pages.status_text()
+	if current_page:
+		if server_pages.total >= 0: count_label.text = server_pages.status_text(matches.size())
 		if server_pages.loading: count_label.text = "Searching…"
 		if not server_pages.error.is_empty(): count_label.text = server_pages.error
 	apply_button.text = GameText.plural("SHOW {count} TRACK","SHOW {count} TRACKS",matches.size())
@@ -278,18 +282,15 @@ func refresh_results() -> void:
 	for entry: Dictionary in matches.slice(0,shown): _result(entry)
 	if matches.is_empty():
 		var empty_text: String = "No matching tracks.\nTry another name or creator, or change your filters."
-		if is_instance_valid(server_pages):
+		if current_page:
 			if server_pages.loading: empty_text = "Searching tracks…"
 			elif not server_pages.error.is_empty(): empty_text = server_pages.error
 		var empty := MenuStyle.label(empty_text,18,true)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		results.add_child(empty)
-	more_button.visible = keyboard_height <= 0.0 and matches.size() > shown
-	more_button.text = GameText.message("+ %d more tracks") % maxi(0,matches.size()-shown)
-	if is_instance_valid(server_pages) and server_pages.total > matches.size() and shown >= matches.size():
-		more_button.visible = keyboard_height <= 0.0
-		more_button.text = GameText.message("BROWSE ALL %d MATCHES") % int(server_pages.total)
-		if server_pages.has_method("windowed"): more_button.text = "BROWSE MATCHES"
+	_browse_matches = current_page and server_pages.has_more and shown >= matches.size()
+	more_button.visible = keyboard_height <= 0.0 and (matches.size() > shown or _browse_matches)
+	more_button.text = "BROWSE MATCHES" if _browse_matches else GameText.message("+ %d more tracks") % maxi(0,matches.size()-shown)
 	_trap_focus()
 
 func _result(entry: Dictionary) -> void:

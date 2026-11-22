@@ -1,6 +1,6 @@
 extends SceneTree
 ## Actual morphed hands/sleeves against every real hood and side-pod shell.
-const DRIVER: ArrayMesh = preload("res://assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
+const DRIVER: ArrayMesh = preload("res://../docs/evidence/car-simplification-2026-11-13/before/game/assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
 const OUT: String = "res://../docs/evidence/kart-driver-polish-2026-11-12"
 var checks: int = 0
 var failures: int = 0

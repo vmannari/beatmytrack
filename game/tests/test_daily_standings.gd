@@ -151,11 +151,15 @@ func run() -> void:
 	check(service.calls[-1].contains("cursor=second-page") and dialog._rows.get_child_count() == 1,"Next uses the server cursor")
 	check(dialog._own.find_child("DailySelfRow",true,false) != null,"own result stays visible beyond the top page")
 	await capture("own-outside-page")
+	service.scores = {"ok":false,"status":409,"data":{"detail":"NO_FLYING_LAP_TIMES"}}
+	dialog._refresh.pressed.emit()
+	await settle()
+	check(not dialog._expired and dialog._status.text == "No flying laps yet.","an empty car keeps today's event open")
 	service.scores = scores("kart")
 	dialog._cars.item_selected.emit(VehicleCatalog.IDS.find("kart"))
 	await settle()
 	check(dialog.vehicle == "kart" and not service.calls[-1].contains("cursor="),"car changes reset paging and load the correct cohort")
-	check(VehicleCatalog.selected == "kart","dialog car selection uses ordinary App selection")
+	check(VehicleCatalog.selected == "kart" and dialog._rows.get_child_count() == 10,"switching from an empty car loads the populated car")
 	service.pending = true
 	dialog._refresh.pressed.emit()
 	await settle()

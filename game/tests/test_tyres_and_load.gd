@@ -98,7 +98,8 @@ func _load_ui() -> void:
 	app.call("_new_document")
 	await process_frame
 	(app.get("root_ui") as Node).find_child("LoadTrack",true,false).pressed.emit()
-	await process_frame
+	var deadline := Time.get_ticks_msec()+30000
+	while app.screen != "drafts" and Time.get_ticks_msec() < deadline: await process_frame
 	var browser: Node = app.get("root_ui").find_child("DraftBrowser",true,false)
 	check(await preload("res://tests/draft_scan_wait.gd").ready(self,browser),"draft gallery completes preparation")
 	check(app.get("screen")=="drafts" and browser!=null,"Create Load opens editing gallery")
@@ -131,6 +132,7 @@ func _load_ui() -> void:
 	var canvas: EditorCanvas = app.get("canvas")
 	canvas.selected_piece=0
 	app.call("_change_piece","width",2.0)
+	app._flush_editor_writes()
 	check(library.load_wip("saved_curve").pieces[0].width==14.0,"continued changes autosave")
 	check(library.load_document("saved_curve").pieces[0].width==10.0,"original is preserved until explicit Save")
 	app.call("_open_drafts")

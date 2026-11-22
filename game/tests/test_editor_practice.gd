@@ -28,10 +28,39 @@ func run() -> void:
 	if track == null:
 		_finish()
 		return
+	_check_movable_tyre_steering(track)
 	await _check_practice(track)
 	await _check_creator_proof()
 	await _check_normal_race(track)
 	_finish()
+
+
+func _check_movable_tyre_steering(track: NativeTrack) -> void:
+	var driver := RouteDriver.new()
+	var config := VehicleCatalog.config("compact")
+	var state := VehicleState.new()
+	state.position = track.spawn
+	state.heading = track.spawn_heading
+	state.velocity = state.forward() * 10.0
+	state.route_index = track.nearest_route(state.position)
+	var clear: Array = driver.sample(state, track, config).packed()
+	var ahead: Vector2 = state.position + state.forward() * 7.0
+	var right: Vector2 = state.forward().orthogonal()
+	for side: float in [-1.0, 1.0]:
+		state.loose_tyres.clear()
+		for distance: float in [3.0, 0.0, 1.5]:
+			var position: Vector2 = ahead + right * side * distance
+			state.loose_tyres.append([position.x, position.y, 0.0, 0.0, 0.0])
+		var avoiding: DriveFrame = driver.sample(state, track, config)
+		check(avoiding.steer * side < 0, "driver steers toward the open side of the tyre cluster")
+		state.loose_tyres.reverse()
+		check(driver.sample(state, track, config).packed() == avoiding.packed(), "tyre order preserves the chosen detour")
+	state.track_elevated = true
+	check(driver.sample(state, track, config).packed() == clear, "driver on the bridge deck ignores tyres below")
+	state.track_elevated = false
+	for tyre: Array in state.loose_tyres:
+		tyre[0] += 40.0
+	check(driver.sample(state, track, config).packed() == clear, "moving the tyres away restores the clear route")
 
 
 func _new_game(track: NativeTrack, practice: bool) -> Node:
@@ -73,6 +102,7 @@ func _check_practice(track: NativeTrack) -> void:
 			break
 	print("PRACTICE_DRIVE laps=", witness.completed_laps, " ticks=", sim.state.tick, " collisions=", sim.state.collision_count)
 	check(witness.finished and witness.completed_laps == 6, "actual editor driving continues through six full ordered laps")
+	check(sim.state.collision_count == 0, "practice clears the ellipse tyre stacks on every lap")
 	check(observed.tested == 0 and not game.get("practice_validation_eligible"),"AI practice cannot unlock publication")
 	check(not bool(game.get("paused")) and int(observed.completed) == 0, "practice cannot emit results or stop after the normal five-lap limit")
 	check(session.elapsed_ticks == 0 and session.completed_laps == 0 and session.lap_times.is_empty() and not session.finished, "practice creates no scored race times or lap records")
@@ -151,12 +181,18 @@ func _check_normal_race(track: NativeTrack) -> void:
 			check(not session.finished and int(observed.completed) == 0, "four laps cannot finish an ordinary five-lap race")
 		if session.finished:
 			break
+	print("NORMAL_DRIVE laps=", session.completed_laps, " ticks=", sim.state.tick, " collisions=", sim.state.collision_count)
 	check(fourth_lap_checked and session.finished and session.completed_laps == 5, "actual normal driving still finishes precisely five ordered laps")
+	check(sim.state.collision_count == 0, "normal racing clears the ellipse tyre stacks on every lap")
 	check(not bool(game.get("paused")) and int(observed.completed) == 0 and session.lap_times.size() == 5, "finish defers results while preserving five scored laps")
 	var scored_snapshot: Array = sim.state.snapshot()
 	var scored_ticks: int = session.elapsed_ticks
 	var coast: VehicleSimulation = game.get("finish_sim")
 	check(coast != null and coast.state != sim.state, "finish coast has independent state")
+	if coast == null:
+		game.queue_free()
+		await process_frame
+		return
 	var finish_position: Vector2 = coast.state.position
 	for tick: int in range(108): game.call("_physics_process", 1.0 / 120.0)
 	check(coast.state.position.distance_to(finish_position) > 1.0, "car continues moving after crossing finish")

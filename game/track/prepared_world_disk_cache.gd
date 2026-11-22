@@ -26,12 +26,29 @@ static func _enabled() -> bool:
 	# Keep its original construction/RAM path until those differences qualify.
 	return not directory.is_empty() and (DisplayServer.get_name() != "headless" or allow_headless) and (RenderingServer.get_current_rendering_method() == "gl_compatibility" or allow_unqualified_renderer)
 
-static func identity_cooperative(key: Array, options: Array, visual: Node3D) -> String:
+static func has_manifests() -> bool:
+	var folder := DirAccess.open(directory)
+	if folder != null:
+		for filename: String in folder.get_files():
+			if filename.ends_with(".json"): return true
+	return false
+
+static func start_identity_on_empty_cache(key: Array, visual: Node3D) -> RefCounted:
+	# A first writer still needs the verified identity, but a missing manifest
+	# lets road construction proceed while the read-only source digest runs.
+	if not _enabled() or not _qualified_key(key) or not source_key.is_empty() or has_manifests(): return null
+	var build_hash: String = _build_hash()
+	if not _hex(build_hash): return null
+	return load("res://editor/work_job.gd").start(_source_job.bind(build_hash),visual.get_tree())
+
+static func identity_cooperative(key: Array, options: Array, visual: Node3D, pending: RefCounted = null) -> String:
 	if not _enabled() or not _qualified_key(key): return ""
 	if source_key.is_empty():
-		var build_hash: String = _build_hash()
-		if not _hex(build_hash): return ""
-		var job = load("res://editor/work_job.gd").start(_source_job.bind(build_hash),visual.get_tree())
+		var job: RefCounted = pending
+		if job == null:
+			var build_hash: String = _build_hash()
+			if not _hex(build_hash): return ""
+			job = load("res://editor/work_job.gd").start(_source_job.bind(build_hash),visual.get_tree())
 		var tree: SceneTree = visual.get_tree()
 		while not job.done:
 			await tree.process_frame
@@ -41,7 +58,7 @@ static func identity_cooperative(key: Array, options: Array, visual: Node3D) -> 
 
 static func _source_job(cancelled: Callable, build_hash: String) -> String:
 	if cancelled.call() or not _hex(build_hash): return ""
-	var result: String = source_identity(build_hash)
+	var result: String = source_identity(build_hash,cancelled)
 	return "" if cancelled.call() else result
 
 static func _build_hash() -> String:
@@ -58,7 +75,7 @@ static func _qualified_key(key: Array) -> bool:
 	# structural mismatch. Keep its existing RAM path until it also qualifies.
 	return key.size() > 4 and (str(key[4]) != "night_city" or allow_unqualified_theme)
 
-static func source_identity(build_hash: String = "") -> String:
+static func source_identity(build_hash: String = "", cancelled: Callable = Callable()) -> String:
 	if build_hash.is_empty(): build_hash = _build_hash()
 	if not _hex(build_hash): return ""
 	# Exported scripts are compiled/remapped. Their complete packaged identity is
@@ -73,6 +90,7 @@ static func source_identity(build_hash: String = "") -> String:
 	var digest := HashingContext.new(); digest.start(HashingContext.HASH_SHA256)
 	digest.update(build_hash.to_utf8_buffer())
 	for path: String in paths:
+		if cancelled.is_valid() and cancelled.call(): return ""
 		var value: String = FileAccess.get_sha256(path)
 		if not _hex(value): return ""
 		digest.update((path+":"+value+"\n").to_utf8_buffer())
@@ -107,10 +125,14 @@ static func _read_entry(id: String) -> Dictionary:
 	# A downloaded document cannot name this file. Authenticate the complete
 	# locally written bytes before asking ResourceLoader to decode any objects.
 	var artifact: Resource = ResourceLoader.load(path,"",ResourceLoader.CACHE_MODE_IGNORE)
+	var entry := decode_entry(artifact,id)
+	if not entry.is_empty(): hits += 1
+	return entry
+
+static func decode_entry(artifact: Resource, id: String) -> Dictionary:
 	if artifact == null or artifact.get_script() != ARTIFACT or artifact.cache_id != id: return {}
 	if artifact.scene == null or artifact.estimated_bytes <= 0 or artifact.estimated_bytes > MAX_RESIDENT_BYTES: return {}
 	if not _valid_scene(artifact): return {}
-	hits += 1
 	return {"scene":artifact.scene,"metadata":artifact.world_metadata,"props":Array(artifact.prop_indices),"tyres":artifact.tyre_index,"scenic_count":artifact.scenic_count,"bytes":artifact.estimated_bytes}
 
 static func _valid_scene(artifact: Resource) -> bool:

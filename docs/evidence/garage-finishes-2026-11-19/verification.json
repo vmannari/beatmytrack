@@ -1,0 +1,656 @@
+{
+  "requirements": {
+    "GF01": "Improve workshop, floor and turntable appearance in the live Garage.",
+    "GF02": "Preserve object geometry and distance meshes."
+  },
+  "runtime_sources": [
+    "game/ui/garage_environment.gd",
+    "game/ui/garage_furnishings.gd",
+    "game/ui/garage_surface_finish.gdshader",
+    "game/ui/garage_floor.gdshader",
+    "game/ui/garage_deck.gdshader"
+  ],
+  "geometry": {
+    "before_and_after": {
+      "workshop_triangles": 17304,
+      "turntable_triangles": 1816,
+      "floor_and_contact_triangles": 14,
+      "total_triangles": 19134,
+      "workshop_mesh_instances": 109,
+      "workshop_unique_meshes": 96
+    },
+    "identical_workshop_vertex_index_arrays_transforms_and_lods": true,
+    "identical_reduction_mesh_entries": true
+  },
+  "matched_images": {
+    "before": "build\\garage-look-20261119\\before-room\\first-live.png",
+    "before_sha256": "3fdba6802a55fe16defb8d2d762acacd24209123fcde8299033edce949d1a234",
+    "after": "workshop.png",
+    "after_sha256": "24dfc8bc0a9f28eaedb0fd0188364eec5c94d86dcc25a71032812b132a867f92"
+  },
+  "checked_imports": [
+    "game/assets/garage/previews_v1/compact.png",
+    "game/assets/garage/previews_v1/kart.png",
+    "game/assets/garage/previews_v1/forklift.png",
+    "game/assets/garage/previews_v1/electric.png",
+    "game/assets/garage/previews_v1/hovercraft.png",
+    "game/assets/garage/previews_v1/super_rally.png",
+    "game/assets/garage/selection_portraits_v1/compact.png",
+    "game/assets/garage/selection_portraits_v1/kart.png",
+    "game/assets/garage/selection_portraits_v1/forklift.png",
+    "game/assets/garage/selection_portraits_v1/electric.png",
+    "game/assets/garage/selection_portraits_v1/hovercraft.png",
+    "game/assets/garage/selection_portraits_v1/super_rally.png"
+  ],
+  "runs": {
+    "before-budget": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/test_garage_environment_budget.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\before-budget"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "GARAGE_ENVIRONMENT_BUDGET 81 checks, 0 failures; workshop=17304 pedestal=1816 total=19134"
+      ],
+      "diagnostics": []
+    },
+    "before-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_garage_reflection_alignment.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\before-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [
+        "game/core/build_identity.gd"
+      ],
+      "result": {
+        "checks": 50,
+        "failures": 0
+      },
+      "summary": [],
+      "diagnostics": []
+    },
+    "before-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_garage_reflection_alignment.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\before-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 50,
+        "failures": 0
+      },
+      "summary": [],
+      "diagnostics": [
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/compact.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/electric.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/forklift.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/hovercraft.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/kart.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/super_rally.png'. Instead, import the image file as an Image resource and load it normally as a resource."
+      ]
+    },
+    "publish": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/bake_garage_architecture.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\publish",
+        "--output=res://assets/garage"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [
+        "game/assets/garage/workshop_v1.scn"
+      ],
+      "summary": [
+        "GARAGE_ARCHITECTURE_BAKE 0"
+      ],
+      "diagnostics": []
+    },
+    "published-budget": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/test_garage_environment_budget.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\published-budget",
+        "--reference-room=res://../build/garage-finishes-2026-11-19/original/workshop_v1.scn"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "GARAGE_ENVIRONMENT_BUDGET 82 checks, 0 failures; workshop=17304 pedestal=1816 total=19134"
+      ],
+      "diagnostics": []
+    },
+    "published-exact": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://../build/garage-finishes-2026-11-19/compare_room.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\published-exact"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "ROOM_COMPARISON before={ \"mesh_instances\": 109, \"unique_meshes\": 96, \"material_batches\": 103, \"lights\": 6 } after={ \"mesh_instances\": 109, \"unique_meshes\": 96, \"material_batches\": 103, \"lights\": 6 } identical_geometry=true identical_lods=true"
+      ],
+      "diagnostics": []
+    },
+    "reduction": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/test_garage_mesh_reduction.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\reduction"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "GARAGE_MESH_REDUCTION 494 checks, 0 failures"
+      ],
+      "diagnostics": []
+    },
+    "parse": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--headless",
+        "--script",
+        "res://tests/check_model_refinement_parse.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\parse"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "PRODUCTION_PARSE 608 scripts, 0 failures"
+      ],
+      "diagnostics": []
+    },
+    "final-catalog": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://../scripts/bake_garage_previews.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\final-catalog",
+        "--output=res://assets/garage/previews_v1"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [],
+      "diagnostics": []
+    },
+    "portraits": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/bake_garage_selection_portraits.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\portraits"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "summary": [
+        "GARAGE_SELECTION_PORTRAITS 6 pictures, 24045 stable inputs"
+      ],
+      "diagnostics": []
+    },
+    "final-open-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_garage_opening_reflections.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\final-open-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 18,
+        "failures": 0
+      },
+      "summary": [
+        "REFLECTION_PIXELS deck=46163 floor=22891"
+      ],
+      "diagnostics": []
+    },
+    "final-open-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_garage_opening_reflections.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\final-open-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 18,
+        "failures": 0
+      },
+      "summary": [
+        "REFLECTION_PIXELS deck=33941 floor=5388"
+      ],
+      "diagnostics": []
+    },
+    "final-selection-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_garage_reflection_alignment.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\final-selection-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 50,
+        "failures": 0
+      },
+      "summary": [],
+      "diagnostics": [
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/compact.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/electric.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/forklift.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/hovercraft.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/kart.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/super_rally.png'. Instead, import the image file as an Image resource and load it normally as a resource."
+      ]
+    },
+    "final-selection-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_garage_reflection_alignment.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\final-selection-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 50,
+        "failures": 0
+      },
+      "summary": [],
+      "diagnostics": [
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/compact.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/electric.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/forklift.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/hovercraft.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/kart.png'. Instead, import the image file as an Image resource and load it normally as a resource.",
+        "WARNING: Loaded resource as image file, this will not work on export: 'res://assets/garage/selection_portraits_v1/super_rally.png'. Instead, import the image file as an Image resource and load it normally as a resource."
+      ]
+    },
+    "app-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_shared_car_picture_refresh.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\app-gl",
+        "--evidence-root=res://../build/garage-finishes-2026-11-19/app-gl"
+      ],
+      "exit_code": 1,
+      "changed_inputs": [],
+      "result": {
+        "checks": 21,
+        "failures": 1,
+        "timings": {
+          "kit_commit_ms": 24.013,
+          "kit_ms": 2500.219,
+          "paint_ms": 717.93
+        }
+      },
+      "summary": [],
+      "diagnostics": [
+        "ERROR: Could not create directory: 'res://..'.",
+        "FAIL: desktop saved parts update within two seconds",
+        "WARNING: The path :res://.. is a reserved Windows system pipe, so it can't be used for creating directories."
+      ]
+    },
+    "app-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_shared_car_picture_refresh.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\app-mobile",
+        "--evidence-root=res://../build/garage-finishes-2026-11-19/app-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 21,
+        "failures": 0,
+        "timings": {
+          "kit_commit_ms": 43.918,
+          "kit_ms": 300.596,
+          "paint_ms": 374.107
+        }
+      },
+      "summary": [],
+      "diagnostics": [
+        "ERROR: Could not create directory: 'res://..'.",
+        "WARNING: The path :res://.. is a reserved Windows system pipe, so it can't be used for creating directories."
+      ]
+    },
+    "verified-app-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_shared_car_picture_refresh.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\verified-app-gl",
+        "--evidence-root=C:/Codes/Godot/Beat my track/build/garage-finishes-2026-11-19/verified-app-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 21,
+        "failures": 0,
+        "timings": {
+          "kit_commit_ms": 23.967,
+          "kit_ms": 200.313,
+          "paint_ms": 241.863
+        }
+      },
+      "summary": [],
+      "diagnostics": [
+        "ERROR: 1 resources still in use at exit (run with --verbose for details).",
+        "WARNING: 2 ObjectDB instances were leaked at exit (run with `--verbose` for details)."
+      ]
+    },
+    "verified-app-mobile": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "mobile",
+        "--script",
+        "res://tests/test_shared_car_picture_refresh.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\verified-app-mobile",
+        "--evidence-root=C:/Codes/Godot/Beat my track/build/garage-finishes-2026-11-19/verified-app-mobile"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 21,
+        "failures": 0,
+        "timings": {
+          "kit_commit_ms": 37.828,
+          "kit_ms": 275.329,
+          "paint_ms": 397.562
+        }
+      },
+      "summary": [],
+      "diagnostics": []
+    },
+    "repeat-app-gl": {
+      "command": [
+        "C:\\Users\\ville\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+        "C:\\Codes\\Godot\\Beat my track\\scripts\\run_no_crash_dialog.py",
+        "--",
+        "C:\\apps\\Godot 4.7.2\\Godot_v4.7.2-stable_win64_console.exe",
+        "--path",
+        "C:\\Codes\\Godot\\Beat my track\\game",
+        "--audio-driver",
+        "Dummy",
+        "--position",
+        "10000,10000",
+        "--rendering-method",
+        "gl_compatibility",
+        "--script",
+        "res://tests/test_shared_car_picture_refresh.gd",
+        "--",
+        "--output=C:\\Codes\\Godot\\Beat my track\\build\\garage-finishes-2026-11-19\\repeat-app-gl",
+        "--evidence-root=C:/Codes/Godot/Beat my track/build/garage-finishes-2026-11-19/repeat-app-gl"
+      ],
+      "exit_code": 0,
+      "changed_inputs": [],
+      "result": {
+        "checks": 21,
+        "failures": 0,
+        "timings": {
+          "kit_commit_ms": 22.862,
+          "kit_ms": 218.562,
+          "paint_ms": 349.635
+        }
+      },
+      "summary": [],
+      "diagnostics": [
+        "ERROR: 1 resources still in use at exit (run with --verbose for details).",
+        "WARNING: 2 ObjectDB instances were leaked at exit (run with `--verbose` for details)."
+      ]
+    }
+  },
+  "additional_commands": [
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command \". ./scripts/build_identity.ps1; Write-ClientBuildIdentity (Get-Location).Path 'build/garage-finishes-2026-11-19/identity'\"",
+    "python scripts/check_garage_workshop.py",
+    "python scripts/check_garage_previews.py",
+    "python scripts/check_garage_selection_pictures.py",
+    "python build/garage-finishes-2026-11-19/checkpoint.py"
+  ],
+  "notes": [
+    "The matched renders include the separately edited live Garage lighting. The finish-only Git bundle is under build/garage-finishes-2026-11-19/finishes.bundle.",
+    "An intermediate workshop bake had an outdated source hash after a concurrent lighting edit. The final publication rebuilt the prepared scene and source recipe.",
+    "The first paired App runs used a resource-relative output directory where the fixture expected an absolute path. The concurrent Compatibility run also missed its two-second parts-picture update limit. Serial repeats used absolute paths.",
+    "The standalone selection fixture emits the existing raw-PNG export warning. A verbose Compatibility App repeat passed 21 checks and identified the shutdown resource as the soundtrack 01-blacktop-thunder.mp3 and its AudioStreamPlaybackMP3.",
+    "Physical Android appearance and GPU timings were not tested."
+  ]
+}

@@ -153,6 +153,7 @@ func _prepare_editing() -> void:
 
 
 func warm_prop(kind: String, scale_value: float = 1.0, color: String = "", length: float = -1.0) -> void:
+	if kind == "gravel_trap": return # The hazard builder owns this mesh.
 	_prop_generation += 1
 	_prop_request = {"kind":kind,"scale":scale_value,"color":color,"length":length,"generation":_prop_generation,"theme":theme_id}
 	if _prop_job == null: _warm_selected_prop.call_deferred()
@@ -162,6 +163,7 @@ func _warm_selected_prop() -> void:
 	var request: Dictionary = _prop_request; _prop_request = {}
 	var length: float = float(request.length)/float(request.scale) if float(request.length) >= 0.0 else -1.0
 	if CreatorPropVisual.warmed(str(request.kind),str(request.theme),length,str(request.color)): return
+	if request.kind == "ice_compact": PropWinterCraft.prepare_ice_compact()
 	_prop_job = preload("res://editor/work_job.gd").start(CreatorPropVisual.warm.bind(str(request.kind),str(request.theme),length,str(request.color)),get_tree())
 	var job: RefCounted = _prop_job
 	while not job.done:

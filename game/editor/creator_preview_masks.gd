@@ -4,6 +4,15 @@ extends RefCounted
 const MATERIAL_BLEND_HALF: float = 3.0
 const MATERIAL_NEIGHBOURS: Array[Vector2i] = [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]
 
+static func race_masks(cancelled: Callable, track: NativeTrack) -> Dictionary:
+	if cancelled.call(): return {}
+	var overlay_image: Image = track.editor_overlay_mask
+	if overlay_image == null: overlay_image = overlay(track,track.metadata.creator_document.get("paint",[]))
+	if cancelled.call(): return {}
+	var road_image: Image = track.editor_road_mask
+	if road_image == null: road_image = road(track)
+	return {"overlay":overlay_image,"road":road_image}
+
 static func overlay(track: NativeTrack, paint: Array) -> Image:
 	var excluded: PackedByteArray = track.kerbs.blocked if track.kerbs.blocked.size() == track.cells.size() and paint == track.metadata.get("creator_document",{}).get("paint",[]) else RoadKerbs.exclusion_mask(track,paint)
 	var painted := PackedInt32Array()

@@ -3,7 +3,7 @@ extends RefCounted
 ## are restored when the view settles close enough to inspect their details.
 const DENSE_COUNT: int = 24
 const OVERVIEW_SCALE: float = 8.0
-const EXACT_KINDS: Array[String] = ["oil","puddle","jump","speed_bump","dirt","water","tyre_stack","tyre_wall","gantry","chevron","braking_board","neon_arrow","banner","flag","light","lantern_post","burning_car","burning_barrel","snow_lantern","ice_lantern"]
+const EXACT_KINDS: Array[String] = ["oil","puddle","jump","speed_bump","dirt","water","tyre_stack","tyre_wall","gantry","chevron","braking_board","neon_arrow","banner","flag","light","lantern_post","burning_car","burning_barrel","snow_lantern","ice_lantern","foam_block","gravel_trap"]
 var reduced: bool = false
 var enabled: bool = true
 var proxies: Node3D

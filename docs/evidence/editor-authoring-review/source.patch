@@ -1,0 +1,860 @@
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index d6871a36d6160dbc1345178439342fe4cee6239e..b653afe821eb23ec80fe299e8c62be626940aefa 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,7 @@
++## Focused road repair and camera-safe drafts · 18 November 2026
++
++AR01–AR05 repair the highlighted end, offer the endpoint picker for a distant gap, separate preview controls at low zoom, and preserve unfinished paint and object runs through camera gestures. Desktop Compatibility and Mobile passed 125 checks each. Four curves closed a circuit in eight road actions, and Test → Edit here preserved the document and history. The stock-ellipse AI lap test remains open. Android hardware and novice timing await testing. [Plan, before/after captures and test results](docs/track_editor_ux_plan.md)
++
+ <!-- GARAGE-REDUCED-WASH-20261118 -->
+ ## Garage cleanliness samples the reduced car (2026-11-18)
+ GRW01–GRW03 reuse the displayed reduced car's wash-picking meshes, with 18 ray stations per axis to avoid mask-grid alignment. Exterior checks pass 54 per tier, Super Wash 299 and production parsing 599. The actual Garage tests confirm the dirty gate samples the active car before any wash input. The Forklift and Kart grading assertions also fail with the preceding sampler. Physical Android testing remains pending. [Changes and verification](docs/GARAGE_REDUCED_WASH_2026_11_18.md).
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index 3736a6eadd62f9d07899e7c04ebee30ec2854705..730b810386a9ef0baccf5ef2959fec3a9f1577ef 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,7 @@
++## Focused road repair and camera-safe drafts · 18 November 2026
++
++AR01–AR05 repair the highlighted end, offer the endpoint picker for a distant gap, separate preview controls at low zoom, and preserve unfinished paint and object runs through camera gestures. Desktop Compatibility and Mobile passed 125 checks each. Four curves closed a circuit in eight road actions, and Test → Edit here preserved the document and history. The stock-ellipse AI lap test remains open. Android hardware and novice timing await testing. [Plan, before/after captures and test results](track_editor_ux_plan.md)
++
+ <!-- GARAGE-REDUCED-WASH-20261118 -->
+ ## Garage cleanliness samples the reduced car (2026-11-18)
+ GRW01–GRW03 reuse the displayed reduced car's wash-picking meshes, with 18 ray stations per axis to avoid mask-grid alignment. Exterior checks pass 54 per tier, Super Wash 299 and production parsing 599. The actual Garage tests confirm the dirty gate samples the active car before any wash input. The Forklift and Kart grading assertions also fail with the preceding sampler. Physical Android testing remains pending. [Changes and verification](GARAGE_REDUCED_WASH_2026_11_18.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index 49c9c335ae9cedb5d577dfa3690873256874c26a..54f504a24659703a3d5acf0beaa7ae321ac53282 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,59 @@
++## Current authoring review · 18 November 2026
++
++This revision covers the editor with the illustrated left rail, contextual footer, compact header and seven-piece endpoint picker. The earlier audit below records the complete Create → practice → Edit here → publish journey, the nine player scenarios and their action counts. This pass concentrates on moments when a player has already expressed an intention and the editor can lose it.
++
++| Priority / ID | Observed problem | Planned interaction and benefit | Principle | Complexity / regression risk | Acceptance / component |
++|---|---|---|---|---|---|
++| P0 AR01 | Issues identifies an exact endpoint. Connect searches both ends of that piece and can change the other one. | From a focused gap, Connect repairs only the marked end. Normal selection keeps its nearest-end command. | Predictability, error prevention | Medium / medium | With two repairable gaps, close the highlighted one even if the other is closer. Keep neighbours exact and recover the original with one Undo. Canvas and editor controller. |
++| P0 AR02 | Starting a desktop pan calls the discard path. A first tap for a line of objects can disappear. Interrupting a paint gesture can instead keep a provisional point. | Camera input rolls back only the active edit and keeps previously established points and run anchors. | User control, reversibility | Low / medium | Right, middle and Space-drag, a second finger and cancelled navigation must preserve prior work without adding history. Canvas input. |
++| P1 AR03 | At overview zoom the yellow road check can cover a width handle or endpoint. Its preferred position can also land behind the rail or shelves. | Keep the same check near the visible preview, reserving space for the fixed handles and keeping the whole target on the working canvas. | Direct manipulation, touch accuracy | Medium / medium | Across seven previews the check clears fixed targets, still commits once, and leaves resize and drag available. Canvas control layout. |
++| P1 AR04 | A distant open end offers a Connect action that cannot succeed. Its hint suggests deleting the selection. Discovering continuation requires two timed taps on the same small ring. | When the focused end cannot connect, offer Add more in the same footer slot. Open the existing labelled picker at that end and preview before committing. | Recognition, progressive disclosure | Low / medium | Issues → Add more → piece → check works without double-tap timing. Cancel authors nothing. Controller and endpoint picker. |
++| P1 AR05 | The issue name is drawn as a raw string, and issue focus uses the full-screen midpoint even when the working canvas is offset. | Translate the existing issue name and centre the marker in the available editing area. Suppress the duplicated repair sentence for an open end with a contextual action. | Feedback, spatial consistency | Low / low | The marker lands in the editing area at both landscape sizes, and switching tools does not leave an obsolete repair action. Canvas and controller. |
++
++**Interaction contract.** Choosing Issues from idle selects and centres the relevant element. Pending edits use the existing resolve dialog first. Selecting the repair action either makes one undoable connection or opens the picker without editing. A picker choice creates a ghost with the highlighted endpoint's position, direction and width. Escape or Cancel discards the preview. The check places it. Validation failures keep the current document. Moving the camera during a paint stroke or object run preserves the last completed step. The header keeps Undo, Redo, Save and Test available, with publishing in Map and biome selection at creation.
++
++**Research and assessment.** The most relevant established principles here are visible system status, error prevention and recovery. Google's target guidance and the game accessibility guidance also favour adequately sized, independently operable controls. Godot supplies per-finger identity and cancellation, which the canvas can use to distinguish completed taps from a provisional drag. Nintendo's course editor illustrates keeping placement, Undo and Play readily available. The specific check-mark location and contextual repair choice are design hypotheses to verify with players. [Nielsen Norman Group](https://www.nngroup.com/articles/ten-usability-heuristics/) · [Android touch targets](https://support.google.com/accessibility/android/answer/7101858) · [Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/ensure-controls-are-as-simple-as-possible-or-provide-a-simpler-alternative/) · [Godot touch events](https://docs.godotengine.org/en/stable/classes/class_inputeventscreentouch.html) · [Nintendo Create manual](https://microsite.nintendo-europe.com/super-mario-maker-manual/enGB/page_01.html)
++
++**Validation plan.** Compare identical short and standard landscape fixtures before and after. Exercise mouse, keyboard and synthetic native touches, the closer-opposite-end case, all seven road pieces, paint and run navigation, preview cancel/commit and Undo. Rerun construction, practice return, surface, recovery, publication and script checks. P2 precision-cursor and biome-conversion proposals remain in the historical backlog. The two-minute first track and thirty-minute creative session require observed players.
++
++### Implementation and results
++
++AR01–AR05 are implemented. The controller now asks the canvas for a valid repair at the selected endpoint and rechecks geometry when the player acts. The circular picker temporarily hides the edit handles and issue annotation, then restores the selection on dismissal. The canvas measures the translated issue label, reserves space for it, and uses one rectangle for drawing and hit-testing the road check. A thin line connects a displaced check to its road. The geometry sampler, document schema, publication rules and local creation capacity retain their existing contracts.
++
++| Player task | Before | After |
++|---|---|---|
++| Fix the highlighted 4 m gap with a 2 m gap at the opposite end | Connect closed the 2 m gap. Undo was needed to get back to the intended repair. | Issues → Connect closes the 4 m gap. The other end and both neighbouring pieces remain exact. One Undo restores the original. |
++| Continue from an already highlighted, isolated end | Double-tap the ring, pick a piece, tap the check. Four taps, including a timed pair. | Add more → piece → check. Three ordinary taps. The original double-tap accelerator still works. |
++| Adjust a tight curve at overview zoom | The check covered fixed handles. The previous issue callout could also linger after changing tools. | The check, width control and endpoints occupy separate targets. The callout ends when leaving the repair. At the rail/header corner the full check remains clickable. |
++| Pan while decorating | Right/middle/Space pan could erase a previously tapped run anchor or keep a provisional paint point. | The same gestures move the camera and retain completed input. A second finger can take over, and either finger can lift first. These operations create zero document edits. |
++| Create and test a second circuit | Four default curves used eight authoring actions in the earlier audit. | Four actual palette clicks and four check clicks close the loop. Start line + ground tap + Test bring the total to eleven after entering the editor. Edit here returns in one click with document, Undo depth, zoom and tool settings intact. |
++
++The short-landscape comparison shows the width handle and confirmation control before and after. The repair and picker views show the contextual action and all seven labelled choices. [Before](evidence/editor-authoring-review/before-gl_compatibility/curve-432.png) · [After](evidence/editor-authoring-review/after-gl_compatibility/curve-432.png) · [Focused repair](evidence/editor-authoring-review/after-gl_compatibility/repair-432.png) · [Extend](evidence/editor-authoring-review/after-gl_compatibility/extend-432.png) · [Picker](evidence/editor-authoring-review/after-gl_compatibility/picker-432.png)
++
++| Validation | Result |
++|---|---|
++| Actual App, desktop Compatibility and desktop Mobile, at 1280×720 and 960×432 | 125 checks passed on each renderer. Includes mouse, Space-pan, Escape, synthetic multitouch, 36/18-unit side insets, 6-unit top inset, all seven previews, edge confirmation, practice return and WIP reload. [Compatibility report](evidence/editor-authoring-review/after-gl_compatibility/report.json) · [Mobile report](evidence/editor-authoring-review/after-mobile/report.json) |
++| Editor workflow and surface tools | 253 and 53 checks passed. Includes local geometry adjustments, touch cancellation, paint, obstacles, start correction and history. |
++| Endpoint double-tap picker | 173 checks passed on desktop Compatibility. |
++| Construction and recovery | 114 construction and 130 preparation/storage checks passed. The authored bridge test completed five ordered laps with zero contacts. |
++| Local publication and script loading | 31 mocked-service checks passed. All 600 production scripts parsed. |
++| Independent stock-ellipse driving test | The autonomous driver recorded zero of six practice laps after 28,800 ticks and 27,678 collisions. Its normal-race run also missed the finish and the fixture then accessed a missing finish state. This runner instantiates the game directly and bypasses the editor. Six-lap AI driving remains an open regression. |
++
++The initial before capture used a new dictionary key of the wrong Godot type in the test document. After correcting the fixture, the pre-change editor reproduced the wrong-end repair, hidden handles and camera draft loss. A subsequent test run exposed a reused issue cursor between screen sizes and a comparison against in-memory floats after a JSON round trip. The final tests start each document independently and compare the full WIP against the serialized contract. Two older regressions now await screen navigation, and the repeated-object-drag fixture begins a real pointer transaction before counting change signals. The original assertions remain in place.
++
++Runtime changes are in `game/editor/editor_canvas.gd` and `game/core/features/editor.gd`. The focused scenarios live in `game/tests/test_editor_authoring_review.gd`, with fixture corrections in `test_construction.gd` and `test_editor_remaining.gd`. The pinned Godot 4.7.2 wrapper ran the commands below. The endpoint run inherited the original test body and redirected its screenshot output to a disposable directory.
++
++```powershell
++foreach ($renderer in @('gl_compatibility','mobile')) {
++    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_authoring_review.gd -Graphical -RenderingMethod $renderer -CommandTimeoutSeconds 240
++}
++foreach ($suite in @('test_editor_workflow','test_surface_modes','test_local_draft_publication','test_editor_remaining','test_editor_practice','test_construction','test_editor_shipping_parse')) {
++    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath ("res://tests/"+$suite+".gd") -CommandTimeoutSeconds 240
++}
++```
++
++**Remaining acceptance, in priority order.** P1 covers the stock-ellipse AI finish failure, physical Android cutout/target size and sustained drag performance. ADB listed no connected devices. P1 player testing should observe uncoached first-time builders placing a start line, identifying an open end and reaching Test within approximately two minutes. P2 is a thirty-minute session with returning players to measure repeated decoration, precision under a finger and satisfaction. Player completion times remain unmeasured. Historical kerb-render and translation-authoring findings below remain outside this change. [Run logs](evidence/editor-authoring-review/validation) · [Reviewable source patch](evidence/editor-authoring-review/source.patch)
++
+ <!-- EDITOR-ROAD-PICKER -->
+ ## Road endpoint picker (2026-11-18)
+ RP01–RP03 open a circular picker of all seven road pieces on a double-click or double-tap at an open end. The chosen piece previews from that exact position, direction and width. The existing check mark places one undoable piece. Native 173 Compatibility and 173 desktop Mobile checks passed, alongside 253 editor workflow checks and 599 production scripts parsed. The short-screen header and check-mark overlap findings were fixed. Desktop captures and a reversible private checkpoint are available. Physical Android testing remains pending. [Changes and validation](EDITOR_ROAD_PICKER.md).
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index 0d629b824fa8ef0ef5868d47c2eeb579ac8576e5..254e223b1c701883bb4cf85bbf33ec91f124e538 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -458,6 +458,8 @@ func run_open_road_picker(endpoint: Vector2i, overlay: Control) -> void:
+ 	picker.mouse_filter = Control.MOUSE_FILTER_STOP
+ 	overlay.add_child(picker)
+ 	MenuStyle.fill(picker)
++	canvas.road_picker_open = true
++	picker.tree_exiting.connect(canvas.set.bind("road_picker_open",false),CONNECT_ONE_SHOT)
+ 	var to_overlay: Transform2D = overlay.get_global_transform().affine_inverse()*canvas.get_global_transform()
+ 	picker.open_at(to_overlay*canvas.to_screen(continuation.position),to_overlay*run_editor_fit_area())
+ 	overlay.resized.connect(picker.dismiss)
+@@ -489,11 +491,11 @@ func run_layout_editor_feedback() -> void:
+ func run_editor_fit_area() -> Rect2:
+ 	if not is_instance_valid(editor_state.canvas): return Rect2()
+ 	var view: Rect2 = editor_state.canvas.get_global_rect()
+-	var dock: Control = mount.find_child("EditorToolDock",true,false)
+-	var bar: Control = mount.find_child("EditorTopBar",true,false)
++	var dock: Control = mount.get_node_or_null("EditorOverlay/EditorToolDock")
++	var bar: Control = mount.get_node_or_null("EditorOverlay/EditorTopBar")
+ 	if dock != null and bar != null:
+ 		var left_edge: float = dock.get_global_rect().position.x
+-		var rail: Control = mount.find_child("EditorRailPanel",true,false)
++		var rail: Control = mount.get_node_or_null("EditorOverlay/EditorRailPanel")
+ 		if rail != null and rail.is_visible_in_tree(): left_edge = rail.get_global_rect().end.x+12
+ 		return Rect2(Vector2(left_edge,bar.get_global_rect().end.y+12)-view.position,Vector2(maxf(40,dock.get_global_rect().end.x-left_edge),maxf(40,dock.get_global_rect().position.y-bar.get_global_rect().end.y-24)))
+ 	return Rect2(Vector2(16,16),view.size-Vector2(32,32))
+@@ -681,6 +683,7 @@ func run_resolve_editor_previews(after: Callable, message: String = "Confirm or
+ 
+ func run_editor_category(value: String) -> void:
+ 	run_clear_editor_hint()
++	_leave_issue_focus()
+ 	var previous: String = run_editor_tool()
+ 	if value == "objects" and previous == "objects":
+ 		LAYOUT.set_picker(self,true)
+@@ -710,6 +713,17 @@ func run_context_button(label: String, glyph: String, action: Callable, chosen:
+ func run_build_editor_tools() -> void:
+ 	var active_hint: String = editor_state.status.text if editor_state.hint_active and is_instance_valid(editor_state.status) else ""
+ 	if not is_instance_valid(editor_state.context) or not is_instance_valid(editor_state.canvas): return
++	var canvas: EditorCanvas = editor_state.canvas
++	var focused_end: int = -1
++	if canvas.issue_marker != Vector2.INF and editor_state.issue_cursor >= 0:
++		var issue: Dictionary = editor_state.issues[editor_state.issue_cursor]
++		if int(issue.object) == -1:
++			if canvas.mode != "road" or canvas.selected_piece != issue.index or not canvas.ghost.is_empty():
++				_leave_issue_focus()
++			elif issue.message == "Open road end":
++				focused_end = issue.endpoint
++		elif int(issue.object) >= 0 and (canvas.mode != "objects" or canvas.selected_object != issue.object):
++			_leave_issue_focus()
+ 	run_update_test_access()
+ 	run_update_editor_save_state()
+ 	editor_state.canvas.road_action = editor_state.geometry if editor_state.geometry != "" else "move"
+@@ -796,7 +810,13 @@ func run_build_editor_tools() -> void:
+ 				run_build_editor_tools(),editor_state.canvas.snap_enabled)
+ 			run_context_button("Cancel" if not editor_state.canvas.ghost.is_empty() else "Delete","delete",run_delete_piece)
+ 			if editor_state.canvas.ghost.is_empty():
+-				run_context_button("Connect","snap",editor_state.canvas.connect_nearby)
++				if focused_end >= 0 and canvas.connection_candidate(focused_end).is_empty():
++					var endpoint := Vector2i(canvas.selected_piece,focused_end)
++					var extend: Button = run_context_button("Add more","plus",run_open_road_picker.bind(endpoint,mount.get_node("EditorOverlay")))
++					extend.name = "ExtendFocusedRoad"
++					extend.disabled = canvas.navigation_override
++				else:
++					run_context_button("Connect","snap",canvas.connect_nearby.bind(focused_end))
+ 				run_context_button("Layer","surface",editor_state.canvas.cycle_piece)
+ 			editor_state.status.text = "Drag inside to move · end dots resize and turn · ✓ to place" if not editor_state.canvas.ghost.is_empty() else "Drag inside to move · drag end dots to reshape · Layer selects overlapping roads"
+ 			if piece.kind == "bridge": editor_state.status.text = "Bridge: ramps at both ends · ground road passes beneath the middle"
+@@ -935,11 +955,15 @@ func run_practice_heading(track: NativeTrack) -> float:
+ 	var tangent: Vector2 = samples[mini(index+1,samples.size()-1)]-samples[maxi(0,index-1)]
+ 	return atan2(tangent.x,tangent.y)
+ 
++func _leave_issue_focus() -> void:
++	if editor_state.canvas.issue_marker == Vector2.INF: return
++	editor_state.canvas.issue_marker = Vector2.INF
++	editor_state.issue_button.text = GameText.plural("{count} issue","{count} issues",editor_state.issues.size())
++
+ func run_update_editor_issues() -> void:
+ 	if not is_instance_valid(editor_state.canvas) or not is_instance_valid(editor_state.issue_button): return
+ 	var previous: Dictionary = editor_state.issues[editor_state.issue_cursor] if editor_state.issue_cursor >= 0 and editor_state.issue_cursor < editor_state.issues.size() else {}
+ 	editor_state.issues.clear()
+-	editor_state.canvas.issue_marker = Vector2.INF
+ 	var track: NativeTrack = editor_state.canvas.native_preview
+ 	if track != null:
+ 		var start: Vector2 = run_practice_start(track)
+@@ -958,7 +982,10 @@ func run_update_editor_issues() -> void:
+ 	for join: Dictionary in RoadPieces.joins(editor_state.document.pieces):
+ 		editor_state.issues.append({"message":join.message,"position":join.position,"object":-1,"index":join.index,"endpoint":join.endpoint})
+ 	editor_state.issue_cursor = editor_state.issues.find(previous)
+-	editor_state.issue_button.text = GameText.message("Issue %d/%d") % [editor_state.issue_cursor+1,editor_state.issues.size()] if editor_state.issue_cursor >= 0 else GameText.plural("{count} issue","{count} issues",editor_state.issues.size())
++	if editor_state.issue_cursor < 0 and editor_state.canvas.issue_marker != Vector2.INF:
++		editor_state.canvas.issue_marker = Vector2.INF
++		run_build_editor_tools()
++	editor_state.issue_button.text = GameText.message("Issue %d/%d") % [editor_state.issue_cursor+1,editor_state.issues.size()] if editor_state.canvas.issue_marker != Vector2.INF else GameText.plural("{count} issue","{count} issues",editor_state.issues.size())
+ 	editor_state.issue_button.tooltip_text = "Tap to focus the next issue."
+ 	editor_state.issue_button.visible = not editor_state.issues.is_empty()
+ 	run_update_test_access()
+@@ -982,12 +1009,14 @@ func run_focus_issue() -> void:
+ 	editor_state.canvas.mode = "objects" if int(issue.object) >= 0 else "paint" if int(issue.object) == -2 else "road"
+ 	editor_state.canvas.issue_marker = issue.position
+ 	editor_state.canvas.issue_text = issue.message
+-	editor_state.canvas.pan += editor_state.canvas.size*0.5-editor_state.canvas.to_screen(issue.position)
+ 	if int(issue.object) >= 0: editor_state.canvas.selected_object = issue.object
+ 	elif int(issue.object) == -1: editor_state.canvas.selected_piece = issue.index
+ 	run_build_editor_tools()
+ 	editor_state.issue_button.text = GameText.message("Issue %d/%d") % [editor_state.issue_cursor+1,editor_state.issues.size()]
+-	run_editor_hint(issue.message+" · paint Road over the obstacle, or place a Start line." if int(issue.object) == -2 else issue.message+" · drag to repair, or delete the selection.")
++	if issue.message != "Open road end":
++		run_editor_hint(issue.message+" · paint Road over the obstacle, or place a Start line." if int(issue.object) == -2 else issue.message+" · drag to repair, or delete the selection.")
++	LAYOUT.arrange(self)
++	editor_state.canvas.pan += run_editor_fit_area().get_center()-editor_state.canvas.to_screen(issue.position)
+ 	editor_state.canvas.refresh()
+ 
+ func run_commit_selection() -> void:
+diff --git a/game/editor/editor_canvas.gd b/game/editor/editor_canvas.gd
+index fcf83bd7ac91dbdf2714133f039a520f551094e6..b4b6abd0d06432e0a71dfa5ee26208fd0869f505 100644
+--- a/game/editor/editor_canvas.gd
++++ b/game/editor/editor_canvas.gd
+@@ -38,6 +38,10 @@ var road_approval_pending: bool = false
+ var preparing: bool = false
+ ## Camera intent is independent of the active tool and its pending previews.
+ var navigation_override: bool = false
++var road_picker_open: bool = false:
++	set(value):
++		road_picker_open = value
++		queue_redraw()
+ var endpoint_drag: int = -1
+ var spline_point: int = 2
+ var spline_point_drag: int = -1
+@@ -252,7 +256,9 @@ func cancel_gesture(discard_previews: bool = true) -> void:
+ 	# Passive UI/navigation cancels the pointer transaction while keeping
+ 	# completed previews. Explicit Cancel/Discard still clears those previews.
+ 	var had_pointer: bool = active_pointer != -99
+-	_rollback_navigation_edit()
++	if had_pointer:
++		_rollback_paint_input()
++		_rollback_navigation_edit()
+ 	_selection_toggle = -1
+ 	pending_paint_accept = false
+ 	if discard_previews or drawing_run:
+@@ -262,8 +268,6 @@ func cancel_gesture(discard_previews: bool = true) -> void:
+ 	if discard_previews:
+ 		run_start=Vector2.INF
+ 		paint_points.clear()
+-	elif had_pointer and mode == "paint":
+-		paint_points = paint_before_gesture.duplicate(true) if paint_mode != "free" else []
+ 	paint_handle = -1
+ 	pending_stamp = false
+ 	pending_object_selection = -1
+@@ -279,6 +283,11 @@ func cancel_gesture(discard_previews: bool = true) -> void:
+ 	bump_end_drag = -1
+ 	_navigation_only = false
+ 	gesture.clear()
++	queue_redraw()
++
++func _rollback_paint_input() -> void:
++	if mode == "paint" and gesture.phase == gesture.Phase.POINTER:
++		paint_points = paint_before_gesture.duplicate(true) if paint_mode != "free" else []
+ 
+ func _gui_input(event: InputEvent) -> void:
+ 	if document.is_empty(): return
+@@ -291,17 +300,16 @@ func _gui_input(event: InputEvent) -> void:
+ 	if event is InputEventMouseButton:
+ 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed: zoom_by(1.15,event.position)
+ 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed: zoom_by(1.0 / 1.15,event.position)
+-		elif event.button_index in [MOUSE_BUTTON_MIDDLE,MOUSE_BUTTON_RIGHT] or (event.button_index == MOUSE_BUTTON_LEFT and (desktop_pan or Input.is_physical_key_pressed(KEY_SPACE))):
++		elif desktop_pan:
++			if not event.pressed and active_pointer == -int(event.button_index):
++				desktop_pan = false
++				active_pointer = -99
++		elif event.button_index in [MOUSE_BUTTON_MIDDLE,MOUSE_BUTTON_RIGHT] or (event.pressed and event.button_index == MOUSE_BUTTON_LEFT and Input.is_physical_key_pressed(KEY_SPACE)):
+ 			if event.pressed:
+-				var draft: Array = paint_points.duplicate(true)
+-				cancel_gesture()
+-				if paint_mode != "free": paint_points = draft
++				cancel_gesture(false)
+ 				desktop_pan = true
+ 				active_pointer = -int(event.button_index)
+ 				previous_pointer = event.position
+-			else:
+-				desktop_pan = false
+-				active_pointer = -99
+ 		elif event.button_index == MOUSE_BUTTON_LEFT:
+ 			if event.pressed: _begin(event.position, -1)
+ 			else:
+@@ -315,6 +323,7 @@ func _gui_input(event: InputEvent) -> void:
+ 			if touches.size() == 1: _begin(event.position, event.index)
+ 			else:
+ 				_reset_road_end_taps()
++				_rollback_paint_input()
+ 				_rollback_navigation_edit()
+ 				_navigation_only = true
+ 				pending_road_tap = false
+@@ -326,8 +335,6 @@ func _gui_input(event: InputEvent) -> void:
+ 				drawing_run=false
+ 				run_draw.clear()
+ 				run_preview.clear()
+-				if paint_mode == "free": paint_points.clear()
+-				elif mode == "paint": paint_points = paint_before_gesture.duplicate(true)
+ 				pending_stamp = false
+ 				pending_object_selection = -1
+ 				dragging = false
+@@ -336,7 +343,9 @@ func _gui_input(event: InputEvent) -> void:
+ 			touches.erase(event.index)
+ 			if event.canceled:
+ 				_reset_road_end_taps()
+-				if event.index == active_pointer: _rollback_navigation_edit()
++				if event.index == active_pointer:
++					_rollback_paint_input()
++					_rollback_navigation_edit()
+ 				pending_paint_accept = false
+ 				paint_handle = -1
+ 				drawing_run=false
+@@ -348,8 +357,6 @@ func _gui_input(event: InputEvent) -> void:
+ 				start_drag = false
+ 				pending_stamp = false
+ 				pending_object_selection = -1
+-				if paint_mode == "free": paint_points.clear()
+-				elif mode == "paint": paint_points = paint_before_gesture.duplicate(true)
+ 			if not event.canceled: _prepare_release(event.position,event.index)
+ 			if event.canceled or not _finish_road_end_tap(event.position,event.index): _end(event.index)
+ 			if was_pinching and touches.size() == 1:
+@@ -357,6 +364,7 @@ func _gui_input(event: InputEvent) -> void:
+ 				# navigation, including after a platform cancellation event.
+ 				active_pointer = int(touches.keys()[0])
+ 				previous_pointer = touches[active_pointer]
++				_navigation_only = true
+ 				dragging = false
+ 				panning = true
+ 	elif event is InputEventScreenDrag:
+@@ -860,12 +868,12 @@ func _draw() -> void:
+ 			draw_style_box(MenuStyle.box(Color("f3c644"),14),accept)
+ 			var center: Vector2 = accept.get_center()
+ 			draw_polyline(PackedVector2Array([center+Vector2(-12,0),center+Vector2(-3,9),center+Vector2(14,-10)]),Color("142331"),4,true)
+-	if mode == "road":
++	if mode == "road" and not road_picker_open:
++		for join: Dictionary in prepared_joins():
++			draw_circle(to_screen(join.position),5,Color("e2efec"),false,2,true)
+ 		for i: int in range(document.get("pieces",[]).size()):
+ 			if i == selected_piece: _draw_piece(document.pieces[i],false)
+ 		if not ghost.is_empty(): _draw_piece(ghost,true)
+-		for join: Dictionary in prepared_joins():
+-			draw_circle(to_screen(join.position),5,Color("e2efec"),false,2,true)
+ 	if document.has("start_line") and mode in ["road","start_line"] and not editing_spline(): _draw_start_line()
+ 	if run_start != Vector2.INF: draw_circle(to_screen(run_start),10,Color("16c2cf"),false,3,true)
+ 	for object: Dictionary in run_preview:
+@@ -879,25 +887,35 @@ func _draw() -> void:
+ 			draw_colored_polygon(outline,Color(0.1,0.78,0.84,0.35))
+ 			outline.append(outline[0])
+ 			draw_polyline(outline,EditorStyle.ACCENT,2,true)
+-	if issue_marker != Vector2.INF:
++	if issue_marker != Vector2.INF and not road_picker_open:
+ 		var marker: Vector2 = to_screen(issue_marker)
+ 		draw_circle(marker,22,Color("ec4659"),false,3,true)
+-		draw_string(ThemeDB.fallback_font,marker+Vector2(-4,6),"!",HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color.WHITE)
++		if issue_text != "Open road end":
++			draw_string(ThemeDB.fallback_font,marker+Vector2(-4,6),"!",HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color.WHITE)
+ 		if not issue_text.is_empty():
+-			var callout: Vector2 = (marker+Vector2(35,-42)).clamp(Vector2(110,90),size-Vector2(305,140))
++			var label: String = GameText.message(issue_text)
++			var callout: Rect2 = _issue_caption_rect(label)
+ 			var box := StyleBoxFlat.new()
+ 			box.bg_color = Color("25191e")
+ 			box.border_color = Color("ec4659")
+ 			box.set_border_width_all(1)
+ 			box.set_corner_radius_all(6)
+-			draw_style_box(box,Rect2(callout-Vector2(10,24),Vector2(290,38)))
+-			draw_string(ThemeDB.fallback_font,callout,issue_text,HORIZONTAL_ALIGNMENT_LEFT,270,16,Color("ffadb5"))
++			draw_style_box(box,callout)
++			draw_string(ThemeDB.fallback_font,callout.position+Vector2(10,23),label,HORIZONTAL_ALIGNMENT_LEFT,callout.size.x-20,16,Color("ffadb5"))
+ 	var ruler: float = 10.0 if scale_factor() < 15 else 2.0
+ 	var base := Vector2(size.x-32,size.y-26)
+ 	if fit_area.is_valid(): base = Rect2(fit_area.call()).end-Vector2(16,8)
+ 	draw_line(base-Vector2(ruler*scale_factor(),0),base,Color("e5ece8"),2,true)
+ 	draw_string(ThemeDB.fallback_font,base-Vector2(42,9),"%.1f m" % ruler,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("e5ece8"))
+ 
++func _issue_caption_rect(label: String) -> Rect2:
++	var available := Rect2(Vector2.ZERO,size)
++	if fit_area.is_valid(): available = available.intersection(fit_area.call())
++	var width: float = minf(ThemeDB.fallback_font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+20,available.size.x)
++	var extent := Vector2(width,34)
++	var corner: Vector2 = to_screen(issue_marker)-Vector2(width+22,70)
++	return Rect2(corner.clamp(available.position,available.end-extent),extent)
++
+ func _reset_road_end_taps() -> void:
+ 	_pressed_road_end = NO_ROAD_END
+ 	_last_road_end = NO_ROAD_END
+@@ -1282,6 +1300,11 @@ func _draw_piece(piece: Dictionary, is_ghost: bool, controls: bool = true) -> vo
+ 		draw_polyline(left,Color("b9faff") if controls else Color("dce1dc"),2,true)
+ 		draw_polyline(right,Color("b9faff") if controls else Color("dce1dc"),2,true)
+ 	if not controls: return
++	var accept_rect: Rect2 = piece_accept_rect(piece)
++	var check_anchor: Vector2 = line[line.size()/2 if piece.kind in ["spline","bridge"] else line.size()/4]
++	var check_edge: Vector2 = check_anchor.clamp(accept_rect.position,accept_rect.end)
++	if check_anchor.distance_to(check_edge) > 12:
++		draw_line(check_anchor,check_edge,Color("f3c644"),1.5,true)
+ 	if dragging and geometry_drag != "":
+ 		if geometry_drag == "width":
+ 			draw_polyline(left,Color("76ddeb"),4,true)
+@@ -1317,7 +1340,6 @@ func _draw_piece(piece: Dictionary, is_ghost: bool, controls: bool = true) -> vo
+ 		draw_string(ThemeDB.fallback_font,label_rect.position+Vector2(6,17),geometry_caption(piece,key),HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color.WHITE)
+ 
+ 
+-	var accept_rect: Rect2 = piece_accept_rect(piece)
+ 	draw_style_box(MenuStyle.box(Color("f3c644"),14),accept_rect)
+ 	var c: Vector2 = accept_rect.get_center()
+ 	draw_polyline(PackedVector2Array([c+Vector2(-12,0),c+Vector2(-3,9),c+Vector2(14,-10)]),Color("142331"),4,true)
+@@ -1375,12 +1397,19 @@ func _draw_handle_arrow(center: Vector2, axis: Vector2, reach: float, color: Col
+ 		draw_polyline(PackedVector2Array([tip-axis*3*side+normal*3,tip,tip-axis*3*side-normal*3]),color,2,true)
+ 
+ func piece_accept_rect(piece: Dictionary) -> Rect2:
++	var keep_clear: bool = not ghost.is_empty() or issue_marker != Vector2.INF
++	var area := Rect2(Vector2.ZERO,size)
++	if keep_clear and fit_area.is_valid(): area = area.intersection(fit_area.call())
++	return _prepared("road_check",[piece,size,pan,scale_factor(),spline_point,area,keep_clear,document.get("start_line",{})],_place_road_check.bind(piece,area,keep_clear))
++
++func _place_road_check(piece: Dictionary, area: Rect2, keep_clear: bool) -> Rect2:
+ 	var points: PackedVector2Array = RoadPieces.samples(piece)
++	var center: Vector2 = to_screen(points[points.size()/4 if piece.kind != "bridge" else points.size()/2])
+ 	if piece.kind == "spline":
+ 		var nodes: PackedVector2Array = SplineRoad.points(piece)
+ 		var tangent: Vector2 = SplineRoad.tangent(nodes,2).normalized()
+-		return Rect2(to_screen(nodes[2]-tangent.orthogonal()*(float(piece.width)*0.5+6.0))-Vector2(28,28),Vector2(56,56))
+-	var center: Vector2 = to_screen(points[points.size()/4 if piece.kind != "bridge" else points.size()/2])
++		center = to_screen(nodes[2]-tangent.orthogonal()*(float(piece.width)*0.5+6.0))
++	if keep_clear: return _road_check_rect(piece,points,center,area)
+ 	if document.has("start_line"):
+ 		var controls: Dictionary = start_controls()
+ 		var away: Vector2 = Vector2(controls.forward).orthogonal()
+@@ -1390,6 +1419,38 @@ func piece_accept_rect(piece: Dictionary) -> Rect2:
+ 			center = Vector2(controls.flip)+away*80.0
+ 	return Rect2(center-Vector2(28,28),Vector2(56,56))
+ 
++func _road_check_rect(piece: Dictionary, points: PackedVector2Array, center: Vector2, area: Rect2) -> Rect2:
++	var half := Vector2(28,28)
++	var original := Rect2(center-half,half*2)
++	if area.size.x < original.size.x or area.size.y < original.size.y: return original
++	# Keep the check with the road if the whole preview has been panned out of sight.
++	if not area.has_point(center):
++		var bounds := Rect2(to_screen(points[0]),Vector2.ZERO)
++		for p: Vector2 in points: bounds = bounds.expand(to_screen(p))
++		if not area.intersects(bounds.grow(float(piece.width)*scale_factor()*0.5)): return original
++	var fixed: Array[Vector2] = []
++	if piece.kind == "spline":
++		for node: Vector2 in SplineRoad.points(piece): fixed.append(to_screen(node))
++		fixed.append(spline_width_handle(piece))
++	else:
++		fixed.assign([to_screen(points[0]),to_screen(points[-1]),to_screen(_geometry_anchor(piece,"width"))])
++	if document.has("start_line"): fixed.append(start_controls().flip)
++	var origin: Vector2 = center.clamp(area.position+half,area.end-half)
++	var normal: Vector2 = (to_screen(points[-1])-to_screen(points[0])).normalized().orthogonal()
++	if normal.is_zero_approx(): normal = Vector2.DOWN
++	# Other parameter handles and their labels lay themselves out around this rectangle.
++	for step: int in range(65):
++		var offset := normal.rotated(posmod(step-1,8)*TAU/8.0)*float((step+7)/8)*28.0
++		var candidate: Vector2 = (origin+offset).clamp(area.position+half,area.end-half)
++		var rect := Rect2(candidate-half,half*2)
++		var clear: bool = true
++		for handle: Vector2 in fixed:
++			if rect.grow(30).has_point(handle):
++				clear = false
++				break
++		if clear: return rect
++	return Rect2(origin-half,half*2)
++
+ func geometry_keys(piece: Dictionary) -> Array[String]:
+ 	return preload("res://editor/road_piece_catalog.gd").handles(str(piece.kind))
+ 
+@@ -1407,10 +1468,12 @@ func geometry_caption_rects(piece: Dictionary) -> Dictionary:
+ 	if fit_area.is_valid():
+ 		var visible: Rect2 = fit_area.call()
+ 		if visible.size.x >= 40 and visible.size.y >= 40: available = visible.intersection(available)
+-	return _prepared("caption_layout",[piece,layout,size,pan,scale_factor(),document.get("start_line",{}),TranslationServer.get_locale(),available],_layout_geometry_caption_rects.bind(piece,layout,available))
++	return _prepared("caption_layout",[piece,layout,size,pan,scale_factor(),document.get("start_line",{}),issue_marker,issue_text,TranslationServer.get_locale(),available],_layout_geometry_caption_rects.bind(piece,layout,available))
+ 
+ func _layout_geometry_caption_rects(piece: Dictionary, layout: Dictionary, available: Rect2) -> Dictionary:
+ 	var blocked: Array[Rect2] = [piece_accept_rect(piece).grow(4)]
++	if issue_marker != Vector2.INF and not issue_text.is_empty():
++		blocked.append(_issue_caption_rect(GameText.message(issue_text)).grow(2))
+ 	for value: Vector2 in layout.values(): blocked.append(Rect2(value-Vector2(20,20),Vector2(40,40)))
+ 	for endpoint: Vector2 in [Vector2(piece.position[0],piece.position[1]),Vector2(RoadPieces.end_pose(piece).position)]:
+ 		blocked.append(Rect2(to_screen(endpoint)-Vector2(17,17),Vector2(34,34)))
+@@ -1447,7 +1510,8 @@ func _geometry_handle(piece: Dictionary, key: String) -> Vector2:
+ 
+ func geometry_controls(piece: Dictionary) -> Dictionary:
+ 	var geometry: Dictionary = _handle_geometry(piece)
+-	return _prepared("handle_layout",[piece,geometry,size,pan,scale_factor(),document.get("start_line",{})],_layout_geometry_controls.bind(piece,geometry))
++	var accept: Rect2 = piece_accept_rect(piece).grow(24)
++	return _prepared("handle_layout",[piece,geometry,size,pan,scale_factor(),accept],_layout_geometry_controls.bind(piece,geometry,accept))
+ 
+ func _handle_geometry(piece: Dictionary, gesture_origin: bool = false) -> Dictionary:
+ 	return _prepared("drag_handle_geometry" if gesture_origin else "handle_geometry",[piece,_attached_end(piece)],_build_handle_geometry.bind(piece))
+@@ -1462,9 +1526,8 @@ func _build_handle_geometry(piece: Dictionary) -> Dictionary:
+ 		result[key] = {"anchor":_geometry_anchor(piece,key),"increased":_geometry_anchor(increased,key)}
+ 	return result
+ 
+-func _layout_geometry_controls(piece: Dictionary, geometry: Dictionary) -> Dictionary:
++func _layout_geometry_controls(piece: Dictionary, geometry: Dictionary, accept: Rect2) -> Dictionary:
+ 	var controls: Dictionary = {}
+-	var accept: Rect2 = piece_accept_rect(piece).grow(20)
+ 	if piece.kind != "bridge":
+ 		var occupied: Array[Vector2] = [to_screen(Vector2(piece.position[0],piece.position[1])),to_screen(RoadPieces.end_pose(piece).position)]
+ 		for key: String in geometry_keys(piece):
+@@ -1582,7 +1645,7 @@ func cycle_piece() -> void:
+ 	selection_changed.emit()
+ 	queue_redraw()
+ 
+-func _valid_bridge_edit(piece: Dictionary, index: int) -> bool:
++func _valid_bridge_edit(piece: Dictionary, index: int, show_error: bool = true) -> bool:
+ 	# Ordinary roads cannot introduce a bridge constraint into a bridge-free
+ 	# document. Keep the complete validator for every actual bridge dependency.
+ 	if piece.kind != "bridge":
+@@ -1594,7 +1657,7 @@ func _valid_bridge_edit(piece: Dictionary, index: int) -> bool:
+ 	else: pieces.append(piece)
+ 	var errors: Array[String] = CreatorBridges.validate(pieces,document.base_track)
+ 	if errors.is_empty(): return true
+-	hint_changed.emit(errors[0])
++	if show_error: hint_changed.emit(errors[0])
+ 	return false
+ 
+ 
+@@ -1632,21 +1695,27 @@ func _stamp_available() -> bool:
+ 	return biome not in CreatorCatalog.BIOME_ASSETS or CreatorCatalog.family(asset).is_empty() or CreatorCatalog.available(asset,biome)
+ 
+ 
+-func connect_nearby() -> void:
+-	if selected_piece < 0 or not ghost.is_empty(): return
++func connection_candidate(focused_end: int = -1, show_error: bool = false) -> Dictionary:
++	if selected_piece < 0 or selected_piece >= document.pieces.size() or not ghost.is_empty(): return {}
+ 	var piece: Dictionary = document.pieces[selected_piece]
+ 	var best: float = RoadPieces.SNAP_DISTANCE
+ 	var result: Dictionary = {}
+ 	for endpoint: int in range(2):
++		if focused_end >= 0 and endpoint != focused_end: continue
+ 		if not RoadPieces._partner(document.pieces,selected_piece,endpoint).is_empty(): continue
+ 		var origin: Vector2 = RoadPieces._pose(piece,endpoint).position
+ 		var target: Vector2 = RoadPieces.snap_endpoint(origin,document.pieces,selected_piece)
+ 		var distance: float = origin.distance_to(target)
+ 		if distance < 0.001 or distance > best: continue
+ 		var trial: Dictionary = RoadPieces.move_endpoint(piece,endpoint,target)
+-		if not trial.is_empty() and _valid_bridge_edit(trial,selected_piece):
++		if not trial.is_empty() and _valid_bridge_edit(trial,selected_piece,show_error):
+ 			best = distance
+ 			result = trial
++	return result
++
++func connect_nearby(focused_end: int = -1) -> void:
++	if selected_piece < 0 or not ghost.is_empty(): return
++	var result: Dictionary = connection_candidate(focused_end,true)
+ 	if result.is_empty():
+ 		hint_changed.emit("Move an open end within 8 m of another open end, then Connect.")
+ 		return
+diff --git a/game/tests/test_construction.gd b/game/tests/test_construction.gd
+index 58f3871a22c2e1c3ca3c0aea250b6f152daf5c66..29bb23b819255438c69dbe2ec3520007213d13bd 100644
+--- a/game/tests/test_construction.gd
++++ b/game/tests/test_construction.gd
+@@ -94,9 +94,10 @@ func run() -> void:
+ 	while not app.get("startup_complete") and Time.get_ticks_msec()-began < 30000: await process_frame
+ 	check(app.get("startup_complete"),"application startup completes before editor interaction")
+ 	app.set("document",doc)
+-	app.call("_show_screen","create")
+-	await process_frame
+-	await process_frame
++	await app.call("_show_screen","create")
++	var ready_deadline: int = Time.get_ticks_msec()+30000
++	while app.canvas.preparing and Time.get_ticks_msec()<ready_deadline: await process_frame
++	check(not app.canvas.preparing,"editor is ready for canvas input")
+ 	await _interaction()
+ 	if capture: await _capture_intersections()
+ 	app.queue_free()
+@@ -312,7 +313,7 @@ func _capture_intersections() -> void:
+ 		doc.theme = theme
+ 		doc.pieces = [segment(Vector2(-30,0),Vector2(30,0),"bridge"),segment(Vector2(0,-30),Vector2(0,30),"bridge")]
+ 		app.set("document",doc)
+-		app.call("_show_screen","create")
++		await app.call("_show_screen","create")
+ 		var canvas: EditorCanvas = app.get("canvas")
+ 		canvas.zoom = 1.5
+ 		canvas.pan = Vector2.ZERO
+diff --git a/game/tests/test_editor_authoring_review.gd b/game/tests/test_editor_authoring_review.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..41cbf36ea5d021fe01912d976d39d701955a78cf
+--- /dev/null
++++ b/game/tests/test_editor_authoring_review.gd
+@@ -0,0 +1,242 @@
++extends "res://tests/test_editor_workflows_2026_11_17.gd"
++## Issue repair, reachable preview controls, and camera interruption in the offline App.
++
++func fixture() -> void:
++	if is_instance_valid(app.canvas): await settle()
++	app.canvas = null
++	app.editor_pending_tools.clear()
++	app.editor_pending_id = ""
++	app.editor_view.clear()
++	app.history.clear()
++	app.redo_history.clear()
++	var doc: Dictionary = TrackDocument.create_blank()
++	doc.id = "authoring_review"
++	doc.name = "Orchard Circuit"
++	doc["automatic_scenery"] = false
++	# The first piece has a 4 m gap at its start and a closer, 2 m gap at its exit.
++	for x: float in [-14.0,-46.0,16.0]:
++		doc.pieces.append(RoadPieces.create("straight",Vector2(x,0),0.0,8.0))
++	check(TrackDocument.validate(doc).is_empty(),"repair fixture is a valid creator document")
++	app.document = doc
++	await app._show_screen("create")
++	await settle()
++	app.canvas.fit()
++	await frames()
++
++func workflow_reviews() -> void:
++	var phase: String = "before" if "--baseline" in OS.get_cmdline_user_args() else "after"
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-authoring-review/"+phase+"-"+RenderingServer.get_current_rendering_method())
++	DirAccess.make_dir_recursive_absolute(out)
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,432)]:
++		root.size = dimensions
++		root.content_scale_size = dimensions
++		await fixture()
++		var initial: Dictionary = app.document.duplicate(true)
++		await click(app.editor_issue_button.get_global_rect().get_center())
++		await frames()
++		check(app.canvas.selected_piece == 0 and app.canvas.issue_marker.is_equal_approx(Vector2(-14,0)),"first issue identifies the intended start end")
++		var area: Rect2 = app.canvas.fit_area.call()
++		check(app.canvas.to_screen(app.canvas.issue_marker).distance_to(area.get_center()) <= 2.0,"focused issue is centred in usable canvas")
++		await shot("repair-"+str(dimensions.y))
++		await click_text("Connect")
++		await settle()
++		check(RoadPieces._partner(app.document.pieces,0,0) == [[1,1]],"Connect closes the marked gap")
++		check(RoadPieces._partner(app.document.pieces,0,1).is_empty(),"Connect leaves the closer opposite gap open")
++		check(app.document.pieces.slice(1) == initial.pieces.slice(1) and app.history.size() == 1,"repair leaves neighbours exact and adds one Undo")
++		app._undo()
++		await settle()
++		check(app.document == initial,"Undo restores both gaps exactly")
++		# Focus the isolated outer end, using the actual Issues control.
++		for i: int in range(app.editor_issues.size()):
++			await click(app.editor_issue_button.get_global_rect().get_center())
++			if app.canvas.issue_marker.is_equal_approx(Vector2(-46,0)): break
++		var add: Button = app.root_ui.find_child("ExtendFocusedRoad",true,false)
++		check(add != null and add.is_visible_in_tree(),"distant gap offers a timed-gesture-free continuation")
++		await shot("extend-"+str(dimensions.y))
++		if add != null:
++			check(add.size.x >= 48 and add.size.y >= 48,"repair action retains a full logical touch target")
++			await click(add.get_global_rect().get_center())
++			var menu: Control = app.root_ui.find_child("RoadPicker",true,false)
++			check(menu != null,"contextual action opens the endpoint picker")
++			if menu != null:
++				check(app.canvas.road_picker_open,"picker suspends editing annotations")
++				await shot("picker-"+str(dimensions.y))
++				await key(KEY_ESCAPE)
++				check(not app.canvas.road_picker_open and app.canvas.issue_marker.is_equal_approx(Vector2(-46,0)) and app.document == initial,"dismissing the picker restores the same repair selection")
++				await click(add.get_global_rect().get_center())
++			await click_named("RoadPicker_taper")
++			check(app.canvas.ghost.position == [-46.0,0.0] and is_equal_approx(app.canvas.ghost.heading,180.0),"footer picker previews from the highlighted outward end")
++			await key(KEY_ESCAPE)
++			check(app.document == initial and app.history.is_empty(),"cancelled continuation leaves history and roads exact")
++		if dimensions.y == 432:
++			var overlay: Control = app.root_ui.find_child("EditorOverlay",true,false)
++			overlay.offset_left = 36
++			overlay.offset_right = -18
++			overlay.offset_top = 6
++			await frames(8)
++			var safe: Rect2 = overlay.get_global_rect()
++			for control: String in ["EditorTopBar","EditorRailPanel","EditorToolDock"]:
++				check(safe.encloses((overlay.find_child(control,true,false) as Control).get_global_rect()),"simulated landscape insets contain "+control)
++			app.canvas.choose_piece("curve")
++			var usable: Rect2 = app.canvas.fit_area.call()
++			app.canvas.pan += usable.position+Vector2(5,7)-app.canvas.to_screen(RoadPieces.end_pose(app.canvas.ghost).position)
++			check(usable.encloses(app.canvas.piece_accept_rect(app.canvas.ghost)),"simulated inset keeps preview confirmation reachable")
++			overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
++			await key(KEY_ESCAPE)
++		await click_named("EditorSurface")
++		check(app.root_ui.find_child("ExtendFocusedRoad",true,false) == null and app.canvas.issue_marker == Vector2.INF,"changing tool exits issue repair")
++		await click_named("EditorRoad")
++		area = app.canvas.fit_area.call()
++		for kind: String in RoadPieces.KINDS:
++			app.canvas.choose_piece(kind)
++			var piece: Dictionary = app.canvas.ghost
++			app.canvas.zoom = 0.42
++			var start := Vector2(piece.position[0],piece.position[1])
++			app.canvas.pan += area.get_center()-app.canvas.to_screen(start)
++			var targets: Array[Vector2] = [app.canvas.to_screen(start),app.canvas.to_screen(RoadPieces.end_pose(piece).position)]
++			if kind == "spline":
++				for node: Vector2 in SplineRoad.points(piece): targets.append(app.canvas.to_screen(node))
++				targets.append(app.canvas.spline_width_handle(piece))
++			else:
++				targets.append(app.canvas.geometry_controls(piece).width)
++			var mark: Rect2 = app.canvas.piece_accept_rect(piece)
++			for target: Vector2 in targets:
++				check(not mark.grow(24).has_point(target),kind+" check clears fixed editing targets")
++			if kind == "curve":
++				await shot("curve-"+str(dimensions.y))
++				app.canvas.pan += area.position+Vector2(2,3)-mark.get_center()
++				mark = app.canvas.piece_accept_rect(piece)
++				check(area.encloses(mark),"check at shelf/rail corner stays fully reachable")
++				await click(app.canvas.get_global_transform()*mark.get_center())
++				await settle()
++				check(app.canvas.ghost.is_empty() and app.history.size() == 1,"edge check commits once")
++				if app.history.size() == 1: app._undo(); await settle()
++			await key(KEY_ESCAPE)
++
++func pan_button(c: EditorCanvas, button: MouseButton, pressed: bool, point: Vector2) -> void:
++	var event := InputEventMouseButton.new()
++	event.button_index = button
++	event.position = point
++	event.pressed = pressed
++	c._gui_input(event)
++
++func command_reviews() -> void:
++	var doc: Dictionary = TrackDocument.create_blank()
++	var c: EditorCanvas = canvas(doc,"run")
++	var at := Vector2(500,310)
++	var original: Dictionary = doc.duplicate(true)
++	var edits: Array = []
++	c.edit_started.connect(func() -> void: edits.append(true))
++	for button: MouseButton in [MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE,MOUSE_BUTTON_LEFT]:
++		c.run_start = c.to_world(at)
++		var anchor: Vector2 = c.run_start
++		var initial_pan: Vector2 = c.pan
++		var space := InputEventKey.new()
++		if button == MOUSE_BUTTON_LEFT:
++			space.physical_keycode = KEY_SPACE
++			space.pressed = true
++			Input.parse_input_event(space)
++			Input.flush_buffered_events()
++		pan_button(c,button,true,at)
++		c._move(at+Vector2(40,0))
++		pan_button(c,button,false,at+Vector2(40,0))
++		if button == MOUSE_BUTTON_LEFT:
++			space = space.duplicate()
++			space.pressed = false
++			Input.parse_input_event(space)
++			Input.flush_buffered_events()
++		check(c.pan != initial_pan and c.run_start == anchor,"desktop pan keeps established run anchor: "+str(button))
++	c.mode = "paint"
++	c.paint_mode = "line"
++	c.paint_points = [[-10.0,-4.0],[10.0,4.0]]
++	var saved: Array = c.paint_points.duplicate(true)
++	touch(c,at,true)
++	check(c.paint_points != saved,"paint probe begins a provisional point")
++	pan_button(c,MOUSE_BUTTON_RIGHT,true,at)
++	pan_button(c,MOUSE_BUTTON_RIGHT,false,at)
++	check(c.paint_points == saved,"taking over with camera rolls back just the provisional point")
++	c.paint_points = saved.duplicate(true)
++	c.paint_before_gesture = [saved[0]]
++	c.navigation_override = true
++	touch(c,at,true)
++	var other := InputEventScreenTouch.new()
++	other.index = 8
++	other.position = at+Vector2(80,10)
++	other.pressed = true
++	c._gui_input(other)
++	other.pressed = false
++	other.canceled = true
++	c._gui_input(other)
++	touch(c,at,false)
++	check(c.paint_points == saved and doc == original and edits.is_empty(),"pinch and cancellation preserve completed paint and history")
++	c.navigation_override = false
++	c.mode = "run"
++	c.run_start = c.to_world(at)
++	var run_anchor: Vector2 = c.run_start
++	touch(c,at,true)
++	other.canceled = false
++	other.pressed = true
++	c._gui_input(other)
++	touch(c,at,false)
++	var remaining := InputEventScreenDrag.new()
++	remaining.index = other.index
++	remaining.position = other.position+Vector2(50,20)
++	c._gui_input(remaining)
++	other.position = remaining.position
++	other.pressed = false
++	c._gui_input(other)
++	check(c.run_start == run_anchor and not c.drawing_run and doc == original and edits.is_empty(),"remaining finger after a pinch keeps navigating without placing a run")
++	c.free()
++
++func object_flow() -> void:
++	# A second document exercises the full construction and practice loop.
++	var doc: Dictionary = TrackDocument.create_blank()
++	doc.id = "authoring_loop"
++	doc["automatic_scenery"] = false
++	app.canvas = null
++	app.editor_view.clear()
++	app.history.clear()
++	app.redo_history.clear()
++	app.document = doc
++	await app._show_screen("create")
++	await settle()
++	for index: int in range(4):
++		await click_text("Curve")
++		var piece: Dictionary = app.canvas.ghost
++		check(piece.get("kind","") == "curve","palette click previews curve "+str(index+1))
++		if piece.is_empty(): return
++		await click(app.canvas.get_global_transform()*app.canvas.piece_accept_rect(piece).get_center())
++		await settle()
++	check(app.document.pieces.size() == 4 and RoadPieces.connected_route(app.document.pieces).ok,"eight palette/check taps create one closed loop")
++	app._undo()
++	await settle()
++	check(not RoadPieces.connected_route(app.document.pieces).ok,"one Undo reopens the loop")
++	app._redo()
++	await settle()
++	check(RoadPieces.connected_route(app.document.pieces).ok,"Redo closes it again")
++	await click_text("Start line")
++	var start: Vector2 = RoadPieces.samples(app.document.pieces[0])[3]
++	tap(app.canvas,app.canvas.to_screen(start))
++	await settle()
++	check(app.document.has("start_line") and not app.test_button.disabled,"one start-line choice and tap enable practice")
++	app.canvas.stamp_rotation = 127.5
++	var saved: Dictionary = app.document.duplicate(true)
++	var depth: int = app.history.size()
++	var zoom: float = app.canvas.zoom
++	var restored: Dictionary = app.library.load_wip(doc.id)
++	check(restored == JSON.parse_string(JSON.stringify(saved)) and RoadPieces.connected_route(restored.pieces).ok,"autosave recovers the complete closed track in the saved JSON format")
++	await click(app.test_button.get_global_rect().get_center())
++	var deadline: int = Time.get_ticks_msec()+90000
++	while Time.get_ticks_msec()<deadline and (not is_instance_valid(app.game) or is_instance_valid(app.race_loading) or not app.game.preparation_complete):
++		await process_frame
++	check(is_instance_valid(app.game) and not is_instance_valid(app.race_loading),"one Test action enters practice")
++	if not is_instance_valid(app.game): return
++	app.game.set_physics_process(false)
++	var edit: Button = app.game.hud.find_child("EditHere",true,false)
++	check(edit != null and edit.is_visible_in_tree(),"Edit here is visible in practice")
++	if edit == null: return
++	await click(edit.get_global_rect().get_center())
++	await frames(8)
++	await settle()
++	check(not is_instance_valid(app.game) and app.document == saved and app.history.size() == depth,"Edit here returns to the same track with history intact")
++	check(is_equal_approx(app.canvas.zoom,zoom) and app.canvas.stamp_rotation == 127.5,"practice return retains zoom and object settings")
+diff --git a/game/tests/test_editor_authoring_review.gd.uid b/game/tests/test_editor_authoring_review.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..68ad7748611c8359fb286e1d8833fa120653e47f
+--- /dev/null
++++ b/game/tests/test_editor_authoring_review.gd.uid
+@@ -0,0 +1 @@
++uid://cpxgwwk7dlyk6
+diff --git a/game/tests/test_editor_remaining.gd b/game/tests/test_editor_remaining.gd
+index 53e8d7e5a8deb92befa849a3e1841198ac0d8756..6669870c4e772f8af22dd2674942d3b6dd851095 100644
+--- a/game/tests/test_editor_remaining.gd
++++ b/game/tests/test_editor_remaining.gd
+@@ -108,9 +108,11 @@ func drawing() -> void:
+ 	canvas.document.pieces[0].length += 1; canvas.prepared_joins()
+ 	check(canvas.preparation_counts.joins == counts.joins+1,"editing a road invalidates retained joins")
+ 	canvas.document.objects = [{"kind":"container","position":[0.0,0.0],"rotation":0.0}]
+-	canvas.mode = "objects"; canvas.selected_object = 0; canvas.dragging = true; canvas.changed_in_gesture = true; canvas.drag_origin = Vector2.ZERO; canvas.pointer_origin = Vector2.ZERO
++	canvas.mode = "objects"
++	canvas._begin(canvas.to_screen(Vector2.ZERO),-1)
+ 	var edits: Array = []; canvas.document_changed.connect(func() -> void: edits.append(true))
+ 	for index: int in range(10): canvas._move(canvas.to_screen(Vector2(2.1,0.1)))
++	canvas._end(-1)
+ 	check(edits.size() == 1,"unchanged snapped drag position emits only its first edit")
+ 	canvas.queue_free(); await process_frame
+ 
+@@ -137,7 +139,9 @@ func actual_editor() -> void:
+ 	app.library = storage; app.records = LocalRecords.new(evidence+"/app_records.json"); app.cloud_root_override = evidence+"/cloud"
+ 	root.add_child(app)
+ 	while not app.startup_complete: await process_frame
+-	app.document = circuit(); app.canvas = null; app._show_screen("create")
++	app.document = circuit()
++	app.canvas = null
++	await app._show_screen("create")
+ 	var deadline: int = Time.get_ticks_msec()+30000
+ 	var maximum: float = 0.0
+ 	while (app.editor_commits.unsettled() or app.editor_writes.unsettled(app.library,str(app.document.get("id",""))) or app.editor_preview_thread != null or app.editor_world._building) and Time.get_ticks_msec()<deadline:
+@@ -153,7 +157,7 @@ func actual_editor() -> void:
+ 	for window: Node in app.find_children("*","Window",true,false):
+ 		if window is Window: window.hide(); window.queue_free()
+ 	app.canvas.active_pointer = 0; app.document.name = "Exit revision"; app._save_draft(true); app.canvas.active_pointer = -99
+-	app._show_screen("drafts")
++	await app._show_screen("drafts")
+ 	check(storage.load_wip(app.document.id).name == "Exit revision","navigation drains the final queued gesture revision")
+ 	app.queue_free(); await process_frame
+ 

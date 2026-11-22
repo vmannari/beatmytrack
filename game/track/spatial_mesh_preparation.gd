@@ -1,6 +1,6 @@
 extends RefCounted
 ## CPU-only numeric spatial partition. Input arrays remain immutable.
-static func run(cancelled: Callable, arrays: Array, indices: PackedInt32Array, vertices: PackedVector3Array, count: int, object_ends: PackedInt32Array, object_centres: PackedVector3Array, tile_size: float, max_chunks: int, lod_packets: Array = []) -> Array[Dictionary]:
+static func run(cancelled: Callable, arrays: Array, indices: PackedInt32Array, vertices: PackedVector3Array, count: int, object_ends: PackedInt32Array, object_centres: PackedVector3Array, tile_size: float, max_chunks: int, lod_packets: Array = [], packed_source: Dictionary = {}) -> Array[Dictionary]:
 	var size: float = tile_size
 	var groups: Dictionary = {}
 	while true:
@@ -70,6 +70,14 @@ static func run(cancelled: Callable, arrays: Array, indices: PackedInt32Array, v
 				if not map.has(original): map[original] = used.size(); used.append(original)
 				local[corner] = map[original]
 			lods[error] = local
+		if not packed_source.is_empty():
+			var surface: Dictionary = _chunk_surface(packed_source,vertices,used,chosen,cancelled)
+			if surface.is_empty(): return []
+			var chunk: Dictionary = {"key":key,"size":size,"surface":surface}
+			if not lods.is_empty():
+				chunk.lod_bytes = preload("res://track/scenery_mesh_lods.gd").set_packet_lods(surface,lods,2 if used.size() <= 65536 else 4)
+			result.append(chunk)
+			continue
 		var part: Array = []
 		part.resize(Mesh.ARRAY_MAX)
 		for attribute: int in range(Mesh.ARRAY_INDEX):
@@ -87,3 +95,44 @@ static func run(cancelled: Callable, arrays: Array, indices: PackedInt32Array, v
 		if not lods.is_empty(): entry.lods = lods
 		result.append(entry)
 	return result
+
+static func _chunk_surface(source: Dictionary, vertices: PackedVector3Array, used: PackedInt32Array, indices: PackedInt32Array, cancelled: Callable) -> Dictionary:
+	var positions := PackedByteArray()
+	var normals := PackedByteArray()
+	var attributes := PackedByteArray()
+	var minimum: Vector3 = vertices[used[0]]
+	var maximum: Vector3 = minimum
+	var position_stride: int = source.position_stride
+	var normal_stride: int = source.normal_stride
+	var attribute_stride: int = source.attribute_stride
+	var normal_start: int = vertices.size()*position_stride
+	var raw: PackedByteArray = source.vertex_data
+	var attr: PackedByteArray = source.get("attribute_data",PackedByteArray())
+	var cursor: int = 0
+	while cursor < used.size():
+		if cancelled.call(): return {}
+		var end: int = cursor+1
+		while end < used.size() and used[end] == used[end-1]+1: end += 1
+		for i: int in range(cursor,end):
+			if i % 512 == 0 and cancelled.call(): return {}
+			var point: Vector3 = vertices[used[i]]
+			minimum = minimum.min(point)
+			maximum = maximum.max(point)
+		var first: int = used[cursor]
+		var last: int = used[end-1]+1
+		positions.append_array(raw.slice(first*position_stride,last*position_stride))
+		if normal_stride: normals.append_array(raw.slice(normal_start+first*normal_stride,normal_start+last*normal_stride))
+		if attribute_stride: attributes.append_array(attr.slice(first*attribute_stride,last*attribute_stride))
+		cursor = end
+	var bounds := AABB(minimum,(maximum-minimum).max(Vector3.ONE*0.00001))
+	positions.append_array(normals)
+	var index_data: PackedByteArray
+	if used.size() <= 65536:
+		index_data.resize(indices.size()*2)
+		for i: int in range(indices.size()): index_data.encode_u16(i*2,indices[i])
+	else:
+		index_data = indices.to_byte_array()
+	var surface: Dictionary = {"primitive":Mesh.PRIMITIVE_TRIANGLES,"format":int(source.format)|Mesh.ARRAY_FORMAT_INDEX,
+		"vertex_count":used.size(),"vertex_data":positions,"aabb":bounds,"index_count":indices.size(),"index_data":index_data}
+	if attribute_stride: surface.attribute_data = attributes
+	return surface

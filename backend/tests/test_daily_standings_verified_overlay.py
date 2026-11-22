@@ -23,8 +23,8 @@ def test_new_verified_driver_is_visible_before_small_snapshot_refresh(daily, mon
 def test_previously_absent_verified_driver_is_added_once(daily, monkeypatch):
     d = daily
     params = prepare(d, monkeypatch)
+    from bmt_backend.board_reads import board_manifest
     from bmt_backend.histogram_population import HistogramPopulation
-    from bmt_backend.runs import board_manifest
     from bmt_backend.track_models import digest
     board = digest({"version_id": d.version.id, **board_manifest(d.version, "compact"),
                     "comparison_population": "all"})

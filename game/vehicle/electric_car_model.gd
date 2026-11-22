@@ -3,7 +3,6 @@ extends RefCounted
 const BODY = preload("res://vehicle/electric_reference_body.gd")
 const CABIN = preload("res://vehicle/electric_reference_cabin.gd")
 const DETAILS = preload("res://vehicle/electric_reference_details.gd")
-const M = preload("res://vehicle/electric_reference_mesh.gd")
 static var glass_shader: ShaderMaterial
 
 static func build(car: CarVisual) -> void:
@@ -29,5 +28,9 @@ static func build(car: CarVisual) -> void:
 		preload("res://vehicle/electric_kits.gd").build(car,category)
 
 static func night_lens(parent: Node3D, material: Material) -> void:
-	M.patch(parent,"ReferenceNightLightbar",72,4,func(u: float,v: float)->Vector3:
-		return BODY.front_lightbar_point(u,v)+Vector3.FORWARD*0.001,material,Vector3.FORWARD)
+	var lens := MeshInstance3D.new()
+	lens.name = "ReferenceNightLightbar"
+	lens.material_override = material
+	lens.position.z = -0.001
+	preload("res://vehicle/electric_nose.gd").fit_lightbar(lens)
+	parent.add_child(lens)

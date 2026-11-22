@@ -8,10 +8,10 @@ from sqlalchemy import select
 from test_domains import domain as _domain_fixture
 from test_domains import headers, submit, upload
 
+from bmt_backend.board_reads import board_manifest
 from bmt_backend.identity_models import Identity, Player
 from bmt_backend.rivalry import eligible_versions, skill_score, week_window
 from bmt_backend.rivalry_models import RivalryBest, RivalryGroup, RivalryMember
-from bmt_backend.runs import board_manifest
 from bmt_backend.track_models import Board, PersonalBest, Run, RunTicket, Track, TrackVersion, digest, now
 from bmt_backend.worker import process_one
 

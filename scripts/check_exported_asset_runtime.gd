@@ -54,7 +54,7 @@ func run() -> void:
 		if loaded % 100 == 0: await process_frame
 	metrics.loaded_resources = loaded
 	for id: String in VehicleCatalog.IDS:
-		for simple: bool in [false, true]:
+		for simple: bool in [true]:
 			var car: CarVisual = car_for(id, simple)
 			check(car.model_ready and car.body != null, "stock model ready " + id + str(simple))
 			metrics[id + "/stock/" + str(simple)] = inspect(car)
@@ -70,7 +70,7 @@ func run() -> void:
 						await process_frame
 			car.free()
 			await process_frame
-		var garage: CarVisual = car_for(id, false, true)
+		var garage: CarVisual = car_for(id, true, true)
 		check(garage.model_ready and garage.body != null, "Garage model ready " + id)
 		metrics[id + "/garage"] = inspect(garage)
 		garage.free()
@@ -81,7 +81,7 @@ func run() -> void:
 	# Force the ordinary constructors as well as the prepared assembly route.
 	Prepared.enabled = false
 	for id: String in VehicleCatalog.IDS:
-		for simple: bool in [false, true]:
+		for simple: bool in [true]:
 			var car: CarVisual = car_for(id, simple)
 			check(car.model_ready and car.body != null, "procedural fallback ready " + id + str(simple))
 			metrics[id + "/fallback/" + str(simple)] = inspect(car)

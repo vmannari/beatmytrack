@@ -16,12 +16,12 @@ static func permitted(entry: Dictionary) -> bool:
 	if entry.protected and str(part.name)!="DriverStaticSuit": return false
 	if part.mesh.get_meta("car_keep_master",false): return false
 	if entry.opaque: return true
-	var shaders: Dictionary=load("res://vehicle/car_surface_shader_allowlist.gd").HASHES
+	var shaders := preload("res://vehicle/car_surface_shader_allowlist.gd")
 	for surface: int in range(part.mesh.get_surface_count()):
 		var material: Material=part.get_active_material(surface)
 		if not material is ShaderMaterial or material.shader==null: return false
 		var path: String=material.shader.resource_path
-		if not shaders.has(path) or material.shader.code.sha256_text()!=shaders[path]: return false
+		if not shaders.HASHES.has(path) or shaders.frame_signature(material.shader)!=shaders.HASHES[path]: return false
 		if material.next_pass!=null: return false
 	return true
 

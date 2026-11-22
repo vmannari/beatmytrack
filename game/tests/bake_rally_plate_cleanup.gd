@@ -4,7 +4,7 @@ func _initialize() -> void: run.call_deferred()
 func run() -> void:
 	CompactKits.use_baked = false
 	var material := StandardMaterial3D.new()
-	for simple: bool in [false, true]:
+	for simple: bool in [true]:
 		CompactKits.simple_parts = simple
 		for kind: String in CompactBodyKits.PROFILES:
 			var holder := Node3D.new()

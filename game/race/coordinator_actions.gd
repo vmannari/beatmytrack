@@ -1,0 +1,31 @@
+extends RefCounted
+## Outward presentation and feature requests supplied by the composition root.
+var await_selected_preparation: Callable
+var challenges: Callable
+var clear_draft_test_save_recovery: Callable
+var close_race_loading: Callable
+var complete_draft_test: Callable
+var daily_cache_scope: Callable
+var draft_test_save_is_current: Callable
+var ensure_track_catalog: Callable
+var leave_garage_free_drive: Callable
+var lifecycle_changed: Callable
+var notice: Callable
+var open_race_loading: Callable
+var own_dialog: Callable
+var present_race_loading: Callable
+var race_loading_matches: Callable
+var race_menu_visible: Callable
+var race_preparation_changed: Callable
+var receive_challenge: Callable
+var receive_track_link: Callable
+var results: Callable
+var rivalry: Callable
+var rivalry_ghost: Callable
+var show_draft_test_save_recovery: Callable
+var show_screen: Callable
+var stop_menu_page_motion: Callable
+var telemetry_begin_attempt: Callable
+var telemetry_observe: Callable
+var telemetry_track_properties: Callable
+var update_editor_issues: Callable

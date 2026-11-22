@@ -114,7 +114,6 @@ class Settings:
     verifier_recycle_jobs: int = 100
     verifier_idle_seconds: int = 30
     allow_sync_track_validation: bool = False
-    local_drafts_only: bool = True
     object_backend: str = "local"
     object_packing_enabled: bool = False
     object_pack_records: int = 128
@@ -174,8 +173,6 @@ class Settings:
         validate_studio_settings(self)
         from .client_address import proxy_networks
         proxy_networks(self.trusted_proxy_networks)
-        if not self.local_drafts_only and self.environment != "test":
-            raise ValueError("Legacy remote drafts are available only to explicit compatibility test fixtures")
         if self.client_quality_enabled and not self.telemetry_enabled:
             raise ValueError("Client quality requires bounded product telemetry transport")
         if (self.studio_analysis_database_url

@@ -4,6 +4,9 @@ const SURFACE := Color("101a22")
 const EDGE := Color("36444c")
 const SOFT := Color("9eafb7")
 
+static func carousel_height(viewport_height: float) -> float:
+	return roundf(clampf(viewport_height*0.16,96.0,144.0))
+
 static func panel(padding: int = 16) -> StyleBoxFlat:
 	var style := MenuStyle.box(Color("0c151d"),padding)
 	style.set_corner_radius_all(12)

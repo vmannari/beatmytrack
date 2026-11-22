@@ -100,9 +100,9 @@ func settle() -> void:
 		if Time.get_ticks_msec() >= next_log:
 			print("READINESS ",{"background_allowed":app._background_work_allowed(),"game":is_instance_valid(app.game),"loading":is_instance_valid(app.race_loading),"feature_loading":is_instance_valid(app._feature_loading),"preparing":app.canvas.preparing,"native":app.canvas.native_preview != null,"building":app.editor_world._building,"initial_done":app.editor_world._initial_preparation_done,"thread":app.editor_preview_thread != null,"thread_alive":app.editor_preview_thread.is_alive() if app.editor_preview_thread != null else false,"pointer":app.canvas.active_pointer})
 			next_log += 10000
-		if not app.canvas.preparing and app.canvas.native_preview != null and not app.editor_commits.unsettled() and app.editor_preview_thread == null and not app.editor_world._building and not app.editor_writes.unsettled(app.library,str(app.document.id)):
+		if not app.canvas.preparing and app.canvas.native_preview != null and not app.editor_commits.unsettled() and not app.editor_state.preview_busy() and not app.editor_world._building and not app.editor_writes.unsettled(app.library,str(app.document.id)):
 			await frames(4)
-			if not app.canvas.preparing and app.editor_preview_thread == null and not app.editor_world._building: return
+			if not app.canvas.preparing and not app.editor_state.preview_busy() and not app.editor_world._building: return
 		await process_frame
 	check(false,"editor settles within 90 seconds")
 

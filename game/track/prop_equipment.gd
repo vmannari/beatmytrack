@@ -4,9 +4,11 @@ extends RefCounted
 const METAL := Color("7d8988")
 const DARK := Color("354442")
 const WOOD := Color("8b7453")
+const FOAM_CORAL := Color("c65a35")
+const FOAM_CORE := Color("e5d7b4")
 
 static func append(tool: SurfaceTool, kit: Node, kind: String, center: Vector3, scale: float, turn: float, length: float, paint: String = "", optimize: bool = true) -> bool:
-	if kind not in ["barrier","fence","guardrail","wire_fence","cone","chevron","braking_board","banner","flag","light","gantry","crate","barrel","pallet","container","hay_bale"]: return false
+	if kind not in ["barrier","fence","guardrail","wire_fence","cone","chevron","braking_board","banner","flag","light","gantry","crate","barrel","pallet","container","hay_bale","foam_block"]: return false
 	var local: SurfaceTool = PropGeometry.model((0.045 if kind == "barrier" else 0.00001) if optimize else -1.0)
 	var span: float = length/scale if length >= 0 else 6.0
 	match kind:
@@ -23,6 +25,7 @@ static func append(tool: SurfaceTool, kit: Node, kind: String, center: Vector3, 
 		"light": _light(local)
 		"gantry": _gantry(local)
 		"crate": _crate(local)
+		"foam_block": _foam_block(local)
 		"barrel": _barrel(local,kit)
 		"pallet": _pallet(local)
 		"container": ContainerVisual.append(local,Color(paint if ContainerPaint.valid(paint) else ContainerPaint.DEFAULT))
@@ -89,10 +92,16 @@ static func _sign(tool: SurfaceTool, kind: String) -> void:
 		PropGeometry.box(tool,Vector3(x,0.05,0),Vector3(0.21,0.10,0.24),DARK,0.018)
 	PropGeometry.box(tool,Vector3(0,1.15,0),Vector3(width,0.80,0.12),DARK,0.035)
 	for side: float in [-1.0,1.0]:
-		PropGeometry.box(tool,Vector3(0,1.15,side*0.066),Vector3(width-0.08,0.70,0.025),Color("d6d8c7"),0.022)
+		var panel: Color = Color("e1ac47") if kind == "chevron" else Color("d6d8c7")
+		PropGeometry.box(tool,Vector3(0,1.15,side*0.066),Vector3(width-0.08,0.70,0.025),panel,0.022)
 		if kind == "chevron":
-			for x: float in [-0.43,0.18]:
-				PropGeometry.face(tool,[Vector3(x-0.14,0.85,side*0.083),Vector3(x+0.06,0.85,side*0.083),Vector3(x+0.32,1.15,side*0.083),Vector3(x+0.06,1.45,side*0.083),Vector3(x-0.14,1.45,side*0.083),Vector3(x+0.13,1.15,side*0.083)],DARK)
+			for x: float in [-0.41,0.16]:
+				var z: float = side*0.083
+				var tip := Vector3(x+0.34,1.15,z)
+				var notch := Vector3(x+0.12,1.15,z)
+				for arm: float in [-1.0,1.0]:
+					var y: float = 1.15+arm*0.24
+					PropGeometry.face(tool,[notch,tip,Vector3(x+0.06,y,z),Vector3(x-0.16,y,z)],Color("263033"),Vector3.BACK*side)
 		elif kind == "braking_board":
 			# Actual brake-distance identifier, authored as simple segment geometry.
 			for i: int in range(3): _digit(tool,1 if i == 0 else 0,Vector3(-0.39+i*0.34,1.15,side*0.084),0.44)
@@ -150,18 +159,54 @@ static func _gantry(tool: SurfaceTool) -> void:
 static func z_sign(i: int) -> float: return -1.0 if i%2 == 0 else 1.0
 
 static func _crate(tool: SurfaceTool) -> void:
-	PropGeometry.box(tool,Vector3(0,0.5,0),Vector3(1.02,0.96,1.02),WOOD.darkened(0.25),0.025)
+	PropGeometry.box(tool,Vector3(0,0.5,0),Vector3(1.02,0.96,1.02),WOOD.darkened(0.46),0.025)
 	for side: float in [-1.0,1.0]:
 		for i: int in range(5):
-			PropGeometry.box(tool,Vector3(-0.43+i*0.215,0.50,side*0.522),Vector3(0.197,0.94,0.04),WOOD.lightened((i%3)*0.035),0.008)
-			PropGeometry.box(tool,Vector3(side*0.522,0.50,-0.43+i*0.215),Vector3(0.04,0.94,0.197),WOOD.lightened((i%3)*0.025),0.008)
+			var x: float = -0.43+i*0.215
+			PropGeometry.box(tool,Vector3(x,0.50,side*0.522),Vector3(0.197,0.94,0.04),WOOD.lightened((i%3)*0.065),0.008)
+			PropGeometry.box(tool,Vector3(side*0.522,0.50,x),Vector3(0.04,0.94,0.197),WOOD.lightened(((i+1)%3)*0.060),0.008)
+			var grain: Color = WOOD.darkened(0.23)
+			PropGeometry.face(tool,[Vector3(x-0.051,0.21,side*0.543),Vector3(x-0.031,0.50,side*0.543),Vector3(x-0.056,0.78,side*0.543),Vector3(x-0.049,0.51,side*0.543)],grain,Vector3.BACK*side)
 		for h: float in [0.12,0.88]:
 			PropGeometry.box(tool,Vector3(0,h,side*0.56),Vector3(1.10,0.13,0.07),WOOD.lightened(0.12),0.012)
 			PropGeometry.box(tool,Vector3(side*0.56,h,0),Vector3(0.07,0.13,1.10),WOOD.lightened(0.12),0.012)
-		PropGeometry.beam(tool,Vector3(-0.41,0.23,side*0.555),Vector3(0.41,0.77,side*0.555),0.12,0.065,WOOD.lightened(0.08))
+		PropGeometry.face(tool,[Vector3(-0.49,0.23,side*0.583),Vector3(-0.39,0.20,side*0.583),Vector3(0.49,0.77,side*0.583),Vector3(0.39,0.80,side*0.583)],WOOD.lightened(0.21),Vector3.BACK*side)
+		PropGeometry.face(tool,[Vector3(-0.49,0.23,side*0.583),Vector3(-0.39,0.20,side*0.583),Vector3(-0.39,0.20,side*0.542),Vector3(-0.49,0.23,side*0.542)],WOOD.darkened(0.15),Vector3.LEFT)
+		PropGeometry.face(tool,[Vector3(-0.39,0.20,side*0.542),Vector3(-0.39,0.20,side*0.583),Vector3(0.49,0.77,side*0.583),Vector3(0.49,0.77,side*0.542)],WOOD.darkened(0.12),Vector3.DOWN)
+		PropGeometry.face(tool,[Vector3(-0.49,0.23,side*0.583),Vector3(-0.49,0.23,side*0.542),Vector3(0.39,0.80,side*0.542),Vector3(0.39,0.80,side*0.583)],WOOD.lightened(0.30),Vector3.UP)
+		PropGeometry.face(tool,[Vector3(0.39,0.80,side*0.542),Vector3(0.49,0.77,side*0.542),Vector3(0.49,0.77,side*0.583),Vector3(0.39,0.80,side*0.583)],WOOD.darkened(0.15),Vector3.RIGHT)
 		for x: float in [-0.42,0.42]:
-			for h: float in [0.12,0.88]: PropGeometry.tube(tool,Vector3(x,h,side*0.60),Vector3(x,h,side*0.605),0.019,0.019,DARK,6)
-	for i: int in range(5): PropGeometry.box(tool,Vector3(-0.43+i*0.215,0.99,0),Vector3(0.197,0.055,1.05),WOOD.lightened(0.06),0.008)
+			for h: float in [0.12,0.88]:
+				var head: Array[Vector3] = []
+				for index: int in range(6):
+					var rim: Vector2 = Vector2.from_angle(index*TAU/6.0)*0.020
+					head.append(Vector3(x+rim.x,h+rim.y,side*0.596))
+				PropGeometry.face(tool,head,DARK,Vector3.BACK*side)
+	for i: int in range(5):
+		var x: float = -0.43+i*0.215
+		PropGeometry.box(tool,Vector3(x,0.99,0),Vector3(0.197,0.055,1.05),WOOD.lightened(0.055+(i%3)*0.047),0.008)
+		var grain: Color = WOOD.darkened(0.18+(i%2)*0.07)
+		PropGeometry.face(tool,[Vector3(x-0.02,1.018,-0.38),Vector3(x-0.034,1.018,0.16),Vector3(x-0.008,1.018,0.41),Vector3(x-0.023,1.018,0.16)],grain,Vector3.UP)
+	for x: float in [-0.44,0.44]:
+		var strap := Color("565b55")
+		PropGeometry.face(tool,[Vector3(x-0.052,1.030,-0.526),Vector3(x+0.052,1.030,-0.526),Vector3(x+0.052,1.030,0.526),Vector3(x-0.052,1.030,0.526)],strap,Vector3.UP)
+		for side: float in [-1.0,1.0]:
+			var edge: float = x+side*0.052
+			PropGeometry.face(tool,[Vector3(edge,1.018,-0.526),Vector3(edge,1.030,-0.526),Vector3(edge,1.030,0.526),Vector3(edge,1.018,0.526)],strap.darkened(0.15),Vector3.RIGHT*side)
+			var z: float = side*0.42
+			PropGeometry.face(tool,[Vector3(x-0.022,1.032,z),Vector3(x,1.032,z-0.023),Vector3(x+0.022,1.032,z),Vector3(x,1.032,z+0.023)],Color("a8a593"),Vector3.UP)
+
+static func _foam_block(tool: SurfaceTool) -> void:
+	# Three scored foam sections, a broad contrast band and two moulded grips.
+	PropGeometry.box(tool,Vector3(0,0.32,0),Vector3(1.52,0.64,1.28),FOAM_CORAL.darkened(0.27),0.13)
+	for i: int in range(3):
+		var x: float = (i-1)*0.52
+		var tint: Color = FOAM_CORE if i == 1 else FOAM_CORAL
+		PropGeometry.box(tool,Vector3(x,0.42,0),Vector3(0.52,0.82,1.30),tint,0.09)
+		if i == 1: continue
+		PropGeometry.box(tool,Vector3(x,0.831,0),Vector3(0.18,0.009,0.55),FOAM_CORAL.darkened(0.47),0.004)
+		for side: float in [-1.0,1.0]:
+			PropGeometry.box(tool,Vector3(x,0.46,side*0.651),Vector3(0.28,0.12,0.009),FOAM_CORE,0.004)
 
 static func hay(tool: SurfaceTool, phase: int) -> void:
 	var straw := Color("a68c55")
@@ -196,12 +241,24 @@ static func hay(tool: SurfaceTool, phase: int) -> void:
 			PropGeometry.face(tool,[p,p+Vector3(cos(a)*0.14,0.05,sin(a)*0.10),p+Vector3(-sin(a)*0.026,0.018,cos(a)*0.026)],straw.lightened((i%3)*0.05))
 
 static func _barrel(tool: SurfaceTool, kit: Node) -> void:
-	var paint := Color("6e7f70")
+	var paint := Color("466968")
+	var band := Color("b5ac8b")
 	CreatorPropVisual._lathe(tool,kit,Vector3.ZERO,1,0,[Vector2(0.47,0.02),Vector2(0.51,0.08),Vector2(0.51,0.15),Vector2(0.48,0.18),Vector2(0.48,0.31),Vector2(0.51,0.34),Vector2(0.51,0.39),Vector2(0.48,0.42),Vector2(0.48,0.72),Vector2(0.51,0.75),Vector2(0.51,0.80),Vector2(0.48,0.83),Vector2(0.48,0.99),Vector2(0.51,1.03),Vector2(0.51,1.08),Vector2(0.46,1.08),Vector2(0.46,1.055),Vector2(0,1.055)],
-		[paint.darkened(0.2),METAL,paint,paint,paint.lightened(0.05),METAL,paint,paint,paint.lightened(0.05),METAL,paint,paint,paint,METAL,METAL,paint.darkened(0.15),paint.lightened(0.09)])
+		[paint.darkened(0.2),METAL.darkened(0.12),paint,paint,paint.lightened(0.05),METAL.darkened(0.06),paint,band,paint.lightened(0.05),METAL.darkened(0.06),paint,paint,paint,METAL,METAL,paint.darkened(0.32),paint.lightened(0.07)],false,18)
 	PropGeometry.tube(tool,Vector3(0.22,1.06,0.15),Vector3(0.22,1.075,0.15),0.074,0.074,DARK,12)
 	PropGeometry.tube(tool,Vector3(-0.22,1.06,-0.15),Vector3(-0.22,1.075,-0.15),0.037,0.037,METAL,10)
-	PropGeometry.box(tool,Vector3(0,0.57,-0.484),Vector3(0.30,0.18,0.015),Color("c5bd96"),0.012)
+	PropGeometry.tube(tool,Vector3(0.22,1.055,0.15),Vector3(0.22,1.063,0.15),0.099,0.087,METAL.darkened(0.26),10)
+	for i: int in range(3):
+		var x: float = -0.15+i*0.10
+		_drum_mark(tool,x,x+0.10,x,x+0.10,0.49,0.65,Color("4b5450"),0.006)
+	for i: int in range(3):
+		var x: float = -0.09+i*0.062
+		_drum_mark(tool,x,x+0.04,x+0.02,x+0.06,0.53,0.61,Color("d4c692"),0.008)
+
+static func _drum_mark(tool: SurfaceTool, a: float, b: float, c: float, d: float, bottom: float, top: float, color: Color, lift: float) -> void:
+	var points: Array[Vector3] = [Vector3(a,bottom,0),Vector3(b,bottom,0),Vector3(d,top,0),Vector3(c,top,0)]
+	for i: int in range(points.size()): points[i].z = -sqrt(0.48*0.48-points[i].x*points[i].x)-lift
+	PropGeometry.face(tool,points,color,Vector3.FORWARD)
 
 static func _pallet(tool: SurfaceTool) -> void:
 	for x: float in [-0.72,0,0.72]:

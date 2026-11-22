@@ -14,6 +14,11 @@ func check(ok: bool,label: String) -> void:
 	if not ok: failures+=1;print("FAIL: ",label)
 func frames(count: int=4) -> void:
 	for _frame: int in range(count): await process_frame
+func geometry_state(studio: CarShowroom) -> Dictionary:
+	var result: Dictionary = {}
+	for node: GeometryInstance3D in studio.camera.get_parent().find_children("*","GeometryInstance3D",true,false):
+		result[studio.get_path_to(node)] = [node.visible,node.extra_cull_margin]
+	return result
 func viewport_drag(view: CarShowroom) -> void:
 	var point: Vector2=view.get_global_rect().get_center()
 	var touch:=InputEventScreenTouch.new()
@@ -37,7 +42,6 @@ func replace_loader(app: Node) -> Node:
 	app._trim_hidden_garage()
 	app._garage_preloader.queue_free()
 	var loader: Node=preload("res://ui/garage_preloader.gd").new()
-	loader.app=app
 	app._garage_preloader=loader
 	app.add_child(loader)
 	loader.idle_ms=40
@@ -116,10 +120,14 @@ func run() -> void:
 	timings.warm_draws=studio.warm_draws
 	timings.preload_residency=loader.residency()
 	check(studio.car.livery==paint and studio.reflections.views.size()==2,"preloaded studio uses saved livery and original reflections")
+	check(studio.showroom_viewport.msaa_3d == Viewport.MSAA_4X and studio.reflections.views.all(func(view: SubViewport) -> bool: return view.msaa_3d == Viewport.MSAA_4X),"preloaded main image and both reflections use foreground sampling")
 	check(is_equal_approx(studio.weathering.dirt_amount,0.2) and is_equal_approx(studio.weathering.slow_dirt_amount,0.1),"preloaded live geometry retains saved wear")
 	check(FileAccess.get_sha256(app.records.path+".conditions.json")==wear_hash,"preloading leaves saved condition bytes unchanged")
 	check(studio.find_children("*","SubViewport",true,false).size()==3,"preload owns one original studio with three viewports")
-	var original_geometry: Array=studio._held.duplicate()
+	var original_geometry: Dictionary=geometry_state(studio)
+	var opening_size: Vector2i=studio.showroom_viewport.size
+	var opening_transform: Transform3D=studio.camera.transform
+	var opening_offset: float=studio.camera.h_offset
 	began=Time.get_ticks_usec()
 	app._show_screen("garage")
 	timings.entry_dispatch_ms=(Time.get_ticks_usec()-began)/1000.0
@@ -127,12 +135,12 @@ func run() -> void:
 	var page: GaragePage=app._retained_garage
 	check(page.showroom==studio and studio.adopted,"Garage adopts the exact preloaded world")
 	check(loader.studio==null,"preloader relinquishes the adopted world")
-	check(studio._pending.is_empty() and studio._held.is_empty(),"handoff releases every held original")
-	for entry: Dictionary in original_geometry:
-		var node: Object=entry.node.get_ref()
-		if is_instance_valid(node):
-			check(node.visible and node.extra_cull_margin==entry.margin,"handoff restores original visibility and culling")
+	check(not original_geometry.is_empty() and original_geometry==geometry_state(studio),"handoff preserves every original's visibility and culling")
 	check(studio.find_child("GarageOpeningPicture",true,false)==null,"main Garage remains live without a stock-photo cover")
+	await process_frame
+	if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
+	check(studio.showroom_viewport.size == opening_size,"native target retains its prepared dimensions through entry")
+	check(studio.camera.transform.is_equal_approx(opening_transform) and is_equal_approx(studio.camera.h_offset,opening_offset),"first live view uses the prepared selection camera")
 	var yaw: float=studio.yaw
 	var motion:=InputEventMouseMotion.new()
 	motion.button_mask=MOUSE_BUTTON_MASK_LEFT;motion.relative=Vector2(30,0)
@@ -184,9 +192,8 @@ func run() -> void:
 	check(loader.evicted and loader.studio==null and not loader.has_work(),"memory pressure releases and suppresses optional preload")
 	# Resource-only entry retains threaded reads through the normal constructor.
 	loader=await replace_loader(app)
-	# Begin at the resource-read phase. A fresh loader now waits for foreground
-	# idle before compiling its presentation script, independently of decoding.
-	loader.Pictures=load(loader.PICTURE_SCRIPT)
+	# Begin the public reads and then suspend native work while they finish.
+	loader.request_entry_assets()
 	loader.foreground=false
 	deadline=Time.get_ticks_msec()+30000
 	var asset: String=preload("res://ui/garage_studio_assets.gd").paths("compact",true,VehicleCustomisation.defaults())[0]
@@ -198,19 +205,33 @@ func run() -> void:
 	check(not fallback.showroom_ready and fallback.get_node("GarageOpeningPicture").get_script()==preload("res://ui/garage_loading_car.gd"),"resource-only entry presents a neutral car before native work")
 	while fallback.preparing and Time.get_ticks_msec()<deadline: await process_frame
 	check(fallback.showroom_ready and fallback.get_node_or_null("GarageOpeningPicture")==null,"resource-only fallback reveals the original live view")
-	# Entering while the first draw batch is outstanding restores every original.
+	# A completed world can transfer while its optional draws are outstanding.
 	loader=await replace_loader(app)
 	deadline=Time.get_ticks_msec()+30000
 	while (loader.studio==null or not loader.studio.showroom_ready) and Time.get_ticks_msec()<deadline: await process_frame
 	var partial: CarShowroom=loader.studio
-	var margins: Array=partial._held.duplicate()
+	var partial_geometry: Dictionary=geometry_state(partial)
+	var partial_car: CarVisual=partial.car
+	var partial_view: SubViewport=partial.showroom_viewport
+	var partial_first: Dictionary={}
+	if DisplayServer.get_name()!="headless":
+		partial.studio_interactive.connect(func() -> void: partial_first.image=partial_view.get_texture().get_image(),CONNECT_ONE_SHOT)
+	Input.action_press("ui_accept")
 	app._show_screen("garage")
-	check(app._retained_garage.showroom!=partial and app._retained_garage.progressive_entry and app._retained_garage.showroom.get_node("GarageOpeningPicture").get_script()==preload("res://ui/garage_loading_car.gd"),"partially warmed studio keeps the neutral placeholder until full readiness")
-	for entry: Dictionary in margins:
-		var node: Object=entry.node.get_ref()
-		if is_instance_valid(node): check(node.visible and node.extra_cull_margin==entry.margin,"partial handoff restores visibility and original culling")
+	check(app._retained_garage.showroom==partial and app._retained_garage.progressive_entry and partial.get_node("GarageOpeningPicture").get_script()==preload("res://ui/garage_loading_car.gd"),"partially warmed studio transfers under the loading picture")
+	check(not partial_geometry.is_empty() and partial_geometry==geometry_state(partial),"partial handoff preserves original visibility and culling")
+	await frames(4)
+	check(partial.preparing and not partial.interaction_ready,"held input pauses the transferred studio before its first reveal")
+	Input.action_release("ui_accept")
 	while app._retained_garage.showroom.preparing and Time.get_ticks_msec()<deadline: await process_frame
-	check(app._retained_garage.showroom.showroom_ready and app._retained_garage.showroom.get_node_or_null("GarageOpeningPicture")==null,"partial fallback reveals the complete original live studio")
+	check(partial.prepared and partial.interaction_ready and partial.car==partial_car and partial.showroom_viewport==partial_view and partial.get_node_or_null("GarageOpeningPicture")==null,"partial handoff reveals the same live car and render target")
+	if partial_first.has("image"):
+		for frame: int in range(8):
+			partial._submit_render()
+			await RenderingServer.frame_post_draw
+			await process_frame
+		var difference: Dictionary=partial_first.image.compute_image_metrics(partial_view.get_texture().get_image(),false)
+		check(difference.max<=2.0 and difference.mean<0.1,"first transferred picture matches its fully settled reflections")
 	loader=await replace_loader(app)
 	var parts: Dictionary=VehicleCustomisation.defaults()
 	parts.aero="wing"
@@ -226,4 +247,13 @@ func run() -> void:
 		while app._retained_garage.showroom.preparing and Time.get_ticks_msec()<deadline: await process_frame
 	check(app._retained_garage.showroom.showroom_ready and app._retained_garage.showroom.car.customisation==parts,"entry during cooperative construction opens the current complete car")
 	if timings.constructor_interrupted: check(app._retained_garage.showroom!=building,"unfinished constructor is retired before normal entry")
+	loader=await replace_loader(app)
+	await wait_ready(loader)
+	var resized: CarShowroom=loader.studio
+	root.size = Vector2i(1000,600)
+	app._show_screen("garage")
+	check(app._retained_garage.showroom == resized and resized.preparing and not resized.prepared,"tap before a preload tick transfers the resized original under cover")
+	deadline=Time.get_ticks_msec()+30000
+	while resized.preparing and Time.get_ticks_msec()<deadline: await process_frame
+	check(resized.prepared and resized.interaction_ready,"resized destination settles before uncovering the original")
 	await finish(app)

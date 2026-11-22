@@ -1,5 +1,6 @@
 """Bounded owner-authored case workflow; business grants/recovery require policy."""
 import re
+from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -11,6 +12,7 @@ from .admin_models import AdminAudit
 from .identity_models import Player
 from .middleware import ParsedJSONRoute
 from .studio_case_models import StudioCase, StudioCaseEvent, StudioQuarantine
+from .studio_platform_models import StudioCaseTriage, StudioStaff
 from .track_models import Track, TrackVersion, digest, now
 from .tracks import Auth
 
@@ -72,15 +74,26 @@ def replay(session, identity, request_hash, case_id=None):
 
 @router.get("/v1/admin/cases")
 def list_cases(request: Request, role: Access, limit: int = Query(50, ge=1, le=100),
-               offset: int = Query(0, ge=0, le=10000), status: str | None = None):
+               offset: int = Query(0, ge=0, le=10000), status: str | None = None,
+               priority: Literal["normal", "high", "urgent"] | None = None):
     with request.app.state.session_factory() as session:
-        query = select(StudioCase)
+        query = select(StudioCase, StudioCaseTriage, StudioStaff.display_name).outerjoin(
+            StudioCaseTriage, StudioCaseTriage.case_id == StudioCase.id
+        ).outerjoin(StudioStaff, StudioStaff.id == StudioCaseTriage.assignee)
+        if priority == "normal":
+            query = query.where((StudioCaseTriage.priority == priority) | StudioCaseTriage.case_id.is_(None))
+        elif priority:
+            query = query.where(StudioCaseTriage.priority == priority)
         if status:
             if status not in TRANSITIONS:
                 raise HTTPException(422, "INVALID_CASE_STATUS")
             query = query.where(StudioCase.status == status)
-        rows = session.scalars(query.order_by(StudioCase.updated_at.desc(), StudioCase.id).offset(offset).limit(limit + 1)).all()
-        return {"items": [value(row) for row in rows[:limit]], "has_more": len(rows) > limit, "role": role}
+        rows = session.execute(query.order_by(StudioCase.updated_at.desc(), StudioCase.id)
+                               .offset(offset).limit(limit + 1)).all()
+        return {"items": [{**value(case), "priority": triage.priority if triage else "normal",
+                           "assignee": triage.assignee if triage else "", "assignee_name": staff_name,
+                           "due_at": triage.due_at if triage else None}
+                          for case, triage, staff_name in rows[:limit]], "has_more": len(rows) > limit, "role": role}
 
 
 @router.post("/v1/admin/cases")

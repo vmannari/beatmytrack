@@ -1,6 +1,6 @@
 extends SceneTree
 ## Native mesh resources from the offline simplified owner-supplied model.
-const SOURCE: String = "res://../build/challenger-panels-2026-11-12/converted-final/"
+const SOURCE: String = "res://../build/challenger-racing-source/"
 const DEST: String = "res://assets/vehicles/challenger_hellcat_v1/"
 var packed_fender_repairs: Dictionary = {}
 var packed_fender_vertex_fairing: Dictionary = {}
@@ -181,17 +181,25 @@ func authored_contour_attributes(arrays: Array) -> void:
 func run() -> void:
 	var source: String = SOURCE
 	var destination: String = DEST
+	var inputs_path: String = ""
+	var inputs: Dictionary = {}
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--source="): source = argument.trim_prefix("--source=").trim_suffix("/")+"/"
 		if argument.begins_with("--dest="): destination = argument.trim_prefix("--dest=").trim_suffix("/")+"/"
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(destination))
-	var profile: String = FileAccess.get_file_as_string(source+"hood_profile.json")
-	assert((JSON.parse_string(profile) as Dictionary).schema == "challenger-hood-profile-1")
-	var profile_file := FileAccess.open(destination+"hood_profile.json",FileAccess.WRITE)
-	profile_file.store_string(profile); profile_file.close()
+		if argument.begins_with("--reduction-inputs="): inputs_path = argument.trim_prefix("--reduction-inputs=")
+	var reducer := preload("res://tests/support/challenger_racing_reduction.gd")
+	var reductions: Dictionary = {}
+	if inputs_path.is_empty():
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(destination))
+		var profile: String = FileAccess.get_file_as_string(source+"hood_profile.json")
+		assert((JSON.parse_string(profile) as Dictionary).schema == "challenger-hood-profile-1")
+		var profile_file := FileAccess.open(destination+"hood_profile.json",FileAccess.WRITE)
+		profile_file.store_string(profile); profile_file.close()
+		reductions = JSON.parse_string(FileAccess.get_file_as_string(reducer.RECIPE))
+	var saved_triangles := 0
 	var result: Dictionary = {"schema":"challenger-hellcat-1","tiers":{}}
 	var conversion: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(source+"manifest.json"))
-	for tier: String in ["full","simple"]:
+	for tier: String in ["simple"]:
 		var document := GLTFDocument.new(); var state := GLTFState.new()
 		assert(document.append_from_file(ProjectSettings.globalize_path(source+tier+".glb"),state) == OK)
 		var scene: Node3D = document.generate_scene(state)
@@ -263,15 +271,41 @@ func run() -> void:
 					for meta: StringName in native.get_meta_list(): corrected.set_meta(meta,native.get_meta(meta))
 					corrected.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,packed)
 					native=corrected
+			if not inputs_path.is_empty():
+				var arrays := native.surface_get_arrays(0)
+				var points: Array = []
+				var normals: Array = []
+				for p: Vector3 in arrays[Mesh.ARRAY_VERTEX]: points.append([p.x, p.y, p.z])
+				for n: Vector3 in arrays[Mesh.ARRAY_NORMAL]: normals.append([n.x, n.y, n.z])
+				inputs[group+"_"+role] = {"points": points, "normals": normals, "indices": Array(arrays[Mesh.ARRAY_INDEX])}
+				continue
+			if reductions.has(group+"_"+role):
+				native = reducer.reduce_mesh(native,reductions[group+"_"+role])
+				var count := native.get_faces().size()/3
+				saved_triangles += triangles-count
+				triangles = count
 			assert(ResourceSaver.save(native,destination+file) == OK)
 			entries.append({"group":group,"role":role,"mesh":file,"triangles":triangles,"bounds":str(native.get_aabb())})
 		result.tiers[tier] = entries
 		scene.free()
+	if not inputs_path.is_empty():
+		var file := FileAccess.open(inputs_path, FileAccess.WRITE)
+		if file == null:
+			printerr("Cannot write reduction inputs to ", inputs_path)
+			quit(1)
+			return
+		file.store_string(JSON.stringify({"simple": inputs}))
+		file.close()
+		quit()
+		return
 	var output := FileAccess.open(destination+"manifest.json",FileAccess.WRITE)
 	output.store_string(JSON.stringify(result,"\t")); output.close()
 	var provenance: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(source+"manifest.json"))
+	provenance.tiers.erase("full")
+	provenance.tiers.simple.conversion_triangles = provenance.tiers.simple.triangles
+	provenance.tiers.simple.triangles -= saved_triangles
 	if conversion.tiers.simple.has("clean_panels"): provenance.native_symmetry = "one packed right-hand source supplies both halves and hard-normal splits; qualified triangle count retained"
-	for tier: String in ["full","simple"]:
+	for tier: String in ["simple"]:
 		var actual: int = 0
 		for entry: Dictionary in result.tiers[tier]: actual += int(entry.triangles)
 		assert(actual == int(provenance.tiers[tier].triangles),"Native geometry must match its complete conversion receipt: "+tier)

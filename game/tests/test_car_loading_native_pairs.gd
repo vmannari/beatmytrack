@@ -83,7 +83,7 @@ func run() -> void:
 			var materials: Array=[]
 			for surface: int in range(node.mesh.get_surface_count()): materials.append(node.get_active_material(surface))
 			var reference: Mesh=node.mesh.duplicate()
-			if str(node.name)=="TomkartDriver": reference=load("res://assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
+			if str(node.name)=="TomkartDriver": reference=load("res://../docs/evidence/car-simplification-2026-11-13/before/game/assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
 			changes[node]=[node.mesh,reference,materials]
 		for shot: Array in [["front",-0.70,0.31],["rear",2.45,0.31],["side",-PI/2,0.15],["overhead",-0.4,1.02]]:
 			view.yaw=shot[1];view.elevation=shot[2];view.zoom=1.05 if id in ["compact","forklift"] else 0.85

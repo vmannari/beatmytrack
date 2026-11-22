@@ -7,7 +7,7 @@ static func pack(source: ArrayMesh) -> ArrayMesh:
 	var operation: Callable = pack_cooperative
 	return operation.call(source,Callable())
 
-static func pack_cooperative(source: ArrayMesh, cooperate: Callable = Callable()) -> ArrayMesh:
+static func pack_cooperative(source: ArrayMesh, cooperate: Callable = Callable(), road_packer: RefCounted = null) -> ArrayMesh:
 	if not enabled or source == null or source.get_blend_shape_count()!=0:return source
 	var surfaces: Array=source.get("_surfaces").duplicate()
 	var changed: bool=false
@@ -21,6 +21,13 @@ static func pack_cooperative(source: ArrayMesh, cooperate: Callable = Callable()
 		var position_stride: int=RenderingServer.mesh_surface_get_format_vertex_stride(format,count)
 		var normal_stride: int=RenderingServer.mesh_surface_get_format_normal_tangent_stride(format,count)
 		var attribute_stride: int=RenderingServer.mesh_surface_get_format_attribute_stride(format,count)
+		if road_packer != null and count <= 16384 and int(original.get("index_count",0)) == 0 and original.get("lods",[]).is_empty():
+			if cooperate.is_valid() and not await cooperate.call(): return source
+			var packed: Dictionary = road_packer.pack_road_vertices(original,position_stride,normal_stride,attribute_stride)
+			if not packed.is_empty():
+				surfaces[surface] = packed
+				changed = true
+				continue
 		var vertices: PackedByteArray=original.vertex_data
 		var attributes: PackedByteArray=original.get("attribute_data",PackedByteArray())
 		if vertices.size()!=count*(position_stride+normal_stride) or attributes.size()!=count*attribute_stride:continue

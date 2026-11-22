@@ -162,3 +162,25 @@ def test_finance_windows_combine_hot_and_cold_exactly(auth_app, sign_in):
     request = SimpleNamespace(app=auth_app)
     assert report(request, "owner", (101, 103))["coins"] == [{"kind":"earned", "amount":47, "entries":6}]
     assert report(request, "owner", (102, 103))["coins"] == [{"kind":"earned", "amount":30, "entries":4}]
+
+
+def test_disabled_owner_cannot_block_reward_archival(auth_app, sign_in):
+    from bmt_backend.identity_models import Player
+    disabled = sign_in("Disabled")["player"]["id"]
+    active = sign_in("Active")["player"]["id"]
+    factory = auth_app.state.session_factory
+    with factory() as session:
+        stamp = now() - 9*86400
+        for index, owner in enumerate([disabled]*500 + [active]):
+            session.add(CoinReward(run_id=str(index), player_id=owner, amount=1, rows=[], created_at=stamp+index))
+        session.get(Player, disabled).disabled = True
+        session.commit()
+    assert archive_once(factory, auth_app.state.blobs, kind="reward")
+    with factory() as session:
+        assert session.get(CoinReward, "500") is None
+        assert session.scalar(select(func.count()).select_from(CoinReward)) == 500
+        session.get(Player, disabled).disabled = False
+        session.commit()
+    assert archive_once(factory, auth_app.state.blobs, kind="reward")
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(CoinReward)) == 0

@@ -62,8 +62,9 @@ func run() -> void:
 		root.add_child(card)
 		cards[id]=card
 	cache.bind_records(records)
-	await frames()
-	check(not policy._header_car_read_allowed() and cache._io==null and cache.disk_hits==0,"backgrounded startup dispatches no PNG read")
+	var background_deadline: int=Time.get_ticks_msec()+5000
+	while not cache.reads_idle() and Time.get_ticks_msec()<background_deadline: await process_frame
+	check(policy._header_car_read_allowed() and cache.disk_hits==2 and cache.captures==0,"backgrounded startup restores saved PNGs without a capture")
 	policy._publishing_slots_foreground=true
 	policy.game=Node.new()
 	check(not policy._header_car_read_allowed(),"active game blocks picture reads")

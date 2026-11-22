@@ -40,6 +40,19 @@ static func glass(color: Color) -> StandardMaterial3D:
 	result.clearcoat_roughness = 0.25
 	return result
 
+static func fit_lens(lens: StandardMaterial3D) -> void:
+	var prism := preload("res://vehicle/surface_profiles/tail_prism.res")
+	lens.albedo_texture = prism
+	lens.emission_texture = prism
+	lens.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	# Model-space pitch survives both bespoke UVs and batched primitives.
+	lens.uv1_triplanar = true
+	lens.uv1_scale = Vector3.ONE * 29.0
+	lens.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	lens.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	lens.metallic_specular = 0.44
+	lens.roughness = 0.27
+
 static func industrial_paint(color: Color) -> StandardMaterial3D:
 	var result := paint(color)
 	result.roughness = 0.52

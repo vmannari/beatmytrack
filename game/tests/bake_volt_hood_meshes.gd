@@ -1,5 +1,5 @@
 extends SceneTree
-## Exact raw full/simple meshes for fast source-guarded module fallback.
+## Raw racing meshes for fast source-guarded module fallback.
 const K=preload("res://vehicle/electric_kits.gd")
 const M=preload("res://vehicle/electric_reference_mesh.gd")
 
@@ -8,10 +8,9 @@ func run() -> void:
 	M.use_baked=false
 	M.meshes.clear()
 	var car:=CarVisual.new()
-	car.simple_model = false # Offline source geometry.
 	car.vehicle_id="electric"
 	car.paint_materials={"body":CompactFinish.paint(Color("b8bbb9"))}
-	for simple: bool in [false,true]:
+	for simple: bool in [true]:
 		car.simple_model=simple
 		for option: Array in VehicleCustomisation.options("hood","electric").slice(1):
 			var frame:=Node3D.new()
@@ -33,4 +32,4 @@ func run() -> void:
 	var manifest: Dictionary={"revision":K.HOOD_REVISION,"hood_ids":K.hood_option_ids(),"engine":Engine.get_version_info().string,"sources":sources,"meshes":entries,"total_bytes":total_bytes}
 	FileAccess.open(K.HOOD_MESH_ROOT.path_join("manifest.json"),FileAccess.WRITE).store_string(JSON.stringify(manifest,"\t")+"\n")
 	print("VOLT_HOOD_MESH_BAKE: ",entries.size()," meshes, ",total_bytes," bytes")
-	quit(0 if entries.size()==62 else 1)
+	quit(0 if entries.size()==31 else 1)

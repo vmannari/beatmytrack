@@ -127,8 +127,8 @@ def test_container_paint_is_cosmetic_and_strict(real_verifier, race_fixture):
 
 
 def test_spline_gate_rules_do_not_relabel_historical_boards(race_fixture):
+    from bmt_backend.board_reads import board_manifest
     from bmt_backend.contracts import current_manifest
-    from bmt_backend.runs import board_manifest
 
     previous = copy.deepcopy(race_fixture["expected_manifest"])
     previous["rules_key"] = "standing-5-road-gates-v19"
@@ -508,7 +508,7 @@ def test_real_verifier_applies_handbrake(real_verifier, race_fixture):
 
 @pytest.mark.parametrize("previous", [f"arcade-planar-0.{n}" for n in range(39, 53)])
 def test_handbrake_board_upgrade_preserves_immutable_track(race_fixture, previous):
-    from bmt_backend.runs import board_manifest
+    from bmt_backend.board_reads import board_manifest
     manifest = copy.deepcopy(race_fixture["expected_manifest"])
     manifest["physics_version"] = previous
     original = copy.deepcopy(manifest)

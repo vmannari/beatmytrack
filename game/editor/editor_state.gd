@@ -35,6 +35,7 @@ var _object_controls_target: String = ""
 var inspector: VBoxContainer
 var preview_cancel: RefCounted
 var preview_thread: Thread
+var road_preview_due_ms: int = 0
 var preview_document: Dictionary = {}
 var raster_cache: Dictionary = {"enabled":true}
 var compiled_cache: Array[Dictionary] = []
@@ -61,3 +62,34 @@ var saved_disk_hash: String = ""
 var retry_original: bool = false
 
 var session = preload("res://editor/editor_session.gd").new()
+
+var test_library: TrackLibrary = null
+
+var test_scope: String = ""
+
+var test_vehicle: String = "compact"
+
+var test_document: Dictionary = {}
+
+var test_return_to_drafts: bool = false
+
+var test_save_context: Dictionary = {}
+
+var test_save_dialog: AcceptDialog = null
+
+var publication_dialog: AcceptDialog = null
+
+var publication_active: bool = false
+
+var exiting: bool = false
+
+func preview_busy() -> bool:
+	return preview_thread != null or road_preview_due_ms != 0
+
+func finish_preview() -> void:
+	road_preview_due_ms = 0
+	if preview_thread != null:
+		if preview_cancel != null: preview_cancel.cancel()
+		preview_thread.wait_to_finish()
+		preview_thread = null
+	preview_document = {}

@@ -6,7 +6,6 @@ signal race_requested(track: NativeTrack)
 signal track_selected(track: NativeTrack)
 signal preparation_requested(track: NativeTrack)
 signal edit_requested(document: Dictionary)
-signal delete_requested(id: String, title: String)
 signal import_requested
 signal notice(message: String)
 signal share_requested(entry: Dictionary)

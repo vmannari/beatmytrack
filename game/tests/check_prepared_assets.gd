@@ -2,7 +2,6 @@ extends SceneTree
 ## Export preflight: metadata and full dependency checks for every expected bake.
 const Base=preload("res://vehicle/modular_car_base.gd")
 const Kits=preload("res://vehicle/modular_car_kits.gd")
-const Garage=preload("res://ui/garage_car_cache.gd")
 const Header=preload("res://ui/header_simple_cache.gd")
 var checks: int=0
 var failures: int=0
@@ -26,29 +25,32 @@ func inspect(path: String,metadata: String,key: Array,sources: Dictionary) -> vo
 	holder.free()
 func run() -> void:
 	check(not preload("res://vehicle/prepared_asset_sources.gd").manifest().is_empty(),"dependency manifest available")
+	for id: String in VehicleCatalog.ALL_IDS:
+		for mode: String in ["editable", "fixed"]:
+			var path := Base.DIRECTORY.path_join(id + "_full_" + mode + ".scn")
+			check(not FileAccess.file_exists(path), "retired stock scene " + path)
+		check(not FileAccess.file_exists("res://assets/garage/cars_v1/" + id + ".scn"), "retired Garage scene " + id)
+		for category: String in VehicleCustomisation.CATEGORIES:
+			var path := Kits.DIRECTORY.path_join(id).path_join("full").path_join(category)
+			var directory := DirAccess.open(path)
+			check(directory == null or directory.get_files().is_empty(), "retired kit scenes " + path)
 	for id: String in VehicleCatalog.IDS:
 		if ("--exclude-vehicle="+id) in OS.get_cmdline_user_args(): continue
 		var sources: Dictionary=Base.source_hashes(id)
 		var validation=preload("res://vehicle/prepared_asset_sources.gd")
 		check(validation.runtime_projection(sources)==validation.runtime_hashes(id),"runtime code/configuration guard covers every preserved leaf "+id)
-		for simple: bool in [false,true]:
-			if "--simple-only" in OS.get_cmdline_user_args() and not simple: continue
-			for editable: bool in [false,true]:
-				if editable and not VehicleCustomisation.supported(id): continue
-				var car:=CarVisual.new()
-				car.vehicle_id=id;car.simple_model=simple;car.editable_kits=editable
-				check(Base._eligible(car),"base eligible "+id)
-				inspect(Base.path_for(car),"modular_car_base",Base.key_for(car),sources)
-				if editable:
-					for category: String in VehicleCustomisation.CATEGORIES:
-						for option: Array in VehicleCustomisation.options(category,id).slice(1):
-							inspect(Kits.path_for(car,category,option[0]),"modular_kit",Kits.key_for(car,category,option[0]),Kits.geometry_sources(id))
-				car.free()
-		if "--simple-only" not in OS.get_cmdline_user_args():
+		for editable: bool in [false,true]:
+			if editable and not VehicleCustomisation.supported(id): continue
 			var car:=CarVisual.new()
-			car.vehicle_id=id;car.simple_model=false;car.editable_kits=VehicleCustomisation.supported(id)
-			inspect(Garage.DIRECTORY+car.model_id+".scn","garage_rest",Garage.geometry_key(car),Garage.geometry_sources(id))
+			car.vehicle_id=id;car.simple_model=true;car.editable_kits=editable
+			check(Base._eligible(car),"base eligible "+id)
+			inspect(Base.path_for(car),"modular_car_base",Base.key_for(car),sources)
+			if editable:
+				for category: String in VehicleCustomisation.CATEGORIES:
+					for option: Array in VehicleCustomisation.options(category,id).slice(1):
+						inspect(Kits.path_for(car,category,option[0]),"modular_kit",Kits.key_for(car,category,option[0]),Kits.geometry_sources(id))
 			car.free()
+
 	var car:=CarVisual.new()
 	car.simple_model=true
 	var path: String=Header.DIRECTORY+"compact.scn"

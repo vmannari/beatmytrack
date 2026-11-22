@@ -295,7 +295,7 @@ def supported_contours(exports,outline,hood):
         keep=lengths>1e-8;path=path[keep]
         segments=np.roll(path,-1,axis=0)-path;lengths=np.linalg.norm(segments,axis=1)
         stations=np.r_[0,np.cumsum(lengths)]
-        distance=np.linspace(0,stations[-1],max(12,math.ceil(stations[-1]/.008)),endpoint=False)
+        distance=np.linspace(0,stations[-1],max(12,math.ceil(stations[-1]/.014)),endpoint=False)
         index=np.clip(np.searchsorted(stations,distance,side='right')-1,0,len(path)-1)
         path=path[index]+segments[index]*((distance-stations[index])/lengths[index])[:,None]
         rows=[]

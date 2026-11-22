@@ -22,8 +22,7 @@ from bmt_backend.resumes import grant_verified
 @pytest.fixture
 def lab(domain):
     domain.app.state.settings = replace(domain.app.state.settings, environment="development",
-        dev_auth_enabled=True, dev_auth_key="test-lab-key-" * 4, purchase_simulation_enabled=True,
-        local_drafts_only=True)
+        dev_auth_enabled=True, dev_auth_key="test-lab-key-" * 4, purchase_simulation_enabled=True)
     with domain.factory() as session:
         session.add(Identity(player_id=domain.players["Creator"], provider="development", subject="developer"))
         session.commit()

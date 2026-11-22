@@ -2,7 +2,6 @@
 import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -71,7 +70,6 @@ def test_session_revoked_during_upload_cannot_reach_the_endpoint(auth_app, sign_
 def test_postgres_real_publication_upload_is_fenced_by_account_deletion(postgres_auth, monkeypatch):  # noqa: F811
     app, client = postgres_auth
     app.state.verifier = FakeVerifier()
-    app.state.settings = replace(app.state.settings, local_drafts_only=True)
     signed_response = client.post("/v1/auth/google", json=google_request(app, client, "final-upload-removal"))
     assert signed_response.status_code == 200
     signed = signed_response.json()

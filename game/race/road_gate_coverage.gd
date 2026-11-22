@@ -42,6 +42,10 @@ func _index(polygons: Array[PackedVector2Array], bins: Dictionary) -> void:
 				bins[key].append(index)
 
 func spans(center: Vector2, direction: Vector2, raster: Vector2, elevated: bool) -> Vector2:
+	var native: RefCounted = preload("res://track/geometry_acceleration.gd").queries()
+	if native != null:
+		var prepared: Vector2 = native.road_coverage(decks if elevated else ground,deck_bins if elevated else ground_bins,reach,center,direction,raster)
+		if prepared.is_finite() and prepared.x > 0.0 and prepared.y > 0.0: return prepared
 	var normal: Vector2 = direction.orthogonal()
 	var intervals: Array[Vector2] = [Vector2(-raster.x,raster.y)]
 	var polygons: Array[PackedVector2Array] = decks if elevated else ground

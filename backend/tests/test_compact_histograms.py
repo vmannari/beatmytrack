@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from test_domains import domain as domain_fixture
 from test_domains import headers, public_course, race
 
-from bmt_backend import board_cache, histogram_population, histogram_snapshots, runs
+from bmt_backend import board_cache, board_reads, histogram_population, histogram_snapshots
 from bmt_backend.histogram_population import HistogramPopulation
 from bmt_backend.track_models import HistogramSnapshot
 
@@ -67,7 +67,7 @@ def test_sql_generation_does_not_fetch_driver_rows_above_real_cap(monkeypatch):
         connection.execute(table.insert(), [{"player_id": str(i), "time_ticks": 100 + i % 3}
                                             for i in range(histogram_population.SNAPSHOT_OWN_LIMIT + 1)])
     source = select(table).subquery()
-    monkeypatch.setattr(runs, "comparison_statements", lambda *_args: (source, source))
+    monkeypatch.setattr(board_reads, "comparison_statements", lambda *_args: (source, source))
     statements = []
 
     def record(_conn, _cursor, sql, *_args):
@@ -76,7 +76,7 @@ def test_sql_generation_does_not_fetch_driver_rows_above_real_cap(monkeypatch):
     event.listen(engine, "before_cursor_execute", record)
     try:
         with Session(engine) as session:
-            fields = runs.comparison_populations(session, ["public", "test"], "public", "test", True)
+            fields = board_reads.comparison_populations(session, ["public", "test"], "public", "test", True)
             assert all(field.own is None and len(field.ticks) == 3 for field in fields)
             assert all(field.cumulative[-1] == 4097 for field in fields)
         assert len(statements) == 2 and all("GROUP BY" in sql for sql in statements)
@@ -87,7 +87,7 @@ def test_sql_generation_does_not_fetch_driver_rows_above_real_cap(monkeypatch):
 def compact_threshold(monkeypatch):
     # Exercise the production branch with three real verified drivers; existing
     # assertions for small frozen fields run unchanged in their original suites.
-    monkeypatch.setattr(runs, "SNAPSHOT_OWN_LIMIT", 2)
+    monkeypatch.setattr(board_reads, "SNAPSHOT_OWN_LIMIT", 2)
     monkeypatch.setattr(histogram_snapshots, "SNAPSHOT_OWN_LIMIT", 2)
 
 
@@ -159,7 +159,7 @@ def test_personal_queries_filter_driver_before_deduplication(domain):
     version, board = public_course(domain)
     race(domain, version, "Alice", frames=20)
     with domain.factory() as session:
-        race_query, lap_query = runs.comparison_statements(session, [board], board, "absent", False,
+        race_query, lap_query = board_reads.comparison_statements(session, [board], board, "absent", False,
                                                          domain.players["Alice"])
         assert len(session.execute(select(race_query)).all()) == 1
         assert len(session.execute(select(lap_query)).all()) == 1

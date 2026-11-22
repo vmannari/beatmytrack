@@ -1,9 +1,9 @@
 from test_daily_standings import auth, auth_app, feature  # noqa: F401
 from test_daily_standings import daily as daily_fixture
 
+from bmt_backend.board_reads import board_manifest
 from bmt_backend.daily_elimination import PERCENTILES, cutoffs
 from bmt_backend.histogram_population import HistogramPopulation
-from bmt_backend.runs import board_manifest
 from bmt_backend.track_models import digest
 from bmt_backend.track_of_day import step
 

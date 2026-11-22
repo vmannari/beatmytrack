@@ -3,6 +3,7 @@ extends RefCounted
 var _showroom: CarShowroom
 var _active: bool = false
 var _ratio: float = 0.275
+var _view_size: Vector2
 # Shared clearance for all six stock cars, including rotation and the mast.
 const CAR_RADIUS: float = 2.55
 const CAR_TOP: float = 2.85
@@ -11,9 +12,10 @@ func sync(view: CarShowroom, enabled: bool, panel_ratio: float) -> void:
 	if not enabled:
 		clear()
 		return
-	var changed: bool = not _active or _showroom != view or not is_equal_approx(_ratio,panel_ratio)
+	var changed: bool = not _active or _showroom != view or _view_size != view.size or not is_equal_approx(_ratio,panel_ratio)
 	_showroom = view
 	_ratio = panel_ratio
+	_view_size = view.size
 	_active = true
 	view.customisation_orbit = _orbit
 	if changed and is_instance_valid(view.camera): _orbit()

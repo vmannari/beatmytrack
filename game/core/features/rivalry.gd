@@ -55,7 +55,7 @@ func run_rivalry(app: Node, parent: VBoxContainer = null) -> void:
 		return
 	page.section_requested.connect(func(section: String) -> void:
 		if is_instance_valid(app.game):
-			app.remove_child(app.game)
+			app.game.get_parent().remove_child(app.game)
 			app.game.queue_free()
 			app.game = null
 			app.rivalry_racing = false
@@ -70,7 +70,7 @@ func run_rivalry(app: Node, parent: VBoxContainer = null) -> void:
 	page.race_requested.connect(app._start_rivalry_race)
 	page.free_race_requested.connect(func() -> void:
 		if is_instance_valid(app.game):
-			app.remove_child(app.game)
+			app.game.get_parent().remove_child(app.game)
 			app.game.queue_free()
 			app.game = null
 			app.rivalry_racing = false

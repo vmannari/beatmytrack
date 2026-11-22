@@ -3,7 +3,7 @@ from sqlalchemy import event, select
 from test_domains import domain as domain_fixture
 from test_domains import headers, public_course, race, submit, ticket
 
-from bmt_backend import board_cache, runs
+from bmt_backend import board_cache, board_reads
 from bmt_backend.histogram_population import HistogramPopulation
 from bmt_backend.histogram_snapshots import refresh_all_for_diagnostics, refresh_interval, refresh_one
 from bmt_backend.identity_models import Player
@@ -35,7 +35,7 @@ def test_gets_serve_durable_grid_without_generation(domain, monkeypatch):
     refresh_all_for_diagnostics(domain.app)
     def forbidden(*args, **kwargs):
         raise AssertionError("GET attempted histogram generation")
-    monkeypatch.setattr(runs, "comparison_populations", forbidden)
+    monkeypatch.setattr(board_reads, "comparison_populations", forbidden)
     monkeypatch.setattr(HistogramPopulation, "histogram", forbidden)
     creator = domain.client.get(route(version), headers=headers(domain)).json()
     assert creator["race"]["own_best_ticks"] == 300
@@ -82,7 +82,7 @@ def test_unchanged_due_snapshot_never_rebuilds(domain, monkeypatch):
     before = snapshot(domain, version)
     def forbidden(*args, **kwargs):
         raise AssertionError("Unchanged population rebuilt")
-    monkeypatch.setattr(runs, "comparison_populations", forbidden)
+    monkeypatch.setattr(board_reads, "comparison_populations", forbidden)
     assert not refresh_one(domain.app, clock=before.next_refresh_at)
     after = snapshot(domain, version)
     assert after.generation == before.generation and after.updated_at == before.updated_at
@@ -156,43 +156,18 @@ def test_snapshot_overlay_does_not_mutate_shared_counts(domain):
 
 
 def test_migration_backfills_snapshots_without_rewriting_results(domain, tmp_path):
-    from uuid import uuid4
-
-    from alembic import command
-    from sqlalchemy import MetaData, Table, create_engine
+    from historical_race_fixture import upgraded_race_database
 
     from bmt_backend.app import create_app
-    from bmt_backend.db import Base, make_engine, make_session_factory
-    from bmt_backend.migrate import configuration, upgrade
+    from bmt_backend.db import make_session_factory
 
     version, _ = public_course(domain)
     race(domain, version, "Alice", frames=20)
-    names = ("players", "tracks", "track_versions", "boards", "run_tickets", "runs", "personal_bests")
     with domain.factory() as session:
-        source = {name: list(session.execute(select(Base.metadata.tables[name])).mappings()) for name in names}
         records = session.execute(select(Run.id, Run.status, Run.lap_ticks).order_by(Run.id)).all()
         pbs = session.execute(select(PersonalBest.board_id, PersonalBest.player_id, PersonalBest.time_ticks)
                               .order_by(PersonalBest.board_id, PersonalBest.player_id)).all()
-    # Start at the historical schema. Later migrations deliberately refuse
-    # binary rollback, so a current service cannot serve as a downgrade fixture.
-    original = domain.app.state.engine
-    schema = "test_histogram_" + uuid4().hex if original.dialect.name == "postgresql" else ""
-    if schema:
-        with original.begin() as connection:
-            connection.exec_driver_sql("CREATE SCHEMA " + schema)
-        engine = create_engine(original.url, connect_args={"options": "-c search_path=" + schema})
-    else:
-        engine = make_engine("sqlite:///" + (tmp_path / "legacy-histograms.sqlite").as_posix())
-    try:
-        command.upgrade(configuration(engine), "0021_challenge_attempts")
-        metadata = MetaData()
-        legacy = {name: Table(name, metadata, autoload_with=engine) for name in names}
-        with engine.begin() as connection:
-            for name in names:
-                for row in source[name]:
-                    connection.execute(legacy[name].insert().values(
-                        **{column.name: row[column.name] for column in legacy[name].columns}))
-        upgrade(engine)
+    with upgraded_race_database(domain, tmp_path, "0021_challenge_attempts") as engine:
         factory = make_session_factory(engine)
         with factory() as session:
             assert session.execute(select(Run.id, Run.status, Run.lap_ticks).order_by(Run.id)).all() == records
@@ -206,27 +181,22 @@ def test_migration_backfills_snapshots_without_rewriting_results(domain, tmp_pat
             row = session.get(HistogramSnapshot, (version["version_id"], "compact", False))
             assert row.generation and row.population == 2
             assert row.payload["race"]["cumulative"][-1] == 2
-    finally:
-        engine.dispose()
-        if schema:
-            with original.begin() as connection:
-                connection.exec_driver_sql("DROP SCHEMA " + schema + " CASCADE")
 
 
 def test_visibility_change_during_refresh_never_publishes_old_population(domain, monkeypatch):
     version, _ = public_course(domain)
     race(domain, version, "Alice", frames=20)
-    original = runs.comparison_populations
+    original = board_reads.comparison_populations
     def invalidate_after_read(*args, **kwargs):
         value = original(*args, **kwargs)
         with domain.factory() as session:
             session.get(Player, domain.players["Alice"]).disabled = True
             session.commit()
         return value
-    monkeypatch.setattr(runs, "comparison_populations", invalidate_after_read)
+    monkeypatch.setattr(board_reads, "comparison_populations", invalidate_after_read)
     assert refresh_one(domain.app)
     assert domain.client.get(route(version), headers=headers(domain)).status_code == 503
-    monkeypatch.setattr(runs, "comparison_populations", original)
+    monkeypatch.setattr(board_reads, "comparison_populations", original)
     assert refresh_one(domain.app)
     assert domain.client.get(route(version), headers=headers(domain)).json()["race"]["population"] == 1
 

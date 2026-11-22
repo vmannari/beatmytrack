@@ -1,128 +1,150 @@
 extends Node
-## Garage composition. State and scene ownership stay with App.
+## Garage composition. Owns its page and free-drive scene; retained resources share GarageState.
+const GarageState = preload("res://core/garage_state.gd")
+var garage_state: GarageState
+const Navigation = preload("res://core/navigation_state.gd")
+var navigation: Navigation
+const RaceState = preload("res://core/race_state.gd")
+var race_state: RaceState
+const Modes = preload("res://core/competition_state.gd")
+var modes: Modes
+var client: Node
+var track_title: Callable
+var preview_allowed: Callable
+var opening_allowed: Callable
+var actions = preload("res://garage/controller_actions.gd").new()
+var records: LocalRecords
+var cloud: Node
+var lifecycle: TrackLifecycle
+var header_car_cache: Node
+var achievements: Node
+var cosmetic_economy: Node
+var product_telemetry: Node
+var content: VBoxContainer
+var track_catalog: TrackCatalog
 const RaceLoading = preload("res://ui/race_loading.gd")
 
-func run_garage(app: Node, parent: Control = null) -> void:
-	if parent == null: parent = app.content
-	if is_instance_valid(app._retained_garage) and app._retained_garage.records != app.records:
-		app._retained_garage.get_parent().remove_child(app._retained_garage)
-		app._retained_garage.queue_free()
-		app._retained_garage = null
-	if is_instance_valid(app._retained_garage) and app._retained_garage.records == app.records:
-		if app._retained_garage.get_parent() != parent: app._retained_garage.reparent(parent,false)
-		app._retained_garage.showroom._reflection_visibility()
-		app._retained_garage.refresh_selection()
-		app._retained_garage.circuit_title = app.track_title(app.selected_track).to_upper()
+func run_garage(parent: Control = null) -> void:
+	if parent == null: parent = self.content
+	if is_instance_valid(garage_state.page) and garage_state.page.records != self.records:
+		garage_state.page.get_parent().remove_child(garage_state.page)
+		garage_state.page.queue_free()
+		garage_state.page = null
+	if is_instance_valid(garage_state.page) and garage_state.page.records == self.records:
+		if garage_state.page.get_parent() != parent: garage_state.page.reparent(parent,false)
+		garage_state.page.showroom._reflection_visibility()
+		garage_state.page.refresh_selection()
+		garage_state.page.circuit_title = track_title.call(self.navigation.selected_track).to_upper()
 		return
 	var page = GaragePage.new()
-	app._retained_garage = page
+	garage_state.page = page
 	# A prepared studio transfers directly; an early visit presents the page
 	# with a neutral car while the exact saved live studio prepares underneath.
 	page.cached_carousel = true
-	page.shared_header_cache = app.header_car_cache
-	page.prepared_pictures=app._garage_preloader.picture_pool() if is_instance_valid(app._garage_preloader) else {}
-	page.preview_can_render=func() -> bool: return app._publishing_slots_foreground and app._background_work_allowed() and not app.header_car_cache.capture_active() and (app.menu_page_motion==null or not app.menu_page_motion.is_running())
-	if is_instance_valid(app._garage_preloader): page.preloaded_showroom=app._garage_preloader.take()
-	page.progressive_entry=page.preloaded_showroom==null
-	page.opening_can_begin=func() -> bool: return app._publishing_slots_foreground and app._background_work_allowed() and not app.editor_memory.pressure_requested and (app.menu_page_motion==null or not app.menu_page_motion.is_running())
-	page.achievements = app.achievements
-	page.news_client = app.online.client.news
-	page.account_requested.connect(app._open_account)
-	page.records = app.records
-	page.economy = app.cosmetic_economy
-	page.circuit_title = app.track_title(app.selected_track).to_upper()
+	page.shared_header_cache = self.header_car_cache
+	page.prepared_pictures=garage_state.preloader.picture_pool() if is_instance_valid(garage_state.preloader) else {}
+	page.preview_can_render=preview_allowed
+	if is_instance_valid(garage_state.preloader): page.preloaded_showroom=garage_state.preloader.take()
+	page.progressive_entry=page.preloaded_showroom==null or page.preloaded_showroom.preparing
+	page.opening_can_begin=opening_allowed
+	page.achievements = self.achievements
+	page.news_client = client.news
+	page.account_requested.connect(actions.open_account)
+	page.records = self.records
+	page.economy = self.cosmetic_economy
+	page.circuit_title = track_title.call(self.navigation.selected_track).to_upper()
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.vehicle_selected.connect(app._select_vehicle)
-	page.race_requested.connect(func() -> void: app._start_race(app.selected_track,false))
-	page.free_drive_requested.connect(app._start_garage_free_drive)
-	page.news_race_requested.connect(app._race_news_story)
-	page.news_share_requested.connect(app._share_track_link)
-	page.circuit_requested.connect(app._open_library.bind("all"))
-	page.save_failed.connect(func() -> void: app._notice("Garage changes could not be saved. Check free storage space."))
+	page.vehicle_selected.connect(actions.select_vehicle)
+	page.race_requested.connect(func() -> void: actions.start_race.call(self.navigation.selected_track,false))
+	page.free_drive_requested.connect(run_start_garage_free_drive)
+	page.news_race_requested.connect(run_race_news_story)
+	page.news_share_requested.connect(actions.share_track_link)
+	page.circuit_requested.connect(actions.open_library.bind("all"))
+	page.save_failed.connect(func() -> void: actions.notice.call("Garage changes could not be saved. Check free storage space."))
 	parent.add_child(page)
 
-func run_start_garage_free_drive(app: Node) -> void:
-	if app.screen != "garage" or app.cloud_starting or is_instance_valid(app.game) or is_instance_valid(app.race_loading): return
-	var original_scope: String = app.lifecycle.scope()
-	var navigation: int = app._navigation_generation
+func run_start_garage_free_drive() -> void:
+	if self.navigation.screen != "garage" or self.race_state.starting or is_instance_valid(self.race_state.game) or is_instance_valid(self.race_state.loading): return
+	var original_scope: String = self.lifecycle.scope()
+	var navigation: int = self.navigation.generation
 	var vehicle: String = VehicleCatalog.selected
-	var selection: NativeTrack = app.selected_track
-	var loading: RaceLoading = app._open_race_loading()
+	var selection: NativeTrack = self.navigation.selected_track
+	var loading: RaceLoading = actions.open_race_loading.call()
 	var loading_id: int = loading.get_instance_id()
 	loading.configure("Parking hall","night_city",PackedVector2Array(),true)
 	loading.facts_label.text = "P1 parking hall · Free drive · 120 × 72 m"
 	loading.stage("Opening parking hall…")
-	app.cloud_starting = true
-	await app._present_race_loading()
-	if app._race_preparation_changed(loading_id,original_scope,navigation,"garage",vehicle,selection): return
-	app._stop_menu_page_motion()
-	app._race_menu_visible(false)
+	self.race_state.starting = true
+	await actions.present_race_loading.call()
+	if actions.race_preparation_changed.call(loading_id,original_scope,navigation,"garage",vehicle,selection): return
+	actions.stop_menu_page_motion.call()
+	actions.race_menu_visible.call(false)
 	# Driving dependencies are needed only after the explicit Test drive cover.
 	# Loading this feature for ordinary Garage entry must not parse that scene.
-	app.game = load("res://garage/parking_hall_drive.tscn").instantiate()
-	app.game.process_mode = Node.PROCESS_MODE_DISABLED
-	app.game.cooperative_preparation = true
-	app.game.preparation_current = app._race_installation_current.bind(loading_id,original_scope,navigation,"garage",vehicle,selection)
-	app.game.vehicle_id = vehicle
-	app.game.preference_records = app.records
-	app.game.exit_requested.connect(app._leave_race)
-	app.add_child(app.game)
-	var prepared_game: Node = app.game
-	while is_instance_valid(prepared_game) and app.game == prepared_game and not prepared_game.preparation_complete:
-		await app.get_tree().process_frame
-		if app._race_preparation_changed(loading_id,original_scope,navigation,"garage",vehicle,selection):
-			app._discard_preparing_game(prepared_game)
+	self.race_state.game = load("res://garage/parking_hall_drive.tscn").instantiate()
+	self.race_state.game.process_mode = Node.PROCESS_MODE_DISABLED
+	self.race_state.game.cooperative_preparation = true
+	self.race_state.game.preparation_current = actions.race_installation_current.bind(loading_id,original_scope,navigation,"garage",vehicle,selection)
+	self.race_state.game.vehicle_id = vehicle
+	self.race_state.game.preference_records = self.records
+	self.race_state.game.exit_requested.connect(actions.leave_race)
+	add_child(self.race_state.game)
+	var prepared_game: Node = self.race_state.game
+	while is_instance_valid(prepared_game) and self.race_state.game == prepared_game and not prepared_game.preparation_complete:
+		await get_tree().process_frame
+		if actions.race_preparation_changed.call(loading_id,original_scope,navigation,"garage",vehicle,selection):
+			actions.discard_preparing_game.call(prepared_game)
 			return
-	if not is_instance_valid(prepared_game) or app.game != prepared_game: return
+	if not is_instance_valid(prepared_game) or self.race_state.game != prepared_game: return
 	if is_instance_valid(prepared_game.world_render_preparation):
 		loading.stage("Preparing your drive...")
-		var stage_current: Callable = app._race_installation_current.bind(loading_id,original_scope,navigation,"garage",vehicle,selection)
-		if not await prepared_game.world_render_preparation.prepare(app._present_race_loading,stage_current):
-			if app.is_queued_for_deletion(): return
-			app._race_preparation_changed(loading_id,original_scope,navigation,"garage",vehicle,selection)
-			if is_instance_valid(prepared_game): app._discard_preparing_game(prepared_game)
-			app._close_race_loading(loading_id)
+		var stage_current: Callable = actions.race_installation_current.bind(loading_id,original_scope,navigation,"garage",vehicle,selection)
+		if not await prepared_game.world_render_preparation.prepare(actions.present_race_loading,stage_current):
+			if is_queued_for_deletion(): return
+			actions.race_preparation_changed.call(loading_id,original_scope,navigation,"garage",vehicle,selection)
+			if is_instance_valid(prepared_game): actions.discard_preparing_game.call(prepared_game)
+			actions.close_race_loading.call(loading_id)
 			return
-	var touch: TouchControls = app.game.hud.touch
-	touch.control_scale = app.ui_touch_scale
-	touch.left_handed = app.ui_left_handed
-	touch.haptic_strength = float(app.records.settings.get("steering_haptics",0.2))
-	touch.layout = ControlLayout.from_settings(app.records.settings)
-	touch.show_labels = bool(app.records.settings.get("control_labels",true))
-	app.game.call("_process",0.0)
-	await app._present_race_loading()
-	if app._race_preparation_changed(loading_id,original_scope,navigation,"garage",vehicle,selection):
-		app._discard_preparing_game(prepared_game)
+	var touch: TouchControls = self.race_state.game.hud.touch
+	touch.control_scale = self.race_state.touch_scale
+	touch.left_handed = self.race_state.left_handed
+	touch.haptic_strength = float(self.records.settings.get("steering_haptics",0.2))
+	touch.layout = ControlLayout.from_settings(self.records.settings)
+	touch.show_labels = bool(self.records.settings.get("control_labels",true))
+	self.race_state.game.call("_process",0.0)
+	await actions.present_race_loading.call()
+	if actions.race_preparation_changed.call(loading_id,original_scope,navigation,"garage",vehicle,selection):
+		actions.discard_preparing_game.call(prepared_game)
 		return
-	app.game.preparation_current = Callable()
-	app.game.process_mode = Node.PROCESS_MODE_INHERIT
-	app._close_race_loading(loading_id)
+	self.race_state.game.preparation_current = Callable()
+	self.race_state.game.process_mode = Node.PROCESS_MODE_INHERIT
+	actions.close_race_loading.call(loading_id)
 
-func run_leave_garage_free_drive(app: Node) -> void:
-	var previous_game: Node = app.game
-	app.game = null
+func run_leave_garage_free_drive() -> void:
+	var previous_game: Node = self.race_state.game
+	self.race_state.game = null
 	previous_game.cancel_preparation()
-	app.remove_child(previous_game)
+	previous_game.get_parent().remove_child(previous_game)
 	previous_game.queue_free()
-	if app.product_telemetry != null: app.product_telemetry.set_transport_allowed(true)
-	app._race_menu_visible(true)
+	if self.product_telemetry != null: self.product_telemetry.set_transport_allowed(true)
+	actions.race_menu_visible.call(true)
 	GameSoundtrack.instance().show_menu()
-	if not app._queued_track_link.is_empty():
-		var value: String = app._queued_track_link
-		app._queued_track_link = ""
-		app._receive_track_link.call_deferred(value)
-	elif not app.challenge_queued_invitation.is_empty():
-		var value: String = app.challenge_queued_invitation
-		app.challenge_queued_invitation = ""
-		app._receive_challenge.call_deferred(value)
+	if not self.navigation.queued_track_link.is_empty():
+		var value: String = self.navigation.queued_track_link
+		self.navigation.queued_track_link = ""
+		actions.receive_track_link.call_deferred(value)
+	elif not self.modes.challenge_queued_invitation.is_empty():
+		var value: String = self.modes.challenge_queued_invitation
+		self.modes.challenge_queued_invitation = ""
+		actions.receive_challenge.call_deferred(value)
 
-func run_race_news_story(app: Node, story: Dictionary) -> void:
-	if app.screen != "garage" or not is_instance_valid(app._retained_garage) or app._retained_garage.section != "news" or app.cloud_starting or is_instance_valid(app.race_loading): return
+func run_race_news_story(story: Dictionary) -> void:
+	if self.navigation.screen != "garage" or not is_instance_valid(garage_state.page) or garage_state.page.section != "news" or self.race_state.starting or is_instance_valid(self.race_state.loading): return
 	if str(story.get("version_id","")).is_empty() and str(story.get("authoring_id","")).is_empty(): return
-	var scope: String = app.lifecycle.scope()
-	var navigation: int = app._navigation_generation
+	var scope: String = self.lifecycle.scope()
+	var navigation: int = self.navigation.generation
 	var vehicle: String = VehicleCatalog.selected
-	var selection: NativeTrack = app.selected_track
+	var selection: NativeTrack = self.navigation.selected_track
 	var preview_track = NativeTrack.new()
 	preview_track.metadata = {"title":str(story.get("track_name","Track"))}
 	var points: Variant = story.get("track_points",[])
@@ -131,50 +153,50 @@ func run_race_news_story(app: Node, story: Dictionary) -> void:
 			if point is Array and point.size() >= 2 and (point[0] is float or point[0] is int) and (point[1] is float or point[1] is int):
 				var p = Vector2(float(point[0]),float(point[1]))
 				if is_finite(p.x) and is_finite(p.y) and absf(p.x) <= 100000 and absf(p.y) <= 100000: preview_track.route.append(p)
-	var loading: RaceLoading = app._open_race_loading(preview_track)
+	var loading: RaceLoading = actions.open_race_loading.call(preview_track)
 	var loading_id: int = loading.get_instance_id()
 	# The article has no biome metadata; show only known facts until it arrives.
 	loading.scenery.texture = null
 	loading.facts_label.text = "5 laps  ·  "+VehicleCatalog.title()
 	loading.stage("Opening track...")
-	app.cloud_starting = true
-	await app._present_race_loading()
-	if app._news_race_changed(loading_id,scope,navigation,vehicle,selection): return
-	var cancelled: Callable = app._news_race_changed.bind(loading_id,scope,navigation,vehicle,selection)
-	var entry: Dictionary = await app.cloud.news_story_entry(story,cancelled)
-	if app._news_race_changed(loading_id,scope,navigation,vehicle,selection): return
+	self.race_state.starting = true
+	await actions.present_race_loading.call()
+	if run_news_race_changed(loading_id,scope,navigation,vehicle,selection): return
+	var cancelled: Callable = run_news_race_changed.bind(loading_id,scope,navigation,vehicle,selection)
+	var entry: Dictionary = await self.cloud.news_story_entry(story,cancelled)
+	if run_news_race_changed(loading_id,scope,navigation,vehicle,selection): return
 	if entry.is_empty():
-		app._close_race_loading(loading_id)
-		app._notice(app.cloud.last_error)
+		actions.close_race_loading.call(loading_id)
+		actions.notice.call(self.cloud.last_error)
 		return
-	loading.configure(str(entry.name),str(entry.get("theme","pine")),app.cloud.metadata_track(entry).route)
+	loading.configure(str(entry.name),str(entry.get("theme","pine")),self.cloud.metadata_track(entry).route)
 	loading.stage("Downloading track...")
-	var downloaded: Dictionary = await app.cloud.download_document(entry,cancelled)
-	if app._news_race_changed(loading_id,scope,navigation,vehicle,selection): return
+	var downloaded: Dictionary = await self.cloud.download_document(entry,cancelled)
+	if run_news_race_changed(loading_id,scope,navigation,vehicle,selection): return
 	if downloaded.is_empty():
-		app._close_race_loading(loading_id)
-		app._notice(app.cloud.last_error)
+		actions.close_race_loading.call(loading_id)
+		actions.notice.call(self.cloud.last_error)
 		return
 	loading.stage("Preparing track...")
-	var ready: Variant = await app.online.client._background(app.cloud.compile_document.bind(entry,downloaded))
-	if app._news_race_changed(loading_id,scope,navigation,vehicle,selection): return
+	var ready: Variant = await client._background(self.cloud.compile_document.bind(entry,downloaded))
+	if run_news_race_changed(loading_id,scope,navigation,vehicle,selection): return
 	if not ready is NativeTrack:
-		app._close_race_loading(loading_id)
-		app._notice("Track could not be prepared. Try again.")
+		actions.close_race_loading.call(loading_id)
+		actions.notice.call("Track could not be prepared. Try again.")
 		return
-	app.cloud.remember_compiled_entry(entry,ready)
-	app._ensure_track_catalog()
-	app.track_catalog.remember_track(entry,ready)
-	app.selected_track = ready
-	app.cloud_starting = false
-	await app._start_race(ready,false,false,{},loading)
+	self.cloud.remember_compiled_entry(entry,ready)
+	actions.ensure_track_catalog.call()
+	self.track_catalog.remember_track(entry,ready)
+	self.navigation.selected_track = ready
+	self.race_state.starting = false
+	await actions.start_race.call(ready,false,false,{},loading)
 	# Standard admission can reject a newly blocked creator before starting.
-	if not app.cloud_starting: app._close_race_loading(loading_id)
+	if not self.race_state.starting: actions.close_race_loading.call(loading_id)
 
-func run_news_race_changed(app: Node, loading_id: int, scope: String, navigation: int, vehicle: String, selection: NativeTrack) -> bool:
-	if app._race_preparation_changed(loading_id,scope,navigation,"garage",vehicle,selection): return true
-	if not is_instance_valid(app._retained_garage) or app._retained_garage.section != "news":
-		app._close_race_loading(loading_id)
+func run_news_race_changed(loading_id: int, scope: String, navigation: int, vehicle: String, selection: NativeTrack) -> bool:
+	if actions.race_preparation_changed.call(loading_id,scope,navigation,"garage",vehicle,selection): return true
+	if not is_instance_valid(garage_state.page) or garage_state.page.section != "news":
+		actions.close_race_loading.call(loading_id)
 		return true
 	return false
 

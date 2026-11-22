@@ -21,9 +21,10 @@ for phase in ("fixed", "former-gate"):
     (out / f"{phase}.log").write_text(result.stdout + result.stderr, encoding="utf-8")
     evidence = ROOT / "docs/evidence/shared-car-pictures-2026-11-15" / name
     report = json.loads((evidence / "report.json").read_text(encoding="utf-8"))
-    expected_failures = 1 if phase == "former-gate" else 0
-    assert result.returncode == expected_failures and report["failures"] == expected_failures
+    expected_failures = 2 if phase == "former-gate" else 0
+    assert result.returncode == int(bool(expected_failures)) and report["failures"] == expected_failures
     if phase == "former-gate":
+        assert "FAIL: backgrounded startup restores saved PNGs without a capture" in result.stdout
         assert "FAIL: cached pictures restore while startup and menu data remain blocked" in result.stdout
     results[phase] = {"evidence": str(evidence), **report}
     print(json.dumps({"phase": phase, **report}), flush=True)

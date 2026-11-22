@@ -24,6 +24,7 @@ class Transport extends "res://backend/backend_client.gd":
 	var metadata_calls: int = 0
 	var body_calls: int = 0
 	var denied: bool = false
+	var require_auth: bool = false
 	var target: String = "first-run"
 	var recording_hash: String = "a".repeat(64)
 	var switch_identity: bool = false
@@ -31,7 +32,7 @@ class Transport extends "res://backend/backend_client.gd":
 	func _ready() -> void: pass
 	func request_api(path: String, _method: HTTPClient.Method = HTTPClient.METHOD_GET, _payload: Dictionary = {}, _key: String = "", _authenticated: bool = true) -> Dictionary:
 		await get_tree().process_frame
-		if denied: return {"ok":false,"status":404,"error":"unavailable"}
+		if denied or (require_auth and not _authenticated): return {"ok":false,"status":404,"error":"unavailable"}
 		var metadata: bool = "metadata=true" in path
 		if metadata: metadata_calls += 1
 		else: body_calls += 1
@@ -60,22 +61,25 @@ func client() -> Transport:
 	root.add_child(value)
 	return value
 
-func simultaneous(value: Transport) -> void:
-	completed.append(await value.fetch_recording("/challenges/shared/ghost",false))
+func simultaneous(value: Transport, mutate: bool = false, authorized: bool = false) -> void:
+	var recording: Dictionary = await value.fetch_recording("/challenges/shared/ghost",authorized)
+	if mutate and not recording.is_empty(): recording.poses[0][1] = 99
+	completed.append(recording)
 
-func simultaneous_read(value: ReadTransport) -> void:
-	reads.append(await value.request_api("/fixture",HTTPClient.METHOD_GET))
+func simultaneous_read(value: ReadTransport, mutate: bool = false) -> void:
+	var reply: Dictionary = await value.request_api("/fixture",HTTPClient.METHOD_GET)
+	if mutate and reply.ok: reply.data.value[0] = 99
+	reads.append(reply)
 
 func run() -> void:
 	directory = OS.get_environment("BMT_COST_TEST_DIR").path_join("recordings-"+TrackLibrary.unique_id())
 	var read := ReadTransport.new()
 	root.add_child(read)
-	simultaneous_read.call_deferred(read)
+	simultaneous_read.call_deferred(read,true)
 	simultaneous_read.call_deferred(read)
 	while reads.size() < 2: await process_frame
 	check(read.calls == 1 and reads[0].ok and reads[1].ok,"duplicate ordinary GET consumers share one transport call")
-	reads[0].data.value[0] = 99
-	check(reads[1].data.value[0] == 1,"coalesced readers own independent response dictionaries")
+	check(reads[0].data.value[0] == 99 and reads[1].data.value[0] == 1,"coalesced readers own independent response dictionaries")
 	reads.clear()
 	read.change_account = true
 	simultaneous_read.call_deferred(read)
@@ -104,11 +108,18 @@ func run() -> void:
 	var concurrent: Transport = client()
 	concurrent.target = "shared-run"
 	concurrent.recording_hash = "c".repeat(64)
-	simultaneous.call_deferred(concurrent)
+	simultaneous.call_deferred(concurrent,true)
 	simultaneous.call_deferred(concurrent)
 	while completed.size() < 2: await process_frame
-	check(completed[0] == concurrent.value and completed[1] == concurrent.value,"simultaneous consumers receive the same recording")
+	check(completed[0].poses[0][1] == 99 and completed[1] == concurrent.value,"editing the first recording does not change a waiting consumer's poses")
 	check(concurrent.metadata_calls == 1 and concurrent.body_calls == 1,"simultaneous consumers share metadata and body fetch")
+	completed.clear()
+	concurrent.require_auth = true
+	simultaneous.call_deferred(concurrent,false,true)
+	simultaneous.call_deferred(concurrent,false,false)
+	while completed.size() < 2: await process_frame
+	check(completed.count({}) == 1 and completed.count(concurrent.value) == 1,"public and authenticated recording reads resolve their own access")
+	concurrent.require_auth = false
 	var legacy: Transport = client()
 	legacy._capabilities = {}
 	check(await legacy.fetch_recording("/challenges/legacy/ghost",false) == legacy.value,"older servers retain their ordinary recording path")

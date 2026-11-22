@@ -2,7 +2,7 @@ extends RefCounted
 ## Section inputs include exposed neighbours, joins and connected wear phases.
 const SECTIONS = preload("res://editor/road_sections.gd")
 
-static func prepare(visual: NativeTrackVisual, track: NativeTrack, index: int, ctx: Dictionary) -> Dictionary:
+static func prepare(visual: Node3D, track: NativeTrack, index: int, ctx: Dictionary) -> Dictionary:
 	if not ctx.has("outline_index"):
 		var spatial = preload("res://editor/spatial_bounds.gd").new()
 		var by_piece: Dictionary = {}

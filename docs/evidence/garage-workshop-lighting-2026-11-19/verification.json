@@ -1,0 +1,145 @@
+{
+  "date": "2026-11-19",
+  "requirements": {
+    "GL01": "Improve readability of the cars and workshop at the existing Garage camera.",
+    "GL02": "Preserve object geometry and distance levels."
+  },
+  "engine": "4.7.2.stable.official.ed1daf0bf",
+  "authoring": "game/ui/garage_environment.gd, workshop lighting in build and build_lighting",
+  "comparison": "Native first-live view from test_garage_opening_reflections.gd, matched camera and vehicle. The full comparison includes concurrent material work on the garage walls, shutter, pegboard, floor and platform.",
+  "geometry": {
+    "before": 19134,
+    "after": 19134
+  },
+  "checks": [
+    {
+      "job": "gallery-gl",
+      "result": "26 checks, 0 failures across all six cars",
+      "script": "res://../build/garage-look-20261119/compare_light.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\gallery-gl",
+        "--all"
+      ],
+      "renderer": "gl_compatibility",
+      "headless": false,
+      "diagnostics": []
+    },
+    {
+      "job": "gallery-mobile",
+      "result": "26 checks, 0 failures across all six cars",
+      "script": "res://../build/garage-look-20261119/compare_light.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\gallery-mobile",
+        "--all"
+      ],
+      "renderer": "mobile",
+      "headless": false,
+      "diagnostics": []
+    },
+    {
+      "job": "reflections-final-gl",
+      "result": "18 checks, 0 failures",
+      "script": "res://tests/test_garage_opening_reflections.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\reflections-final-gl"
+      ],
+      "renderer": "gl_compatibility",
+      "headless": false,
+      "diagnostics": []
+    },
+    {
+      "job": "reflections-final-mobile",
+      "result": "18 checks, 0 failures",
+      "script": "res://tests/test_garage_opening_reflections.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\reflections-final-mobile"
+      ],
+      "renderer": "mobile",
+      "headless": false,
+      "diagnostics": []
+    },
+    {
+      "job": "shared-final-gl",
+      "result": "69 checks, 0 failures",
+      "script": "res://tests/test_shared_car_pictures.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\shared-final-gl",
+        "--evidence-root=[repository]/build/garage-look-20261119/shared-final-gl"
+      ],
+      "renderer": "gl_compatibility",
+      "headless": false,
+      "diagnostics": [
+        "WARNING: 2 ObjectDB instances were leaked at exit (run with `--verbose` for details).",
+        "ERROR: 1 resources still in use at exit (run with --verbose for details)."
+      ]
+    },
+    {
+      "job": "shared-final-mobile",
+      "result": "69 checks, 0 failures",
+      "script": "res://tests/test_shared_car_pictures.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\shared-final-mobile",
+        "--evidence-root=[repository]/build/garage-look-20261119/shared-final-mobile"
+      ],
+      "renderer": "mobile",
+      "headless": false,
+      "diagnostics": []
+    },
+    {
+      "job": "published-budget",
+      "result": "82 checks, 0 failures. Workshop 17,304, pedestal 1,816, floor and contact 14.",
+      "script": "res://tests/test_garage_environment_budget.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\published-budget",
+        "--reference-room=res://../build/garage-finishes-2026-11-19/original/workshop_v1.scn"
+      ],
+      "renderer": "gl_compatibility",
+      "headless": true,
+      "diagnostics": []
+    },
+    {
+      "job": "published-geometry",
+      "result": "109 mesh instances, 96 unique meshes, 103 material batches and six lights in the prepared room before and after. Exact mesh arrays, distance levels and transforms.",
+      "script": "res://../build/garage-finishes-2026-11-19/compare_room.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\published-geometry"
+      ],
+      "renderer": "gl_compatibility",
+      "headless": true,
+      "diagnostics": []
+    },
+    {
+      "job": "parse",
+      "result": "608 production scripts, 0 failures",
+      "script": "res://tests/check_model_refinement_parse.gd",
+      "engine_arguments": [
+        "--",
+        "--output=[repository]\\build\\garage-look-20261119\\parse"
+      ],
+      "renderer": "gl_compatibility",
+      "headless": true,
+      "diagnostics": []
+    }
+  ],
+  "asset_commands": [
+    "python scripts/check_garage_workshop.py",
+    "python scripts/check_garage_previews.py",
+    "python scripts/check_garage_selection_pictures.py"
+  ],
+  "asset_results": {
+    "workshop_sources": 29,
+    "catalogue_images": 6,
+    "catalogue_sources": 179,
+    "selection_portraits": 6,
+    "verified_native_image_imports": 12
+  },
+  "physical_android": "untested"
+}

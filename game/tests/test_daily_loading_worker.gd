@@ -9,7 +9,7 @@ class Client extends Support.LimitsClient:
 	func read(path: String, route: String) -> Dictionary:
 		var app: Node = owner_ref.get_ref()
 		if path.begins_with("/track-of-the-day/limits?"):
-			during_worker = app._selected_preparation_pending and app._selected_preparation_job != null and not app._selected_preparation_job.done
+			during_worker = app._selection_controller()._pending and app._selection_controller()._job != null and not app._selection_controller()._job.done
 		return await super.read(path,route)
 func _initialize() -> void: run.call_deferred()
 func check(value: bool, label: String) -> void:
@@ -38,11 +38,11 @@ func run() -> void:
 	var path := directory.path_join("track.json"); FileAccess.open(path,FileAccess.WRITE).store_string(body)
 	var entry := {"id":"cloud_daily_worker","track_id":"daily_worker","version_id":"daily-overlap","content_hash":body.sha256_text(),"cache_path":path,"name":"Daily overlap worker","creator":"Fixture","theme":"pine","points":source.points}
 	var page := Events.Daily.new(); page.entry = entry; page._server_now = 20761*86400+10; page._ends_at = page._server_now+1000; page._sample_msec = Time.get_ticks_msec(); app.add_child(page)
-	app._prepare_selected_event("daily",page,entry); app._selected_preparation_event.due = 0
+	app._prepare_selected_event("daily",page,entry); app._selection_controller()._event.due = 0
 	var deadline: int = Time.get_ticks_msec()+10000
-	while app._selected_preparation_job == null and Time.get_ticks_msec()<deadline: await process_frame
+	while app._selection_controller()._job == null and Time.get_ticks_msec()<deadline: await process_frame
 	var selected: NativeTrack = app.selected_track
-	check(app._selected_preparation_pending and selected.metadata.get("metadata_only",false),"real worker starts with the exact metadata selection")
+	check(app._selection_controller()._pending and selected.metadata.get("metadata_only",false),"real worker starts with the exact metadata selection")
 	app._start_race(selected,false,false,{},null,{"day":20761,"version_id":"daily-overlap"})
 	while client.flights.is_empty() and Time.get_ticks_msec()<deadline: await process_frame
 	check(client.flights.size() == 1 and client.during_worker,"fresh limits read starts while the real CPU worker is unfinished")

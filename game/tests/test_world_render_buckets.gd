@@ -71,7 +71,36 @@ func run() -> void:
 	await process_frame
 	for group: Array in groups:
 		check(group.all(func(node: MeshInstance3D) -> bool: return node.visible),"teardown reveals cancelled program")
+	await check_distant_groups()
 	stage.queue_free()
 	await process_frame
 	print("WORLD_RENDER_BUCKETS: %d checks, %d failures" % [checks,failures])
 	quit(1 if failures else 0)
+
+func check_distant_groups() -> void:
+	var stage := Stage.new()
+	root.add_child(stage)
+	stage.camera = Camera3D.new()
+	stage.add_child(stage.camera)
+	var prep = PREPARATION.new()
+	stage.add_child(prep)
+	PREPARATION.warmed.clear()
+	var near := MeshInstance3D.new()
+	near.mesh = BoxMesh.new()
+	var far := MeshInstance3D.new()
+	far.mesh = BoxMesh.new()
+	far.layers = 2
+	stage.add_child(near)
+	stage.add_child(far)
+	near.position = Vector3(0,0,-5)
+	far.position = Vector3(200,0,80)
+	prep.hold(stage)
+	var distant: Node = prep.split_distant(stage.camera,Vector3.ZERO)
+	check(distant != null and prep.pending.size() == 1 and distant.pending.size() == 1,"only the exclusively distant static group can overlap effects")
+	if distant != null:
+		var drawn: Callable = func() -> bool: await process_frame; return true
+		check(await prep.prepare(drawn,func() -> bool: return true),"opening group completes")
+		check(near.visible and not far.visible,"nearby material warms first")
+		await distant.prepare_distant(drawn,func() -> bool: return true)
+		check(distant.distant_complete and distant.distant_ok and far.visible,"distant material completes before reveal")
+	stage.free()

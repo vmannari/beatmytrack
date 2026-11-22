@@ -16,11 +16,16 @@ var interaction_ready: bool=false
 var opening_started: int=0
 var live_ready_ms: float=0.0
 var _loads: Array[String]=[]
-var _resources: Array[Resource]=[]
+var _resources: Dictionary={}
 var _tree_ref: WeakRef
 var _first: Node
 
 func _ready() -> void:
+	_start_opening()
+
+func _start_opening() -> void:
+	preparing=true
+	interaction_ready=false
 	opening_started=Time.get_ticks_usec()
 	_tree_ref=weakref(get_tree())
 	set_process(false)
@@ -32,53 +37,64 @@ func _ready() -> void:
 	add_child(_picture)
 	MenuStyle.fill(_picture)
 	child_entered_tree.connect(func(_child: Node) -> void: _cover.call_deferred())
-	weathering.restore(condition)
 	set_process_input(true)
-	_request_assets(vehicle_id,customisation)
+	if not showroom_ready:
+		weathering.restore(condition)
+		_request_assets(_pending.get("vehicle",vehicle_id),_pending.get("parts",customisation))
 	_begin_studio.call_deferred()
 
 func _request_assets(id: String,parts: Dictionary) -> void:
-	# Decode public resources on workers; create nodes/renderer state on main.
-	for path: String in preload("res://ui/garage_studio_assets.gd").paths(id,simple_model,parts):
-		if DisplayServer.get_name()!="headless" and not _loads.has(path) and ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path)==OK: _loads.append(path)
+	if not is_inside_tree() or DisplayServer.get_name()=="headless": return
+	var paths: Array[String]=preload("res://ui/garage_studio_assets.gd").paths(id,simple_model,parts)
+	# A new selection can share the workshop and some kits with the last one.
+	# Release obsolete requests independently so they cannot delay this car.
+	var obsolete: Array[String]=[]
+	for path: String in _loads:
+		if path not in paths: obsolete.append(path)
+	for path: String in obsolete: _loads.erase(path)
+	if not obsolete.is_empty(): _retire_loads(obsolete,_tree_ref)
+	for path: String in _resources.keys():
+		if path not in paths: _resources.erase(path)
+	for path: String in paths:
+		if _resources.has(path) or _loads.has(path): continue
+		var cached: Resource=ResourceLoader.get_cached_ref(path)
+		if cached!=null: _resources[path]=cached
+		elif ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path)==OK: _loads.append(path)
+
+func _assets_ready() -> bool:
+	for index: int in range(_loads.size()-1,-1,-1):
+		var path: String=_loads[index]
+		var status: int=ResourceLoader.load_threaded_get_status(path)
+		if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS: continue
+		if status==ResourceLoader.THREAD_LOAD_LOADED: _resources[path]=ResourceLoader.load_threaded_get(path)
+		elif status==ResourceLoader.THREAD_LOAD_FAILED: ResourceLoader.load_threaded_get(path)
+		_loads.remove_at(index)
+	return _loads.is_empty()
 
 func _cover() -> void:
 	if preparing and is_instance_valid(_picture) and _picture.get_index()!=get_child_count()-1:
 		move_child(_picture,get_child_count()-1)
 
 func _begin_studio() -> void:
-	await get_tree().process_frame
-	if not is_inside_tree() or is_queued_for_deletion(): return
 	while _current_studio():
 		while _current_studio() and not _entry_presented(): await get_tree().process_frame
 		if not _current_studio(): return
-		# Finish the incoming page's actual draw before submitting a native world.
+		# The menu and cover get their first draw before native construction.
 		if DisplayServer.get_name()!="headless": await RenderingServer.frame_post_draw
-		await get_tree().process_frame
+		else: await get_tree().process_frame
 		if _entry_presented(): break
 	if not _current_studio(): return
-	while _current_studio():
-		while _current_studio() and not _work_allowed(): await get_tree().process_frame
-		if not _current_studio(): return
-		while not _loads.is_empty():
-			var path: String=_loads[0]
-			while _current_studio() and ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS: await get_tree().process_frame
-			if not _current_studio(): return
-			var status: int=ResourceLoader.load_threaded_get_status(path)
-			if status==ResourceLoader.THREAD_LOAD_LOADED: _resources.append(ResourceLoader.load_threaded_get(path))
-			elif status==ResourceLoader.THREAD_LOAD_FAILED: ResourceLoader.load_threaded_get(path)
-			_loads.pop_front()
-		if _work_allowed(): break
+	while _current_studio() and (not _work_allowed() or not _assets_ready()): await get_tree().process_frame
 	if not _current_studio(): return
-	# A choice made while the picture was visible becomes the first built car.
-	if not _pending.is_empty():
-		vehicle_id=_pending.vehicle
-		livery=_pending.paint
-		condition=_pending.wear
-		customisation=_pending.parts
-		_pending={}
-	cooperative_build=true
-	await super._ready()
+	# A transferred studio already owns the selected world and render targets.
+	if not showroom_ready:
+		if not _pending.is_empty():
+			vehicle_id=_pending.vehicle
+			livery=_pending.paint
+			condition=_pending.wear
+			customisation=_pending.parts
+			_pending={}
+		await _build_world()
 	if not is_inside_tree() or is_queued_for_deletion(): return
 	# The ordinary page applies its wall contents synchronously. Its deferred
 	# counterpart must include them before holding/warming the actual scene.
@@ -89,6 +105,8 @@ func _begin_studio() -> void:
 	for view: SubViewport in reflections.views: view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	while _current_studio():
 		if not _pending.is_empty():
+			while _current_studio() and (not _work_allowed() or not _assets_ready()): await get_tree().process_frame
+			if not _current_studio(): return
 			var target: Dictionary=_pending
 			_pending={}
 			var previous: Node3D=turntable
@@ -104,11 +122,9 @@ func _begin_studio() -> void:
 		while _current_preparation() and not _current_warm_batch(): await get_tree().process_frame
 		if not _current_studio(): return
 		if not _record_choice.is_empty(): super.update_records(_record_choice)
-		var graphics: Script=preload("res://rendering/graphics_preparation.gd")
-		var capture: Dictionary=graphics.begin_capture(camera.get_parent(),showroom_viewport,camera)
-		# The original main image, both planar reflections and their resized
-		# targets must settle under the picture before the first live reveal.
-		for _settle: int in range(4):
+		# The reflection targets draw before the main image. Compatibility is
+		# settled on the second draw. Vulkan also needs its sky radiance passes.
+		for _settle: int in range(_settle_draw_count()):
 			if not _current_preparation(): break
 			while _current_preparation() and not _current_warm_batch(): await get_tree().process_frame
 			if not _current_preparation(): break
@@ -117,14 +133,13 @@ func _begin_studio() -> void:
 			reflections.request_draw()
 			if DisplayServer.get_name()!="headless": await RenderingServer.frame_post_draw
 			else: await get_tree().process_frame
-			if _settle==0: await get_tree().process_frame
+		if not _current_studio(): return
+		while _current_preparation() and not _current_warm_batch(): await get_tree().process_frame
 		if not _current_studio(): return
 		first.release()
 		first.queue_free()
 		_first=null
-		if _pending.is_empty():
-			graphics.finish_capture(capture,camera.get_parent(),showroom_viewport,camera)
-			break
+		if _pending.is_empty(): break
 	_resources.clear()
 	preparing=false
 	interaction_ready=true
@@ -136,6 +151,27 @@ func _begin_studio() -> void:
 	studio_interactive.emit()
 	studio_prepared.emit()
 	invalidate_render()
+	_record_live_draw()
+
+func _build_world() -> void:
+	cooperative_build=true
+	await super._ready()
+
+func _settle_draw_count() -> int:
+	return 2 if RenderingServer.get_current_rendering_method()=="gl_compatibility" else 4
+
+func _record_live_draw() -> void:
+	# The shared graphics ledger benefits later views. Use one of the live
+	# view's ordinary settle draws, after the player has received the studio.
+	if DisplayServer.get_name()=="headless": return
+	await RenderingServer.frame_post_draw
+	if not _current_studio(): return
+	await get_tree().process_frame
+	if not _work_allowed() or showroom_viewport.render_target_update_mode!=SubViewport.UPDATE_ONCE: return
+	var graphics: Script=preload("res://rendering/graphics_preparation.gd")
+	var capture: Dictionary=graphics.begin_capture(camera.get_parent(),showroom_viewport,camera)
+	await RenderingServer.frame_post_draw
+	if _work_allowed(): graphics.finish_capture(capture,camera.get_parent(),showroom_viewport,camera)
 
 func _current_preparation() -> bool:
 	return _current_studio() and _pending.is_empty()
@@ -157,7 +193,7 @@ func _current_studio() -> bool:
 func replace_car(id: String,paint: Dictionary,wear: Dictionary,parts: Dictionary={}) -> void:
 	if preparing:
 		_pending={"vehicle":id,"paint":paint.duplicate(true),"wear":wear.duplicate(true),"parts":parts.duplicate(true)}
-		if car==null: _request_assets(id,parts)
+		_request_assets(id,parts)
 		if _picture!=null:
 			_picture.vehicle_id=id
 			_picture.show()
@@ -175,7 +211,7 @@ func apply_customisation(value: Dictionary,animate_kit: bool=false) -> void:
 	if preparing:
 		if _pending.is_empty(): _pending={"vehicle":vehicle_id,"paint":livery.duplicate(true),"wear":condition.duplicate(true),"parts":customisation.duplicate(true)}
 		_pending.parts=value.duplicate(true)
-		if car==null: _request_assets(_pending.vehicle,value)
+		_request_assets(_pending.vehicle,value)
 		return
 	super.apply_customisation(value,animate_kit)
 

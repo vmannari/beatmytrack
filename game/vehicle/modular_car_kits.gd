@@ -30,7 +30,7 @@ static func key_for(car: CarVisual, category: String, option: String) -> Array:
 	return key
 
 static func path_for(car: CarVisual, category: String, option: String) -> String:
-	return DIRECTORY.path_join(car.model_id).path_join("simple" if car.simple_model else "full").path_join(category).path_join(option+".scn")
+	return DIRECTORY.path_join(car.model_id).path_join("simple").path_join(category).path_join(option+".scn")
 
 static func _valid_option(car: CarVisual, category: String, option: String) -> bool:
 	if not VehicleCustomisation.supported(car.model_id) or category not in VehicleCustomisation.CATEGORIES: return false

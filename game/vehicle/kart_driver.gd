@@ -85,15 +85,13 @@ static func build(parent: Node3D, trim: Material, simple: bool) -> void:
 	var driver := MeshInstance3D.new()
 	driver.name = "TomkartDriver"
 	var directory: String="res://assets/vehicles/kart_refined_v1"+"/tomkart_driver_v1/"
-	var split: bool=simple and ResourceLoader.exists(directory+"driver_steering.res") and ResourceLoader.exists(directory+"driver_static.res")
-	driver.mesh = load(directory+("driver_steering.res" if split else "driver.res"))
+	driver.mesh = load(directory+"driver_steering.res")
 	_apply_finish(driver,finishes)
-	if split:
-		var fixed := MeshInstance3D.new()
-		fixed.name="DriverStaticSuit"
-		fixed.mesh=load(directory+"driver_static.res")
-		_apply_finish(fixed,finishes)
-		driver.add_child(fixed)
+	var fixed := MeshInstance3D.new()
+	fixed.name="DriverStaticSuit"
+	fixed.mesh=load(directory+"driver_static.res")
+	_apply_finish(fixed,finishes)
+	driver.add_child(fixed)
 	parent.add_child(driver)
 	# The helmet never deforms with steering. Retain its four native finishes
 	# without allocating six redundant copies of its vertex/normal data.

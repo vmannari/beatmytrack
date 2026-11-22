@@ -5,7 +5,7 @@ const Loading = preload("res://ui/race_loading.gd")
 var checks: int = 0
 var failures: int = 0
 var app: Node
-var evidence: String = "res://../docs/evidence/race-loading-2026-10-04"
+var evidence: String = OS.get_environment("BMT_RACE_LOADING_EVIDENCE") if OS.has_environment("BMT_RACE_LOADING_EVIDENCE") else "res://../docs/evidence/race-loading-2026-10-04"
 var drawn_loading: int = 0
 var frozen_world: int = 0
 var saved_transition: bool = false

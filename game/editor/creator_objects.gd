@@ -2,10 +2,13 @@ class_name CreatorObjects
 extends RefCounted
 ## Original scalable stamps; the same footprint is used in plans and native cells.
 
-const KINDS: Array[String] = ["tree", "rock", "barrier", "tyre_wall", "fence", "dirt", "water", "boulder", "slate", "cliff", "oil", "puddle", "jump", "speed_bump", "tyre_stack", "broadleaf", "bush", "grass_clump", "flowers", "pebbles", "log", "guardrail", "wire_fence", "cone", "chevron", "braking_board", "banner", "flag", "light", "gantry", "crate", "barrel", "pallet", "parked_car", "van", "car_wreck", "container", "shed", "hut", "grandstand", "hay_bale", "egypt_pyramid", "egypt_obelisk", "egypt_column", "egypt_column_broken", "egypt_wall", "igloo", "snowman", "snow_castle", "snow_lantern", "ice_lantern", "ice_compact", "firefly_bush", "burning_barrel", "lantern_post", "neon_arrow", "burning_car", "abandoned_warehouse"]
+const KINDS: Array[String] = ["tree", "rock", "barrier", "tyre_wall", "fence", "dirt", "water", "boulder", "slate", "cliff", "oil", "puddle", "jump", "speed_bump", "tyre_stack", "broadleaf", "bush", "grass_clump", "flowers", "pebbles", "log", "guardrail", "wire_fence", "cone", "chevron", "braking_board", "banner", "flag", "light", "gantry", "crate", "barrel", "pallet", "parked_car", "van", "car_wreck", "container", "shed", "hut", "grandstand", "hay_bale", "egypt_pyramid", "egypt_obelisk", "egypt_column", "egypt_column_broken", "egypt_wall", "igloo", "snowman", "snow_castle", "snow_lantern", "ice_lantern", "ice_compact", "firefly_bush", "burning_barrel", "lantern_post", "neon_arrow", "burning_car", "abandoned_warehouse", "foam_block", "gravel_trap"]
+const GROUND_HAZARDS: Array[String] = ["oil", "puddle", "gravel_trap"]
 
 static func dimensions(kind: String) -> Vector2:
 	match kind:
+		"foam_block": return Vector2(1.6,1.35)
+		"gravel_trap": return Vector2(10,6)
 		"firefly_bush": return Vector2(2.8,2.8)
 		"burning_barrel": return Vector2(1.2,1.2)
 		"burning_car": return Vector2(4.5,2.2)
@@ -61,7 +64,7 @@ static func size_of(object: Dictionary) -> Vector2:
 
 
 static func surface(kind: String) -> int:
-	if kind == "speed_bump": return 0
+	if kind in ["speed_bump","gravel_trap"]: return 0
 	if not CreatorCatalog.family(kind).is_empty(): return 0 if kind in CreatorCatalog.DECORATIVE or kind in CreatorCatalog.SOFT else 4
 	match kind:
 		"tree", "rock", "boulder", "slate", "cliff", "barrier", "tyre_wall", "fence": return 4
@@ -93,6 +96,10 @@ static func contains(object: Dictionary, point: Vector2) -> bool:
 	var local: Vector2 = (point-center).rotated(-deg_to_rad(float(object.rotation)))
 	var half: Vector2 = size_of(object)*0.5
 	if object.kind in ["oil","puddle"]: return (local/half).length() <= spill_radius((local/half).angle())
+	if object.kind == "gravel_trap":
+		var unit: Vector2 = local/half
+		var squared: Vector2 = unit*unit
+		return squared.length_squared() <= 1.0
 	if object.kind in ["tree","rock","boulder"]: return local.length_squared() <= half.x*half.x
 	# Cardinal rotations can move an exact cell-edge contact a few ulps
 	# beyond the bound. Ten micrometres keeps thin fences continuous.
@@ -109,6 +116,9 @@ static func outline(object: Dictionary) -> PackedVector2Array:
 
 static func spill_radius(angle: float) -> float:
 	return 0.93+0.04*sin(angle*3.0)+0.03*sin(angle*5.0)
+
+static func gravel_radius(angle: float) -> float:
+	return pow(pow(cos(angle),4.0)+pow(sin(angle),4.0),-0.25)
 
 static func solid_contains(object: Dictionary, point: Vector2) -> bool:
 	var local: Vector2 = (point-Vector2(object.position[0],object.position[1])).rotated(-deg_to_rad(float(object.rotation)))

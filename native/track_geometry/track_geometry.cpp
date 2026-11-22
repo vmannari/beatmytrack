@@ -17,8 +17,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <set>
+#include <string>
+#include <unordered_map>
 using namespace godot;
 #include "tyre_contacts.hpp"
 
@@ -128,6 +131,7 @@ struct Relief {
 #include "winter_geometry.hpp"
 #include "checkpoint_geometry.hpp"
 #include "asphalt_sides.hpp"
+#include "road_queries.hpp"
 
 class BmtTrackGeometry : public RefCounted {
     GDCLASS(BmtTrackGeometry,RefCounted)
@@ -137,6 +141,9 @@ protected:
         ClassDB::bind_method(D_METHOD("relief","streams","terrain","transform","refine","cancelled"),&BmtTrackGeometry::relief);
         ClassDB::bind_method(D_METHOD("algorithm_version"),&BmtTrackGeometry::algorithm_version);
         ClassDB::bind_method(D_METHOD("road_algorithm_version"),&BmtTrackGeometry::road_algorithm_version);
+        ClassDB::bind_method(D_METHOD("road_queries_algorithm_version"),&BmtTrackGeometry::road_queries_algorithm_version);
+        ClassDB::bind_method(D_METHOD("road_coverage","polygons","bins","reach","center","direction","raster"),&BmtTrackGeometry::road_coverage);
+        ClassDB::bind_method(D_METHOD("road_edge_segments","selected","miters","floors","bins","top","geometry","bridge_probe"),&BmtTrackGeometry::road_edge_segments);
         ClassDB::bind_method(D_METHOD("road_asphalt_sides","tool","ends","outwards","bottom"),&BmtTrackGeometry::road_asphalt_sides);
         ClassDB::bind_method(D_METHOD("winter_algorithm_version"),&BmtTrackGeometry::winter_algorithm_version);
         ClassDB::bind_method(D_METHOD("raster_algorithm_version"),&BmtTrackGeometry::raster_algorithm_version);
@@ -153,10 +160,12 @@ protected:
         ClassDB::bind_method(D_METHOD("raster_pixels","cells","excluded","overlay"),&BmtTrackGeometry::raster_pixels);
         ClassDB::bind_method(D_METHOD("road_collect","triangles","grass","geometry","cancelled"),&BmtTrackGeometry::road_collect);
         ClassDB::bind_method(D_METHOD("road_shoulder","triangles","geometry","tool","cancelled"),&BmtTrackGeometry::road_shoulder);
+        ClassDB::bind_method(D_METHOD("road_shoulder_arrays","triangles","geometry","prefix","cancelled"),&BmtTrackGeometry::road_shoulder_arrays);
         ClassDB::bind_method(D_METHOD("road_emit","triangles","paths","settings","blend","theme","mode","height","geometry","tool","cancelled"),&BmtTrackGeometry::road_emit);
         ClassDB::bind_method(D_METHOD("road_finish","arrays","flags","cancelled"),&BmtTrackGeometry::road_finish);
         ClassDB::bind_method(D_METHOD("road_unpack","arrays","normals"),&BmtTrackGeometry::road_unpack);
         ClassDB::bind_method(D_METHOD("editor_split","arrays","tile_size"),&BmtTrackGeometry::editor_split);
+        ClassDB::bind_method(D_METHOD("pack_road_vertices","surface","position_stride","normal_stride","attribute_stride"),&BmtTrackGeometry::pack_road_vertices);
         ClassDB::bind_method(D_METHOD("editor_append","tool","arrays"),&BmtTrackGeometry::editor_append);
         ClassDB::bind_method(D_METHOD("road_edges","contours","cuts","outlines","joined","index","swept","winter","geometry","cancelled"),&BmtTrackGeometry::road_edges);
         ClassDB::bind_method(D_METHOD("road_polygon","polygon","points","settings","blend","theme","height","geometry","tool","cancelled"),&BmtTrackGeometry::road_polygon);
@@ -164,6 +173,9 @@ protected:
 public:
     int64_t algorithm_version() const { return 1; }
     int64_t road_algorithm_version() const { return 1; }
+    int64_t road_queries_algorithm_version() const { return 1; }
+    Vector2 road_coverage(const Array &polygons,const Dictionary &bins,double reach,Vector2 center,Vector2 direction,Vector2 raster) const {return road_queries::coverage(polygons,bins,reach,center,direction,raster);}
+    Dictionary road_edge_segments(const Array &selected,const Array &miters,const Array &floors,const Dictionary &bins,double top,Object *geometry,const Callable &bridge_probe) const {return road_queries::edges(selected,miters,floors,bins,top,geometry,bridge_probe);}
     bool road_asphalt_sides(Object *tool,const PackedVector3Array &ends,const PackedVector3Array &outwards,double bottom) const {return asphalt_sides::emit(tool,ends,outwards,bottom);}
     int64_t winter_algorithm_version() const { return 1; }
     int64_t raster_algorithm_version() const { return 1; }
@@ -192,12 +204,91 @@ public:
         }
         return road_geometry::result("count",points.size()/3);
     }
+    Array road_shoulder_arrays(const Array &triangles,Object *geometry,const Array &prefix,const Callable &cancelled) const {
+        // The bank deposits already in the tool precede the clipped shoulder.
+        // Its vertices inherit the tool's last normal and provide their own UV.
+        if (prefix.size()!=13) return {};
+        for (int slot=0;slot<13;++slot) {
+            if (slot!=VERTEX && slot!=NORMAL && slot!=UV && prefix[slot].get_type()!=Variant::NIL) return {};
+        }
+        PackedVector3Array vertices=prefix[VERTEX],normals=prefix[NORMAL];
+        PackedVector2Array uvs=prefix[UV];
+        const int64_t first=vertices.size();
+        if (uvs.size()!=first || (!normals.is_empty() && normals.size()!=first)) return {};
+        Dictionary clipped=road_geometry::collect(triangles,false,geometry,cancelled);
+        if (clipped.is_empty()) return {};
+        PackedVector2Array points=clipped["points"],coverage=clipped["uv"];
+        if (points.is_empty()) return {};
+        const bool has_normals=!normals.is_empty();
+        const Vector3 normal=has_normals?normals[first-1]:Vector3();
+        if (vertices.resize(first+points.size())!=OK || uvs.resize(first+points.size())!=OK) return {};
+        if (has_normals && normals.resize(first+points.size())!=OK) return {};
+        Vector3 *dst=vertices.ptrw(),*dst_normals=has_normals?normals.ptrw():nullptr;
+        Vector2 *dst_uv=uvs.ptrw();
+        const Vector2 *src=points.ptr(),*src_uv=coverage.ptr();
+        road_geometry::Stop stop{cancelled};
+        for (int64_t i=0;i<points.size();++i) {
+            if (stop.check()) return {};
+            dst[first+i]=road_geometry::world(src[i])+Vector3(0,-0.02f,0);
+            dst_uv[first+i]=src_uv[i];
+            if (has_normals) dst_normals[first+i]=normal;
+        }
+        Array arrays=prefix.duplicate(); arrays[VERTEX]=vertices; arrays[UV]=uvs;
+        if (has_normals) arrays[NORMAL]=normals;
+        return arrays;
+    }
     Dictionary road_emit(const Array &triangles,const Array &paths,const Array &settings,const Dictionary &blend,const String &theme,int64_t mode,double height,Object *geometry,Object *tool,const Callable &cancelled) const {
         return road_geometry::emit(triangles,paths,settings,blend,theme,int(mode),height,geometry,tool,cancelled);
     }
     Array road_finish(const Array &arrays,const Dictionary &flags,const Callable &cancelled) const { return road_geometry::finish(arrays,flags,cancelled); }
     Array road_unpack(const Array &arrays,bool normals) const { return road_geometry::unpack(arrays,normals); }
     Array editor_split(const Array &arrays,double tile_size) const {return editor_streams::split(arrays,tile_size);}
+    Dictionary pack_road_vertices(const Dictionary &surface,int64_t position_stride,int64_t normal_stride,int64_t attribute_stride) const {
+        // Only bounded, unindexed road tiles enter this path. Identity is the
+        // complete encoded vertex, including the original packed normal bits.
+        const int64_t count=surface.get("vertex_count",0);
+        PackedByteArray vertices=surface.get("vertex_data",PackedByteArray());
+        PackedByteArray attributes=surface.get("attribute_data",PackedByteArray());
+        PackedByteArray indices=surface.get("index_data",PackedByteArray());
+        Array lods=surface.get("lods",Array());
+        if (count<32 || count>16384 || position_stride<=0 || normal_stride<0 || attribute_stride<0 || position_stride>128 || normal_stride>128 || attribute_stride>128 ||
+            vertices.size()!=count*(position_stride+normal_stride) || attributes.size()!=count*attribute_stride ||
+            !indices.is_empty() || int64_t(surface.get("index_count",0))!=0 || !lods.is_empty()) return {};
+        const uint8_t *vertex_bytes=vertices.ptr(),*attribute_bytes=attributes.ptr();
+        std::unordered_map<std::string,uint16_t> seen;
+        seen.reserve(count);
+        std::vector<int> unique;
+        PackedByteArray corners;
+        corners.resize(count*2);
+        uint8_t *index_bytes=corners.ptrw();
+        std::string key(position_stride+normal_stride+attribute_stride,'\0');
+        for (int i=0;i<count;++i) {
+            std::memcpy(key.data(),vertex_bytes+i*position_stride,position_stride);
+            if (normal_stride) std::memcpy(key.data()+position_stride,vertex_bytes+count*position_stride+i*normal_stride,normal_stride);
+            if (attribute_stride) std::memcpy(key.data()+position_stride+normal_stride,attribute_bytes+i*attribute_stride,attribute_stride);
+            auto entry=seen.emplace(key,uint16_t(unique.size()));
+            if (entry.second) unique.push_back(i);
+            const uint16_t index=entry.first->second;
+            index_bytes[i*2]=uint8_t(index); index_bytes[i*2+1]=uint8_t(index>>8);
+        }
+        const int64_t unique_count=int64_t(unique.size());
+        if ((count-unique_count)*(position_stride+normal_stride+attribute_stride)<=corners.size()) return {};
+        PackedByteArray packed_vertices,packed_attributes;
+        packed_vertices.resize(unique_count*(position_stride+normal_stride)); packed_attributes.resize(unique_count*attribute_stride);
+        uint8_t *packed_vertex_bytes=packed_vertices.ptrw(),*packed_attribute_bytes=packed_attributes.ptrw();
+        for (int64_t i=0;i<unique_count;++i) {
+            const int old=unique[i];
+            std::memcpy(packed_vertex_bytes+i*position_stride,vertex_bytes+old*position_stride,position_stride);
+            if (normal_stride) std::memcpy(packed_vertex_bytes+unique_count*position_stride+i*normal_stride,vertex_bytes+count*position_stride+old*normal_stride,normal_stride);
+            if (attribute_stride) std::memcpy(packed_attribute_bytes+i*attribute_stride,attribute_bytes+old*attribute_stride,attribute_stride);
+        }
+        Dictionary packet=surface.duplicate();
+        packet["vertex_count"]=unique_count; packet["vertex_data"]=packed_vertices;
+        if (attribute_stride) packet["attribute_data"]=packed_attributes;
+        packet["index_count"]=count; packet["index_data"]=corners;
+        packet["format"]=int64_t(surface["format"])|(int64_t(1)<<INDEX);
+        return packet;
+    }
     bool editor_append(Object *tool,const Array &arrays) const {return editor_streams::append(tool,arrays);}
     Dictionary road_edges(const Array &contours,const Array &cuts,const Array &outlines,const Array &joined,int64_t index,bool swept,bool winter,Object *geometry,const Callable &cancelled) const {
         return road_geometry::edge_samples(contours,cuts,outlines,joined,int(index),swept,winter,geometry,cancelled);

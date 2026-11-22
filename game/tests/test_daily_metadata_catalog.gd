@@ -1,7 +1,7 @@
 extends SceneTree
 ## Exercise a direct Daily start before the Free Race catalogue has been opened.
 const Cloud = preload("res://backend/cloud_tracks.gd")
-const Rules = preload("res://race/daily_elimination.gd")
+const Support = preload("res://tests/test_daily_loading_overlap.gd")
 var checks: int = 0
 var failures: int = 0
 
@@ -10,13 +10,6 @@ class FixtureCloud extends "res://backend/cloud_tracks.gd":
 	func _ready() -> void: pass
 	func download_document(_entry: Dictionary, _cancelled: Callable = Callable()) -> Dictionary:
 		return document.duplicate(true)
-
-class DailyApp extends "res://core/app.gd":
-	func _load_daily_limits(track: NativeTrack, vehicle: String, request: Dictionary) -> RefCounted:
-		var data := {"policy":"daily-flying-elimination-v1","version_id":str(request.version_id),"vehicle_id":vehicle,"tick_rate":120,"population":1,"cutoffs":[]}
-		for percentile: int in Rules.PERCENTILES: data.cutoffs.append({"percentile":percentile,"lap_ticks":3600})
-		var rules := Rules.new()
-		return rules if rules.configure(data,str(track.metadata.cloud_version),vehicle) else null
 
 class FixtureBrowser extends "res://ui/track_browser.gd":
 	func _ready() -> void: pass
@@ -39,7 +32,7 @@ func run() -> void:
 	OS.set_environment("BMT_API_URL", "")
 	VehicleCatalog.selected = "compact"
 	var folder := "user://daily_metadata_catalog_"+TrackLibrary.unique_id()
-	var app := DailyApp.new()
+	var app: Node = load("res://core/app.gd").new()
 	app.library = TrackLibrary.new(folder.path_join("tracks"))
 	app.records = LocalRecords.new(folder.path_join("records.json"))
 	app.cloud_root_override = folder.path_join("cloud")
@@ -50,7 +43,16 @@ func run() -> void:
 	var source := TrackDocument.create_default()
 	var entry := {"id":"cloud_daily_fixture","track_id":"daily_fixture","version_id":"00000000-0000-4000-8000-000000000001","content_hash":JSON.stringify(source).sha256_text(),"cache_path":folder.path_join("track.json"),"name":"Daily fixture","creator":"Fixture","theme":"pine","points":source.points}
 	var fixture := FixtureCloud.new()
-	fixture.client = app.cloud.client
+	var limits := Support.LimitsClient.new()
+	app.add_child(limits)
+	var support := Support.new()
+	limits.response = support.limits(TrackCompiler.compile(source))
+	support.free()
+	limits.response.data.day = 20757
+	limits.response.data.version_id = entry.version_id
+	limits.auto_delay = 0.01
+	app.online.client = limits
+	fixture.client = limits
 	fixture.root_override = folder.path_join("fixture-cloud")
 	fixture.document = source
 	app.add_child(fixture)
@@ -77,20 +79,21 @@ func run() -> void:
 	app.screen = "tracks"
 	app.selected_track = pending
 	app.track_catalog = null
-	app._selected_preparation_track = pending
-	app._selected_preparation_browser = weakref(browser)
-	app._selected_preparation_scope = app.lifecycle.scope()
-	app._selected_preparation_navigation = app._navigation_generation
-	app._selected_preparation_vehicle = VehicleCatalog.selected
-	app._selected_preparation_serial = browser._selection_serial
-	app._selected_preparation_entry = entry.duplicate(true)
-	app._selected_preparation_pin = [pending.identity,pending.content_hash,pending.metadata.cloud_version,entry.content_hash]
-	app._selected_preparation_pending = true
+	var preparation: Node = app._selection_controller()
+	preparation._track = pending
+	preparation._browser = weakref(browser)
+	preparation._scope = app.lifecycle.scope()
+	preparation._navigation = app._navigation_generation
+	preparation._vehicle = VehicleCatalog.selected
+	preparation._serial = browser._selection_serial
+	preparation._entry = entry.duplicate(true)
+	preparation._pin = [pending.identity,pending.content_hash,pending.metadata.cloud_version,entry.content_hash]
+	preparation._pending = true
 	var job := CompletedJob.new()
 	job.result = {"track":selected}
-	app._selected_preparation_job = job
+	preparation._job = job
 	app._poll_selected_preparation()
-	check(not app._selected_preparation_pending and app.track_catalog != null,"background preparation initializes the catalogue and releases its pending state")
+	check(not preparation._pending and app.track_catalog != null,"background preparation initializes the catalogue and releases its pending state")
 	check(not pending.metadata.get("metadata_only",false) and app.track_catalog != null and app.track_catalog._resolved.get(entry.id) == pending,"background preparation retains the hydrated selection")
 	if is_instance_valid(app.race_loading): app._close_race_loading()
 	app.queue_free()

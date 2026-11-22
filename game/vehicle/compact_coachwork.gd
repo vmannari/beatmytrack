@@ -210,20 +210,30 @@ static func _build_hood_surfaces(car: CarVisual, paint: Material, accent: Materi
 	if CompactKits.choice(car,"hood") != "stock":
 		CompactKits.build_hood(car,paint,accent)
 		return
-	# 24 + 40 + 24 stations exactly match the two corners and front face.
-	_patch(car,"CrownedHood",88,24,func(u: float,v: float) -> Vector3:
-		return hood_point(lerpf(-1,1,u),v),paint,Vector3.UP,Rect2(0.5,0,0.25,0.5))
-	# The accent uses the same 56 interior columns as the 88-column steel.
-	# Matching triangles keep sculpted paint surfaces from intersecting.
-	var accent_edge: float=28.0/44.0
-	_patch(car,"HoodAccent",56,24,func(u: float,v: float) -> Vector3:
-		return hood_point(lerpf(-accent_edge,accent_edge,u),v)+Vector3.UP*0.0015,accent,Vector3.UP,Rect2(0.5,0,0.25,0.5))
+	# Give each pigment its own contiguous part of the same pressed sheet.
+	# Both tiers share the boundary vertices, normals and livery coordinates.
+	var accent_edge: float = 28.0 / 44.0
+	_hood_patch(car, "CrownedHoodLeft", -1.0, -accent_edge, 16, 4, paint)
+	_hood_patch(car, "HoodAccentPanel", -accent_edge, accent_edge, 56, 6, accent)
+	_hood_patch(car, "CrownedHoodRight", accent_edge, 1.0, 16, 4, paint)
 	var trim: Material = VisualGeometry.material(Color("263039"))
 	for side: float in [-1,1]:
 		for segment: int in range(24):
 			var a: Vector3 = hood_point(side*(accent_edge+0.01),segment/24.0)+Vector3.UP*0.003
 			var b: Vector3 = hood_point(side*(accent_edge+0.01),(segment+1)/24.0)+Vector3.UP*0.003
 			car._seam(car.body,a,b,0.005,trim)
+
+static func _hood_patch(car: CarVisual, label: String, start: float, end: float, full_columns: int, simple_columns: int, material: Material) -> void:
+	var columns: int = 2 * simple_columns if car.simple_model else full_columns
+	var rows: int = 18 if car.simple_model else 24
+	_patch(car, label, columns, rows,
+		func(u: float, v: float) -> Vector3: return hood_point(lerpf(start, end, u), v),
+		material, Vector3.UP, Rect2(0.5, 0, 0.25, 0.5), false,
+		func(u: float, v: float) -> Vector3:
+			var across: float = lerpf(start, end, u)
+			var du: Vector3 = hood_point(minf(1.0, across + 0.001), v) - hood_point(maxf(-1.0, across - 0.001), v)
+			var dv: Vector3 = hood_point(across, minf(1.0, v + 0.001)) - hood_point(across, maxf(0.0, v - 0.001))
+			return du.cross(dv).normalized())
 
 static func roof_point(u: float,v: float) -> Vector3:
 	var x: float = u*0.63
@@ -429,13 +439,10 @@ static func build_bumper(car: CarVisual,rear: bool,rubber: Material) -> void:
 static func _patch(car: CarVisual, label: String, columns: int, rows: int, sample: Callable, surface: Material, normal_hint: Vector3, uv_region: Rect2, closed_profile: bool = false, authored_normal: Callable = Callable()) -> void:
 	var key: String = label.to_snake_case()+ ("_left" if normal_hint.x < 0 else "_right" if normal_hint.x > 0 else "")
 	if authored_normal.is_valid(): key += "_continuous_normals_v2"
-	var path: String = ASSET_ROOT.path_join(key+".res")
-	var original_path: String = path
-	if car.simple_model:
-		key += "_simple"
-		path = RacingCarModels.COACH_ROOT.path_join(key+".res")
-		columns = maxi(2,columns/2)
-		rows = maxi(1,rows/2)
+	key += "_simple"
+	var path := RacingCarModels.COACH_ROOT.path_join(key+".res")
+	columns = maxi(2,columns/2)
+	rows = maxi(1,rows/2)
 	if not meshes.has(key) and use_baked and ResourceLoader.exists(path):
 		meshes[key] = load(path) as ArrayMesh
 	if meshes.has(key):
@@ -485,7 +492,7 @@ static func _patch(car: CarVisual, label: String, columns: int, rows: int, sampl
 				if normal_hint.x != 0.0:
 					# The body and arch overlays share the same world-projected atlas.
 					mapped = Vector2((0.0 if normal_hint.x < 0 else 0.25)+(points[index].z+2.08)/4.11*0.25,(points[index].y-0.33)/0.75)
-				elif label in ["CrownedHood","HoodAccent"]:
+				elif label.begins_with("CrownedHood") or label == "HoodAccentPanel":
 					mapped.x = 0.5+(points[index].x/body_width(lerpf(0.976,1.048,t.y),lerpf(-1.84,-1.015,t.y))+1.0)*0.125
 				elif label=="RolledRoof":mapped.x=0.75+(points[index].x/0.63+1.0)*0.125
 				tool.set_uv(mapped)
@@ -493,7 +500,7 @@ static func _patch(car: CarVisual, label: String, columns: int, rows: int, sampl
 	tool.index()
 	tool.generate_tangents()
 	var resource: ArrayMesh = tool.commit()
-	if car.simple_model and ResourceLoader.exists(original_path): resource.custom_aabb = (load(original_path) as ArrayMesh).get_aabb()
+	if ResourceLoader.exists(path): resource.custom_aabb = (load(path) as ArrayMesh).get_aabb()
 	meshes[key] = resource
 	_attach(car,label,resource,surface)
 

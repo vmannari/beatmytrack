@@ -45,6 +45,14 @@ func _init(data: NativeTrack = null) -> void:
 			else: bounds = bounds.expand(p)
 	if not first: bounds = bounds.grow(data.cell_size*2.0)
 
+## Independent preparation scratch space over the same immutable elevation grid.
+func fork_field() -> RefCounted:
+	var copy: RefCounted = get_script().new()
+	copy.track = track
+	copy.field = field
+	copy.bounds = bounds
+	return copy
+
 func height(point: Vector2) -> float:
 	if field.is_empty(): return 0.0
 	var cell: Vector2 = Vector2((point.x+track.half_extent.x)/track.cell_size,(track.half_extent.y-point.y)/track.cell_size)-Vector2.ONE*0.5

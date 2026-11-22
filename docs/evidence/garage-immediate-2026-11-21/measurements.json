@@ -1,0 +1,384 @@
+{
+  "engine": "Godot 4.7.2 stable official ed1daf0bf",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "window": [
+    1280,
+    720
+  ],
+  "car": "Stock Rally (compact), private offline Guest profile, actual Race menu Garage button",
+  "timing": "Milliseconds from synthetic mouse button press on the real Garage tab until a completed presented frame with the live car, both reflections, its loading cover removed, and any page slide finished. Reentry is a new click from Settings on the same studio.",
+  "dwell": "First available click occurs on the process frame following the first Race menu draw. Short dwell requests 1500 ms. Studio prepared waits for the preloader to finish. Actual dwell can extend when a frame is long.",
+  "method": "Three fresh game processes and private user and shader caches for each renderer and dwell condition in each revision. The desktop driver cache was retained. Timings are medians. Source-checkout loads include Godot script parsing.",
+  "assets": {
+    "assets/garage/workshop_v1.scn": {
+      "bytes": 292748,
+      "sha256": "eaf655f2b84b4eaad87001b132a030b9f2b4c6288f176f6dc8f0b4d02ddf16d6"
+    },
+    "assets/vehicles/modular_car_bases_v1/compact_simple_editable.scn": {
+      "bytes": 208835,
+      "sha256": "7e8c4384dc61606a26eb17eff81491f6ada29fd61b1042ce647eeaa8b8d2267a"
+    },
+    "assets/vehicles/modular_car_bases_v1/compact_simple_fixed.scn": {
+      "bytes": 230846,
+      "sha256": "7139c4a131c7a18224ac1d5d26c89f155a036fb13c7e64d218e6a96592e809af"
+    }
+  },
+  "visuals": "The before image shows the settled previous full-quality cold room. The after image shows the first live prepared room in the median final Compatibility run. Each final run matched the cold camera, 181 mesh nodes, the accepted stock base, 1172 x 423 main viewport, two 586 x 212 reflection viewports and 4x MSAA on all three.",
+  "pixel_differences": "Per 8-bit RGB channel. above_two counts pixels where any channel changed by more than 2. Comparisons cover all 495756 room pixels.",
+  "measurements": [
+    {
+      "renderer": "gl_compatibility",
+      "scenario": "first available click",
+      "before": {
+        "n": 3,
+        "menu_dwell_ms": 79.9,
+        "button_dispatch_ms": 1349.6,
+        "first_page_draw_ms": 1375.8,
+        "first_live_room_ms": 2676.6,
+        "interactive_draw_ms": 2676.6,
+        "retained_return_ms": 17.1,
+        "individual_interactive_ms": [
+          3245.8,
+          2575.2,
+          2676.6
+        ],
+        "individual_dwell_ms": [
+          91.8,
+          79.9,
+          73.4
+        ]
+      },
+      "after": {
+        "n": 3,
+        "menu_dwell_ms": 70.0,
+        "button_dispatch_ms": 1322.8,
+        "first_page_draw_ms": 1360.0,
+        "first_live_room_ms": 2393.1,
+        "interactive_draw_ms": 2393.1,
+        "retained_return_ms": 17.1,
+        "individual_interactive_ms": [
+          2251.6,
+          2393.1,
+          2555.8
+        ],
+        "individual_dwell_ms": [
+          70.0,
+          66.4,
+          76.2
+        ]
+      },
+      "delta_percent": 10.6,
+      "median_first_image_vs_previous_full_quality_room": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 9,
+        "mean": 1.680934438177921e-05,
+        "changed": 2,
+        "above_two": 1
+      },
+      "median_first_image_vs_its_settled_frame": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 9,
+        "mean": 1.7481718157050376e-05,
+        "changed": 3,
+        "above_two": 1
+      }
+    },
+    {
+      "renderer": "gl_compatibility",
+      "scenario": "short menu dwell",
+      "before": {
+        "n": 3,
+        "menu_dwell_ms": 1531.4,
+        "button_dispatch_ms": 497.8,
+        "first_page_draw_ms": 526.9,
+        "first_live_room_ms": 1718.3,
+        "interactive_draw_ms": 1718.3,
+        "retained_return_ms": 18.0,
+        "individual_interactive_ms": [
+          1926.5,
+          1718.3,
+          1425.1
+        ],
+        "individual_dwell_ms": [
+          1602.8,
+          1531.4,
+          1520.5
+        ]
+      },
+      "after": {
+        "n": 3,
+        "menu_dwell_ms": 1997.7,
+        "button_dispatch_ms": 83.4,
+        "first_page_draw_ms": 117.8,
+        "first_live_room_ms": 516.5,
+        "interactive_draw_ms": 516.5,
+        "retained_return_ms": 13.9,
+        "individual_interactive_ms": [
+          491.7,
+          521.2,
+          516.5
+        ],
+        "individual_dwell_ms": [
+          2135.0,
+          1946.8,
+          1997.7
+        ]
+      },
+      "delta_percent": 69.9,
+      "median_first_image_vs_previous_full_quality_room": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 9,
+        "mean": 2.420545590976206e-05,
+        "changed": 14,
+        "above_two": 1
+      },
+      "median_first_image_vs_its_settled_frame": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 1,
+        "mean": 2.6894951010846734e-06,
+        "changed": 2,
+        "above_two": 0
+      }
+    },
+    {
+      "renderer": "gl_compatibility",
+      "scenario": "studio prepared",
+      "before": {
+        "n": 3,
+        "menu_dwell_ms": 2246.8,
+        "button_dispatch_ms": 501.6,
+        "first_page_draw_ms": 531.4,
+        "first_live_room_ms": 531.4,
+        "interactive_draw_ms": 693.7,
+        "retained_return_ms": 17.3,
+        "individual_interactive_ms": [
+          757.0,
+          626.2,
+          693.7
+        ],
+        "individual_dwell_ms": [
+          4673.0,
+          2166.4,
+          2246.8
+        ]
+      },
+      "after": {
+        "n": 3,
+        "menu_dwell_ms": 1969.6,
+        "button_dispatch_ms": 59.0,
+        "first_page_draw_ms": 84.8,
+        "first_live_room_ms": 84.8,
+        "interactive_draw_ms": 134.6,
+        "retained_return_ms": 14.6,
+        "individual_interactive_ms": [
+          127.1,
+          134.6,
+          137.6
+        ],
+        "individual_dwell_ms": [
+          2008.7,
+          1969.6,
+          1927.4
+        ]
+      },
+      "delta_percent": 80.6,
+      "median_first_image_vs_previous_full_quality_room": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 9,
+        "mean": 2.5550203460304398e-05,
+        "changed": 15,
+        "above_two": 1
+      },
+      "median_first_image_vs_its_settled_frame": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 1,
+        "mean": 6.723737752711683e-07,
+        "changed": 1,
+        "above_two": 0
+      }
+    },
+    {
+      "renderer": "mobile",
+      "scenario": "first available click",
+      "before": {
+        "n": 3,
+        "menu_dwell_ms": 88.6,
+        "button_dispatch_ms": 1339.5,
+        "first_page_draw_ms": 1590.9,
+        "first_live_room_ms": 3370.2,
+        "interactive_draw_ms": 3370.2,
+        "retained_return_ms": 15.1,
+        "individual_interactive_ms": [
+          3874.6,
+          3370.2,
+          3346.9
+        ],
+        "individual_dwell_ms": [
+          88.6,
+          92.9,
+          72.4
+        ]
+      },
+      "after": {
+        "n": 3,
+        "menu_dwell_ms": 75.8,
+        "button_dispatch_ms": 1628.6,
+        "first_page_draw_ms": 1660.6,
+        "first_live_room_ms": 3107.6,
+        "interactive_draw_ms": 3107.6,
+        "retained_return_ms": 20.0,
+        "individual_interactive_ms": [
+          3066.8,
+          3113.0,
+          3107.6
+        ],
+        "individual_dwell_ms": [
+          75.8,
+          70.0,
+          76.8
+        ]
+      },
+      "delta_percent": 7.8,
+      "median_first_image_vs_previous_full_quality_room": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 4,
+        "mean": 0.0016540394871670742,
+        "changed": 2250,
+        "above_two": 46
+      },
+      "median_first_image_vs_its_settled_frame": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 4,
+        "mean": 0.0016540394871670742,
+        "changed": 2250,
+        "above_two": 46
+      }
+    },
+    {
+      "renderer": "mobile",
+      "scenario": "short menu dwell",
+      "before": {
+        "n": 3,
+        "menu_dwell_ms": 1530.0,
+        "button_dispatch_ms": 643.3,
+        "first_page_draw_ms": 663.8,
+        "first_live_room_ms": 2257.0,
+        "interactive_draw_ms": 2257.0,
+        "retained_return_ms": 15.5,
+        "individual_interactive_ms": [
+          2592.6,
+          2257.0,
+          1182.5
+        ],
+        "individual_dwell_ms": [
+          1530.0,
+          1504.0,
+          2733.8
+        ]
+      },
+      "after": {
+        "n": 3,
+        "menu_dwell_ms": 2575.7,
+        "button_dispatch_ms": 122.8,
+        "first_page_draw_ms": 221.1,
+        "first_live_room_ms": 622.1,
+        "interactive_draw_ms": 622.1,
+        "retained_return_ms": 18.3,
+        "individual_interactive_ms": [
+          622.1,
+          614.2,
+          631.8
+        ],
+        "individual_dwell_ms": [
+          2575.7,
+          2568.4,
+          2616.4
+        ]
+      },
+      "delta_percent": 72.4,
+      "median_first_image_vs_previous_full_quality_room": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 7,
+        "mean": 3.563581008937192e-05,
+        "changed": 30,
+        "above_two": 3
+      },
+      "median_first_image_vs_its_settled_frame": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 0,
+        "mean": 0,
+        "changed": 0,
+        "above_two": 0
+      }
+    },
+    {
+      "renderer": "mobile",
+      "scenario": "studio prepared",
+      "before": {
+        "n": 3,
+        "menu_dwell_ms": 3243.8,
+        "button_dispatch_ms": 504.8,
+        "first_page_draw_ms": 555.4,
+        "first_live_room_ms": 555.4,
+        "interactive_draw_ms": 731.6,
+        "retained_return_ms": 13.5,
+        "individual_interactive_ms": [
+          802.9,
+          731.6,
+          714.2
+        ],
+        "individual_dwell_ms": [
+          10240.1,
+          3027.5,
+          3243.8
+        ]
+      },
+      "after": {
+        "n": 3,
+        "menu_dwell_ms": 2833.3,
+        "button_dispatch_ms": 87.8,
+        "first_page_draw_ms": 133.8,
+        "first_live_room_ms": 133.8,
+        "interactive_draw_ms": 149.8,
+        "retained_return_ms": 17.5,
+        "individual_interactive_ms": [
+          142.6,
+          149.8,
+          180.7
+        ],
+        "individual_dwell_ms": [
+          2892.1,
+          2833.3,
+          2818.5
+        ]
+      },
+      "delta_percent": 79.5,
+      "median_first_image_vs_previous_full_quality_room": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 7,
+        "mean": 3.563581008937192e-05,
+        "changed": 30,
+        "above_two": 3
+      },
+      "median_first_image_vs_its_settled_frame": {
+        "width": 1172,
+        "height": 423,
+        "maximum": 10,
+        "mean": 2.017121325813505e-05,
+        "changed": 2,
+        "above_two": 1
+      }
+    }
+  ]
+}

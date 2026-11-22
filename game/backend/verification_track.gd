@@ -51,7 +51,7 @@ func _build_query_index() -> void:
 	for object: Dictionary in hazard_objects:
 		if object.kind in CreatorCatalog.SOFT: _soft_props.append(object)
 		if object.kind == "jump": _jump_objects.append(object)
-		if object.kind in ["oil","puddle"]: _fluid_objects.append(object)
+		if object.kind in CreatorObjects.GROUND_HAZARDS: _fluid_objects.append(object)
 
 func nearest_route(point: Vector2, previous: int = -1) -> int:
 	if previous < 0: return super.nearest_route(point,previous)

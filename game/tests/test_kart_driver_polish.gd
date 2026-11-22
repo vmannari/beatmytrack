@@ -1,7 +1,7 @@
 extends SceneTree
 ## KDP01-KDP04: native finish and actual restored cockpit articulation.
 const OUT: String = "res://../docs/evidence/kart-driver-polish-2026-11-12"
-const DRIVER: ArrayMesh = preload("res://assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
+const DRIVER: ArrayMesh = preload("res://../docs/evidence/car-simplification-2026-11-13/before/game/assets/vehicles/kart_refined_v1/tomkart_driver_v1/driver.res")
 const STEERING = preload("res://vehicle/kart_steering.gd")
 const BASE = preload("res://vehicle/modular_car_base.gd")
 var checks: int = 0

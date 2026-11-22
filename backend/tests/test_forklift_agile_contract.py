@@ -7,7 +7,7 @@ from test_domains import domain as domain_fixture
 from test_domains import submit
 from test_rivalry import seed
 
-from bmt_backend.runs import board_manifest
+from bmt_backend.board_reads import board_manifest
 from bmt_backend.track_models import Run, digest
 from bmt_backend.worker import process_one
 

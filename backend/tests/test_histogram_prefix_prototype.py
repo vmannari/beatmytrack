@@ -6,8 +6,8 @@ from sqlalchemy import delete, event, select
 from test_domains import domain as domain_fixture
 from test_domains import public_course, race
 
+from bmt_backend.board_reads import comparison_populations
 from bmt_backend.histogram_population import HistogramPopulation
-from bmt_backend.runs import comparison_populations
 from bmt_backend.track_models import LapPersonalBest, PersonalBest
 
 domain = domain_fixture

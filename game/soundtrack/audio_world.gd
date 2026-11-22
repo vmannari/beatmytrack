@@ -21,7 +21,7 @@ var event_player: AudioStreamPlayer
 var ui_players: Array[AudioStreamPlayer] = []
 var ui_streams: Dictionary = {}
 var synced: AudioStreamSynchronized
-var progress := DrivingScoreProgress.new()
+var progress: RefCounted
 var race_owner: WeakRef
 var mode: String = "silent"
 var family: String = "pine"
@@ -40,8 +40,8 @@ var _ui_cursor: int = 0
 var _last_press_ms: int = -1000
 var _exiting: bool = false
 var output_enabled: bool = true
-var personal_reference := ScorePaceReference.new()
-var rival_reference := ScorePaceReference.new()
+var personal_reference: RefCounted
+var rival_reference: RefCounted
 var pace_configured: bool = false
 var breath_queued: bool = false
 var breath_elapsed: float = -1.0
@@ -95,7 +95,7 @@ func _loop(file: String) -> AudioStreamOggVorbis:
 
 func _menu_finished() -> void:
 	if mode != "menu" or not music_enabled or _pending_record != null: return
-	var records: LocalRecords = _records.get_ref() if _records != null else null
+	var records: RefCounted = _records.get_ref() if _records != null else null
 	var next: Dictionary = RecordLibrary.next_record(records.settings if records != null else _settings,menu_record)
 	menu_record = next.id
 	if records != null: records.settings["music_record"] = menu_record
@@ -105,7 +105,7 @@ func _menu_finished() -> void:
 	record_advanced.emit(menu_record)
 
 
-func bind_records(records: LocalRecords) -> void:
+func bind_records(records: RefCounted) -> void:
 	_records = weakref(records) if records != null else null
 
 
@@ -182,7 +182,7 @@ func show_menu() -> void:
 	menu_player.stream_paused = app_suspended
 
 
-func begin_race(owner: Node, theme: String, state: VehicleState) -> void:
+func begin_race(owner: Node, theme: String, state: RefCounted) -> void:
 	# Owner removed background music from every driving biome, including practice.
 	race_player.stream_paused = false
 	race_player.stop()
@@ -195,7 +195,8 @@ func begin_race(owner: Node, theme: String, state: VehicleState) -> void:
 	blocked = false
 	menu_target = 0.0
 	race_target = 0.0
-	family = theme if theme in TrackTheme.IDS else "pine"
+	family = load("res://track/track_theme.gd").normalized(theme)
+	if progress == null: progress = load("res://soundtrack/driving_score_progress.gd").new()
 	progress.reset(state)
 	gains = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	fade_from = gains.duplicate()
@@ -203,8 +204,9 @@ func begin_race(owner: Node, theme: String, state: VehicleState) -> void:
 	fade_elapsed = FADE_SECONDS
 	last_bar = -1
 	pace_configured = false
-	personal_reference = ScorePaceReference.new()
-	rival_reference = ScorePaceReference.new()
+	var pace_reference: Script = load("res://soundtrack/score_pace_reference.gd")
+	personal_reference = pace_reference.new()
+	rival_reference = pace_reference.new()
 	breath_queued = false
 	breath_elapsed = -1.0
 	breath_count = 0
@@ -221,7 +223,7 @@ func is_race_owner(owner: Node) -> bool:
 	return race_owner != null and race_owner.get_ref() == owner
 
 
-func present_race(owner: Node, _state: VehicleState, _track: NativeTrack, _config: HandlingConfig, _session: TrackSession, paused: bool, _countdown: bool, _finished: bool, _context: Dictionary = {}) -> void:
+func present_race(owner: Node, _state: RefCounted, _track: RefCounted, _config: Resource, _session: RefCounted, paused: bool, _countdown: bool, _finished: bool, _context: Dictionary = {}) -> void:
 	if not is_race_owner(owner): return
 	blocked = paused
 	race_player.stream_paused = paused or app_suspended
@@ -260,6 +262,9 @@ func _process(delta: float) -> void:
 	menu_gain = move_toward(menu_gain, menu_target, delta / 0.85)
 	race_gain = move_toward(race_gain, race_target, delta / 0.85)
 	menu_player.volume_db = linear_to_db(maxf(menu_gain * event_duck * _record_fade, 0.0001))
+	if menu_gain == 0.0 and menu_target == 0.0: menu_player.stream_paused = true
+	if menu_target > 0.0: menu_player.stream_paused = false
+	if progress == null: return
 	var breath_gain: float = 1.0
 	if breath_elapsed >= 0.0:
 		breath_elapsed += delta
@@ -269,14 +274,13 @@ func _process(delta: float) -> void:
 		else: breath_elapsed = -1.0
 	var wobble_gain: float = 1.0 - progress.wobble * 0.07
 	race_player.volume_db = linear_to_db(maxf(race_gain * breath_gain * event_duck * wobble_gain, 0.0001))
-	if menu_gain == 0.0 and menu_target == 0.0: menu_player.stream_paused = true
-	if menu_target > 0.0: menu_player.stream_paused = false
 	if race_gain == 0.0 and race_target == 0.0 and race_player.playing: race_player.stop()
 	if mode != "race" or not race_player.playing: return
 	advance_arrangement(delta, race_player.get_playback_position())
 
 
 func advance_arrangement(delta: float, playback_seconds: float) -> void:
+	if progress == null: return
 	var bar: int = floori(playback_seconds / BAR_SECONDS)
 	if bar != last_bar:
 		last_bar = bar
@@ -356,7 +360,7 @@ func _button_allowed(button: BaseButton) -> bool:
 	if button.disabled or not button.is_visible_in_tree(): return false
 	var ancestor: Node = button
 	while ancestor != null:
-		if ancestor is TouchControls or bool(ancestor.get_meta("silent_ui_audio", false)): return false
+		if bool(ancestor.get_meta("silent_ui_audio", false)): return false
 		ancestor = ancestor.get_parent()
 	return true
 

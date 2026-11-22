@@ -23,7 +23,9 @@ const user={getIdToken:async()=>window.providerToken,mfa:{enrolledFactors:[],get
 export async function signInWithPopup(){
  window.popupCount=(window.popupCount||0)+1;
  if(window.providerMode==='challenge')throw {code:'auth/multi-factor-auth-required'};
- if(window.providerMode==='pending')await new Promise(resolve=>window.finishPopup=resolve);
+ if(window.providerMode==='pending')await new Promise(resolve=>{
+  window.finishPopup=resolve;document.documentElement.dataset.fixturePopup='pending';
+ });
  return {user};
 }
 export async function signOut(){window.signedOut=(window.signedOut||0)+1;}
@@ -131,7 +133,7 @@ def test_browser_enroll_verify_lock_cancel_and_other_account(tmp_path, limited):
         # Locking a pending provider popup cannot restore Studio access later.
         page.evaluate("window.providerMode='pending';window.providerToken='verified-owner-token-1234'")
         google.click()
-        page.wait_for_function("typeof window.finishPopup==='function'")
+        playwright.expect(page.locator("html")).to_have_attribute("data-fixture-popup", "pending")
         page.get_by_role("button", name="Lock", exact=True).click()
         page.evaluate("window.finishPopup()")
         playwright.expect(google).to_be_visible()

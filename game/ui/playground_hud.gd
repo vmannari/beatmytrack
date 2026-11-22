@@ -1,6 +1,8 @@
 class_name PlaygroundHUD
 extends CanvasLayer
 
+const PAUSE_MENU = preload("res://ui/race_pause_menu.gd")
+
 signal restart_requested
 signal rewind_requested
 signal pause_requested
@@ -27,7 +29,12 @@ var map_track: NativeTrack
 var race_frame: HUDFrame
 var road_map: HUDRoadMap
 var instrument: HUDFrame
-var pause_menu: Control
+var _pause_menu: Control
+var pause_menu: Control:
+	get:
+		if _pause_menu == null and is_inside_tree():
+			_build_pause_menu()
+		return _pause_menu
 var menu_button: Button
 var practice_status: Label
 var lap_label: Label
@@ -64,8 +71,10 @@ func set_handling_test_countdown(active: bool) -> void:
 		handling_test_container.visible = not active
 
 
+var root: Control
+
 func _ready() -> void:
-	var root := Control.new()
+	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
@@ -185,7 +194,7 @@ func _ready() -> void:
 		var practice := HBoxContainer.new()
 		practice.position = Vector2(24, 20)
 		root.add_child(practice)
-		practice_status = _label("Parking hall · Free drive" if free_drive_mode else "Practice (untimed)", 20)
+		practice_status = _label("Parking hall Â· Free drive" if free_drive_mode else "Practice (untimed)", 20)
 		practice.add_child(practice_status)
 		_button(top, "Reset car" if free_drive_mode else "Restart", func() -> void: restart_requested.emit())
 		top.get_child(top.get_child_count() - 1).name = "PracticeRestart"
@@ -286,6 +295,10 @@ func _ready() -> void:
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	help.visible = OS.is_debug_build() and not OS.has_feature("mobile") and not production_mode
 	footer.add_child(help)
+	if not production_mode: _build_tuning_panel()
+	show_config(config)
+
+func _build_tuning_panel() -> void:
 	tune_panel = PanelContainer.new()
 	tune_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	tune_panel.offset_left = -350
@@ -296,40 +309,49 @@ func _ready() -> void:
 	root.add_child(tune_panel)
 	tune_fields = VBoxContainer.new()
 	tune_panel.add_child(tune_fields)
-	show_config(config)
-	pause_menu = preload("res://ui/race_pause_menu.gd").new()
-	pause_menu.hud = self
+
+func _build_pause_menu() -> void:
+	_pause_menu = PAUSE_MENU.new()
+	_pause_menu.hud = self
 	var pause_layer := CanvasLayer.new()
 	pause_layer.layer = 100
 	add_child(pause_layer)
-	pause_layer.add_child(pause_menu)
-	pause_menu.hide()
+	pause_layer.add_child(_pause_menu)
+	_pause_menu.hide()
 
+
+func close_pause_menu() -> void:
+	if _pause_menu != null:
+		_pause_menu.close_settings()
+		_pause_menu.hide()
+
+func pause_menu_open() -> bool:
+	return _pause_menu != null and _pause_menu.visible
 
 func show_config(handling: HandlingConfig) -> void:
 	config = handling
-	if tune_fields == null:
-		return
+	if profile_label == null: return
 	profile_label.text = config.profile_name
 	if handling_button != null:
-		handling_button.text = "Handling: " + config.profile_name + " ▾"
+		handling_button.text = "Handling: " + config.profile_name + " â–¾"
 		var choices: PopupMenu = handling_button.get_popup()
 		for index: int in range(HandlingSelection.PROFILE_PATHS.size()):
 			choices.set_item_checked(index, choices.get_item_id(index) == HandlingSelection.index)
+	if tune_fields == null: return
 	for child: Node in tune_fields.get_children():
 		tune_fields.remove_child(child)
 		child.queue_free()
-	tune_fields.add_child(_label("HANDLING · changes reset the car", 17))
+	tune_fields.add_child(_label("HANDLING Â· changes reset the car", 17))
 	var profiles := GridContainer.new()
 	profiles.columns = 2
 	tune_fields.add_child(profiles)
 	for i: int in range(HandlingSelection.PROFILE_PATHS.size()):
 		_button(profiles, ["1 Planted", "2 Balanced", "3 Playful", "4 Original", "5 Original+", "6 Drift+"][i], func() -> void: profile_requested.emit(i))
 	var fields: Array[Array] = [
-		["Engine force · N", "engine_force", 5000.0, 18000.0, 500.0],
-		["Lateral grip · m/s²", "lateral_grip", 8.0, 60.0, 0.5],
+		["Engine force Â· N", "engine_force", 5000.0, 18000.0, 500.0],
+		["Lateral grip Â· m/sÂ²", "lateral_grip", 8.0, 60.0, 0.5],
 		["Rear grip balance", "rear_grip", 0.65, 1.3, 0.05],
-		["Steering response · /s", "steering_rate", 2.0, 40.0, 0.5],
+		["Steering response Â· /s", "steering_rate", 2.0, 40.0, 0.5],
 		["Countersteer assist", "countersteer_assistance", 0.0, 2.0, 0.1],
 		["Brake rotation", "brake_rotation", 0.0, 1.5, 0.05]]
 	for field: Array in fields:
@@ -351,12 +373,15 @@ func show_config(handling: HandlingConfig) -> void:
 
 func _change_setting(value: float, key: String) -> void:
 	config.set(key, value)
-	profile_label.text = config.profile_name + " · modified"
+	profile_label.text = config.profile_name + " Â· modified"
 	handling_edited.emit()
 
 
 func toggle_tuning() -> void:
 	if OS.is_debug_build():
+		if tune_panel == null:
+			_build_tuning_panel()
+			show_config(config)
 		tune_panel.visible = not tune_panel.visible
 
 
@@ -370,14 +395,14 @@ func update_values(state: VehicleState, frame: DriveFrame, delta: float, paused:
 	speed_label.text = "%d" % (state.velocity.length() * 3.6)
 	debug_label.visible = debug_enabled and OS.is_debug_build()
 	if debug_label.visible:
-		debug_label.text = GameText.message("\nForward   %6.2f m/s\nLateral     %6.2f m/s\nSlip          %6.1f°\nSteer       %+6.2f\nThrottle   %6.2f\nBrake       %6.2f\nYaw         %+6.1f°/s\nGrip          %s  %.2f\nFPS          %d\nTick          %d  ·  hits %d") % [
+		debug_label.text = GameText.message("\nForward   %6.2f m/s\nLateral     %6.2f m/s\nSlip          %6.1fÂ°\nSteer       %+6.2f\nThrottle   %6.2f\nBrake       %6.2f\nYaw         %+6.1fÂ°/s\nGrip          %s  %.2f\nFPS          %d\nTick          %d  Â·  hits %d") % [
 			state.velocity.dot(state.forward()), state.velocity.dot(state.right()), rad_to_deg(state.slip_angle()),
 			frame.steer / 127.0, frame.throttle / 255.0, frame.brake / 255.0, rad_to_deg(state.yaw_rate),
 			"SLIP" if state.grip < 0.95 else "GRIP", state.grip, Engine.get_frames_per_second(), state.tick, state.collision_count]
 	if paused:
-		message_label.text = "PAUSED · press Esc or Resume to continue"
+		message_label.text = "PAUSED Â· press Esc or Resume to continue"
 	elif recording:
-		message_label.text = "Recording input + state · F3 to save (maximum 2 minutes)"
+		message_label.text = "Recording input + state Â· F3 to save (maximum 2 minutes)"
 
 
 func _label(text: String, font_size: int) -> Label:
@@ -451,7 +476,7 @@ func show_daily_session(session: TrackSession, rules: RefCounted) -> void:
 	# The daily target occupies the existing race-total slot; the lap clock stays live.
 	if session.completed_laps == 0:
 		clock_caption.text = tr("Opening lap")
-		race_timer.text = "—"
+		race_timer.text = "â€”"
 	else:
 		var index: int = mini(rules.passed,rules.PERCENTILES.size()-1)
 		clock_caption.text = tr("Top %d%%") % rules.PERCENTILES[index]

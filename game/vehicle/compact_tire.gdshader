@@ -1,11 +1,12 @@
 shader_type spatial;
-// Original UV tread, restrained rubber relief; no external texture dependency.
+// Red is diffuse variation and green is roughness. Mipmaps average the
+// mould profile as the wheel rotates or recedes from the camera.
+uniform sampler2D rubber_profile : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 compound : source_color = vec4(0.165, 0.175, 0.180, 1.0);
+
 void fragment() {
-	float middle = smoothstep(0.28,0.37,UV.y)*(1.0-smoothstep(0.65,0.74,UV.y));
-	float groove = 1.0-smoothstep(0.025,0.065,abs(fract(UV.y*18.0)-0.5));
-	float diagonal = 1.0-smoothstep(0.04,0.12,abs(fract(UV.x*64.0+abs(UV.y-0.5)*6.0)-0.5));
-	float tread = max(groove,diagonal)*middle;
-	ALBEDO = mix(vec3(0.065,0.070,0.078),vec3(0.035,0.041,0.047),tread*0.55);
-	ROUGHNESS = 0.84+tread*0.10;
-	SPECULAR = 0.18;
+	vec2 finish = texture(rubber_profile, UV).rg;
+	ALBEDO = compound.rgb * finish.r;
+	ROUGHNESS = finish.g;
+	SPECULAR = 0.22;
 }

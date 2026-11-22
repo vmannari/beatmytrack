@@ -1,6 +1,5 @@
 extends RefCounted
 ## Own one speculative road job until race loading claims it or closes.
-const SelectedPreparation = preload("res://race/selected_track_preparation.gd")
 var job: RefCounted
 var tree: SceneTree
 var loading: WeakRef
@@ -20,5 +19,5 @@ func take() -> RefCounted:
 
 func cancel() -> void:
 	if job == null: return
-	SelectedPreparation.cancel(job,tree)
+	load("res://race/selected_track_preparation.gd").cancel(job,tree)
 	job = null

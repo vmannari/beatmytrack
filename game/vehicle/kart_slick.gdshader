@@ -1,10 +1,12 @@
 shader_type spatial;
-// Original smooth racing rubber. Faint moulding/abrasion, no road-tyre tread.
+// Red is diffuse variation and green is roughness. Mipmaps average the
+// mould profile as the wheel rotates or recedes from the camera.
+uniform sampler2D rubber_profile : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 compound : source_color = vec4(0.158, 0.164, 0.168, 1.0);
+
 void fragment() {
-	float shoulder = smoothstep(0.1,0.35,UV.y)*(1.0-smoothstep(0.65,0.9,UV.y));
-	float grain = sin(UV.x*402.0+sin(UV.y*91.0))*sin(UV.y*277.0);
-	float mould = exp(-abs(UV.y-0.5)*460.0);
-	ALBEDO = mix(vec3(0.043,0.050,0.054),vec3(0.068,0.073,0.074),shoulder)+grain*0.0015-mould*0.005;
-	ROUGHNESS = 0.86-shoulder*0.08;
-	SPECULAR = 0.17;
+	vec2 finish = texture(rubber_profile, UV).rg;
+	ALBEDO = compound.rgb * finish.r;
+	ROUGHNESS = finish.g;
+	SPECULAR = 0.20;
 }

@@ -2,7 +2,7 @@ extends RefCounted
 ## Temporary draws reuse the actual particle/process/mesh materials. Live effect
 ## nodes, GPU particle ages, trail slots and canonical state remain untouched.
 # Winter breakups use distinct instanced ice/snow shaders and custom-data powder.
-const BATCH_NAMES: Array[String] = ["WoodFragments","LooseHayFragments","SnowChunks","IceShards","SnowPowder","GroundDrifts","BankPowder","AirborneGrains"]
+const BATCH_NAMES: Array[String] = ["WoodFragments","LooseHayFragments","SnowChunks","IceShards","SnowPowder","FoamPieces","GroundDrifts","BankPowder","AirborneGrains"]
 const Pool = preload("res://vehicle/effect_preparation_pool.gd")
 const POOL_NAME: String = "EffectPreparationPool"
 const REUSED_PER_DRAW: int = 4

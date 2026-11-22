@@ -94,9 +94,10 @@ func run() -> void:
 	while not app.get("startup_complete") and Time.get_ticks_msec()-began < 30000: await process_frame
 	check(app.get("startup_complete"),"application startup completes before editor interaction")
 	app.set("document",doc)
-	app.call("_show_screen","create")
-	await process_frame
-	await process_frame
+	await app.call("_show_screen","create")
+	var ready_deadline: int = Time.get_ticks_msec()+30000
+	while app.canvas.preparing and Time.get_ticks_msec()<ready_deadline: await process_frame
+	check(not app.canvas.preparing,"editor is ready for canvas input")
 	await _interaction()
 	if capture: await _capture_intersections()
 	app.queue_free()
@@ -312,7 +313,7 @@ func _capture_intersections() -> void:
 		doc.theme = theme
 		doc.pieces = [segment(Vector2(-30,0),Vector2(30,0),"bridge"),segment(Vector2(0,-30),Vector2(0,30),"bridge")]
 		app.set("document",doc)
-		app.call("_show_screen","create")
+		await app.call("_show_screen","create")
 		var canvas: EditorCanvas = app.get("canvas")
 		canvas.zoom = 1.5
 		canvas.pan = Vector2.ZERO

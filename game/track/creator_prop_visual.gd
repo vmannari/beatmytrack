@@ -1,7 +1,7 @@
 class_name CreatorPropVisual
 extends RefCounted
 ## Original shared meshes for world placement and browser thumbnails.
-const VERSION: String = "authored-props-19-protected-tree-lods"
+const VERSION: String = preload("res://track/track_visual_identity.gd").PROP_VERSION
 const GUARDRAIL = preload("res://track/guardrail_visual.gd")
 const WINTER_FINISH = preload("res://track/winter_prop_finish.gd")
 const SCENERY_LODS = preload("res://track/scenery_mesh_lods.gd")

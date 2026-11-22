@@ -4,7 +4,7 @@ func save(source: ArrayMesh, directory: String) -> Dictionary:
 	var split: Dictionary=split_driver(source)
 	for item: Array in [["driver_steering.res",split.dynamic],["driver_static.res",split.static]]:
 		var mesh: ArrayMesh=item[1]
-		mesh.set_meta("kart_split_source_sha256",FileAccess.get_sha256(directory+"driver.res"))
+		mesh.set_meta("kart_split_source_sha256",FileAccess.get_sha256(source.resource_path))
 		assert(ResourceSaver.save(mesh,directory+item[0],ResourceSaver.FLAG_COMPRESS)==OK)
 	return split
 

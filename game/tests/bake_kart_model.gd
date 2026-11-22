@@ -1,5 +1,5 @@
 extends SceneTree
-## Offline original full/racing meshes and matching articulated shadow proxies.
+## Offline racing meshes and matching articulated shadow proxies.
 const G = preload("res://vehicle/kart_geometry.gd")
 func _initialize() -> void: run.call_deferred()
 func run() -> void:
@@ -7,7 +7,7 @@ func run() -> void:
 	G.meshes.clear()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(G.ROOT))
 	var shadows: Array[Dictionary] = []
-	for simple: bool in [false,true]:
+	for simple: bool in [true]:
 		var car := CarVisual.new()
 		car.vehicle_id = "kart"
 		car.simple_model = simple

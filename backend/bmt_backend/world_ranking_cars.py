@@ -147,7 +147,9 @@ def _weekly(db, branch, snapshot, circuit, car):
     # Base awards are unscaled here: the single evidence/strength/participation
     # expression below replaces v1's embedded small-population scaling.
     q = literal(56250000, type_=BigInteger) // (cast(source.c.place, BigInteger) + 96)
-    root = func.floor(func.sqrt(q))
+    # Keep the whole base award integral through the CASE and scaling division.
+    # PostgreSQL rounds a floating-point quotient when casting it to integer.
+    root = cast(func.floor(func.sqrt(q)), BigInteger)
     tail = case(((root + 1) * (root + 1) <= q, root + 1), (root * root > q, root - 1), else_=root)
     base = case((source.c.place == 1, 1000), (source.c.place == 2, 850), (source.c.place == 3, 775), else_=tail)
     factor = literal(evidence(week.field_size) * week.strength_bps * week.participation_bps, type_=BigInteger)

@@ -181,13 +181,11 @@ def my_tracks(
     if heads:
         owned_tracks = owned_tracks.where(Track.archived.is_(False))
     query = select(TrackVersion, Track).join(Track).where(TrackVersion.track_id.in_(owned_tracks))
-    if request.app.state.settings.local_drafts_only:
-        query = query.where(TrackVersion.state == "published")
+    query = query.where(TrackVersion.state == "published")
     if heads:
         latest_query = select(TrackVersion.track_id, func.max(TrackVersion.number).label("number")).where(
             TrackVersion.track_id.in_(owned_tracks))
-        if request.app.state.settings.local_drafts_only:
-            latest_query = latest_query.where(TrackVersion.state == "published")
+        latest_query = latest_query.where(TrackVersion.state == "published")
         latest = latest_query.group_by(TrackVersion.track_id).subquery()
         query = query.where(Track.archived.is_(False))
         query = query.join(latest, (latest.c.track_id == TrackVersion.track_id) & (latest.c.number == TrackVersion.number))

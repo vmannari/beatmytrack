@@ -19,7 +19,7 @@ for option in sys.argv[1:]:
         PROJECT = Path(option.split("=", 1)[1]).resolve() / "game"
         assert PROJECT.is_relative_to(WORK) and PROJECT != ROOT / "game"
 OUTPUTS = ("assets/vehicles/modular_car_bases_v1", "assets/vehicles/modular_kits_v1",
-           "assets/garage/cars_v1", "assets/menu/header_car_templates_v1",
+           "assets/menu/header_car_templates_v1",
            "assets/garage/previews_v1")
 
 
@@ -43,7 +43,7 @@ def files(game):
         for path in (game / folder).rglob("*"):
             relative = path.relative_to(game).as_posix()
             if (not path.is_file() or path.suffix not in (".scn", ".png", ".json")
-                    or "/garage/cars_v1/" in relative or "_full_" in path.name
+                    or "_full_" in path.name
                     or "/modular_kits_v1/" in relative and "/full/" in relative):
                 continue
             result[relative] = digest(path)
@@ -76,7 +76,7 @@ def prepare():
     assets = PROJECT / "assets"
     assets.mkdir(exist_ok=True)
     private = {"vehicles": {"modular_car_bases_v1", "modular_kits_v1"},
-               "garage": {"cars_v1", "previews_v1"}, "menu": {"header_car_templates_v1"}}
+               "garage": {"previews_v1"}, "menu": {"header_car_templates_v1"}}
     for source in (ROOT / "game/assets").iterdir():
         target = assets / source.name
         if source.name not in private:

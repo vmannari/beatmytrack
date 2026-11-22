@@ -1,0 +1,108 @@
+extends SceneTree
+
+var app: Node
+var report: Array[Dictionary] = []
+var out: String
+var problems: int = 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func settle(n: int = 5) -> void:
+	for i in range(n):
+		await process_frame
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+
+func snapshot(id: String) -> void:
+	await settle()
+	var row: Dictionary = {"state":id,"screen":app.screen,"tutorial":app.tutorial.view.key if app.tutorial.view.visible else "", "physical":str(root.size), "logical":str(root.get_visible_rect().size), "buttons":[],"status":[]}
+	for node: Node in app.root_ui.find_children("*","BaseButton",true,false):
+		var b: BaseButton = node as BaseButton
+		if b.is_visible_in_tree():
+			row.buttons.append({"id":str(b.name),"text":str(b.get("text")) if b.get("text") != null else "","disabled":b.disabled})
+	for id2: String in ["TrackListEmptyState","DiscoveryEmptyState"]:
+		var state: Node = app.root_ui.find_child(id2,true,false)
+		if state != null and state.is_visible_in_tree(): row.status.append(state.text)
+	report.append(row)
+	root.get_texture().get_image().save_png(out.path_join(id+".png"))
+	print("REVIEW ",id," => ",row.screen," / ",row.tutorial," / ",row.status)
+
+func tap(id: String) -> bool:
+	print("LOOKUP ",id)
+	var c: Control = app.root_ui.find_child(id,true,false) as Control
+	if c == null: c = app.find_child(id,true,false) as Control
+	if c == null or not c.is_visible_in_tree():
+		print("MISSING ",id)
+		problems += 1
+		return false
+	var pos: Vector2 = c.get_global_rect().get_center()
+	for down: bool in [true,false]:
+		var e:= InputEventScreenTouch.new()
+		e.position = pos
+		e.index = 0
+		e.pressed = down
+		print("EVENT ",id," pressed=",down," screen=",app.screen," at=",pos)
+		root.push_input(e,true)
+		print("RETURN ",id," pressed=",down," screen=",app.screen)
+		await process_frame
+	print("SETTLE ",id)
+	await create_timer(0.65).timeout
+	print("SETTLED ",id)
+	return true
+
+func boot() -> void:
+	app=load("res://core/app.tscn").instantiate()
+	app.records=LocalRecords.new("user://audit/records.json")
+	app.library=TrackLibrary.new("user://audit/tracks")
+	app.cloud_root_override="user://audit/cloud"
+	root.add_child(app)
+	while not app.startup_complete: await process_frame
+	await settle()
+
+func run() -> void:
+	OS.set_environment("BMT_API_URL","http://127.0.0.1:49381" if OS.get_environment("BMT_AUDIT_MODE") == "unreachable" else "")
+	out=OS.get_environment("BMT_AUDIT_PATH")
+	DirAccess.make_dir_recursive_absolute(out)
+	DirAccess.make_dir_recursive_absolute("user://audit")
+	root.size=Vector2i(960,432)
+	print("REVIEW back_config ",ProjectSettings.get_setting("application/config/quit_on_go_back")," active_tree ",quit_on_go_back)
+	await boot()
+	await snapshot("01-first-launch")
+	if app.screen == "account":
+		var terms: Control = app.root_ui.find_child("AgreeToDraftTerms",true,false)
+		if terms != null and terms.is_visible_in_tree(): await tap("AgreeToDraftTerms")
+		await tap("ContinueWithoutSignIn")
+	await snapshot("02-guest")
+	if app.tutorial.view.visible: await tap("SkipTutorial")
+	await snapshot("03-skipped")
+	await tap("RivalryFreeRace")
+	await snapshot("04-free-race")
+	await tap("Mode_sun")
+	await snapshot("05-daily")
+	await tap("Tab_store")
+	await snapshot("06-store")
+	await tap("MenuSettings")
+	await snapshot("07-settings")
+	print("ALL_TAPS_FINISHED")
+	var settings: Node = app.root_ui.find_child("SettingsPage",true,false)
+	print("STEERING_BEFORE ",settings.draft_layout.steering_type)
+	await tap("Steering_horizontal")
+	print("STEERING_CHANGED ",settings.draft_layout.steering_type," dirty=",settings.dirty)
+	await tap("Tab_create")
+	print("LEAVE_SETTINGS ",app.screen)
+	await tap("MenuSettings")
+	settings=app.root_ui.find_child("SettingsPage",true,false)
+	print("STEERING_RETURN ",settings.draft_layout.steering_type," dirty=",settings.dirty)
+	var hdr: Control=app.root_ui.find_child("MenuHeader",true,false)
+	print("HEADER_MEASURE logical=",root.get_visible_rect().size," tab=",hdr.get_node("MenuNavigation").get_child(0).get_global_rect().size)
+	var active_after_init: bool = quit_on_go_back
+	app.queue_free()
+	await settle(12)
+	await boot()
+	await snapshot("08-relaunch")
+	var payload: Dictionary = {"observations":report,"quit_on_go_back":active_after_init,"missing_taps":problems}
+	FileAccess.open(out.path_join("journey.json"),FileAccess.WRITE).store_string(JSON.stringify(payload,"  "))
+	app.queue_free()
+	await settle(12)
+	quit(int(problems>0))

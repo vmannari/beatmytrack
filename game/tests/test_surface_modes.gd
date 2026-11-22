@@ -49,19 +49,18 @@ func run() -> void:
 	var header: Control = app.root_ui.find_child("EditorIdentityAndHistory",true,false)
 	check(toolbar.get_global_rect().position.y >= header.get_global_rect().end.y and not toolbar.get_global_rect().intersects(header.get_global_rect()),"paint modes occupy their own row without covering identity or history")
 	for choice: String in ["free","area","line"]:
-		var mode_button: Button = app.get("root_ui").find_child("PaintMode_"+choice,true,false)
-		check(mode_button != null,"segmented mode exists: "+choice)
-		mode_button.pressed.emit()
-		check(canvas.paint_mode == choice,"segmented button selects "+choice)
+		var mode_selector: OptionButton = app.get("root_ui").find_child("SurfacePlacementModes",true,false)
+		var index: int = ["free","area","line"].find(choice)
+		check(mode_selector != null and mode_selector.item_count == 3 and not mode_selector.get_item_text(index).is_empty(),"labelled mode exists: "+choice)
+		mode_selector.select(index)
+		mode_selector.item_selected.emit(index)
+		check(canvas.paint_mode == choice,"mode selector selects "+choice)
 	var brush_slider: HSlider = app.get("root_ui").find_child("BrushSizeSlider",true,false)
 	brush_slider.value = 7.5
 	check(is_equal_approx(canvas.brush_width,7.5),"slider changes actual brush width")
-	var bigger: Button = app.get("root_ui").find_child("BrushBigger",true,false)
-	bigger.pressed.emit()
-	check(is_equal_approx(canvas.brush_width,8.0),"plus adjusts size by half a metre")
-	brush_slider.value = 40
-	bigger.pressed.emit()
-	check(is_equal_approx(canvas.brush_width,40.0),"brush control respects maximum width")
+	check(brush_slider.step == 0.5 and brush_slider.custom_minimum_size.x >= 112,"direct size slider retains half-metre precision and a larger drag region")
+	brush_slider.value = 50
+	check(is_equal_approx(canvas.brush_width,40.0),"brush slider respects maximum width")
 	brush_slider.value = 10.0
 	canvas.paint_mode = "line"
 	canvas.brush_surface = 2

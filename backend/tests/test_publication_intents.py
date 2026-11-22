@@ -19,7 +19,7 @@ domain = domain_fixture
 
 @pytest.fixture
 def publications(domain, monkeypatch):
-    domain.app.state.settings = replace(domain.app.state.settings, local_drafts_only=True)
+    domain.app.state.historical_authoring = False
     calls = []
 
     def verify(document, replay, vehicle_id, *, creator_test=False):
@@ -204,12 +204,9 @@ def test_old_drafts_remain_stored_but_owned_catalogue_has_only_published(publica
         assert count(session, TrackVersion) == 2
 
 
-def test_production_and_development_cannot_enable_legacy_remote_drafts():
-    assert Settings().local_drafts_only
-    for environment in ("production", "development"):
-        with pytest.raises(ValueError, match="compatibility test"):
-            Settings(environment=environment, local_drafts_only=False)
-    assert not Settings(environment="test", local_drafts_only=False).local_drafts_only
+def test_remote_draft_mode_is_not_configurable():
+    with pytest.raises(TypeError, match="local_drafts_only"):
+        Settings(environment="test", local_drafts_only=False)
 
 
 def test_infrastructure_retry_and_stale_worker_fence_cannot_publish(publications, monkeypatch):
@@ -268,14 +265,14 @@ def test_foreground_races_precede_publication_and_publication_precedes_artificia
     domain = publications
     # Explicit compatibility fixture is used only to seed an existing published
     # race course; the behavior under test retains the new local-draft policy.
-    domain.app.state.settings = replace(domain.app.state.settings, local_drafts_only=False)
+    domain.app.state.historical_authoring = True
     version = upload(domain)
     with domain.factory() as session:
         session.get(TrackVersion, version["version_id"]).state = "published"
         session.commit()
     issued = ticket(domain, version, "Alice")
     raced = submit(domain, issued, "Alice")
-    domain.app.state.settings = replace(domain.app.state.settings, local_drafts_only=True)
+    domain.app.state.historical_authoring = False
     intent = request(domain)
     original = domain.app.state.verifier.verify_run
     def both(document, replay, vehicle, *, creator_test=False):

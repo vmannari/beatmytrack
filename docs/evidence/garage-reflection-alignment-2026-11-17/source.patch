@@ -1,0 +1,233 @@
+diff --git a/docs/GARAGE_SELECTION_REFLECTIONS_2026_11_17.md b/docs/GARAGE_SELECTION_REFLECTIONS_2026_11_17.md
+index be822f4567e7aa4d4f9e611f25b8395dab11ff71..8fdae71c9a5f24ae74a0bbad458939e6f1ac1d92 100644
+--- a/docs/GARAGE_SELECTION_REFLECTIONS_2026_11_17.md
++++ b/docs/GARAGE_SELECTION_REFLECTIONS_2026_11_17.md
+@@ -1,7 +1,45 @@
+-﻿# Garage selection reflections (2026-11-17)
++# Garage reflection alignment (2026-11-17)
+ 
+-GRS01: hide planar floor/platform reflections only while replacing the Garage car. Restore the preceding enabled state after completion or interruption; settled-car reflections remain enabled. Source: game/ui/car_showroom.gd. Existing independently disabled reflections stay disabled.
++The car-selection camera uses `h_offset` to place the car beside its statistics. The two planar reflection cameras copied its transform, FOV and aspect mode, but omitted its optical offsets. This displaced the reflection while browsing. The selected-car view clears the offset, explaining why that view already looked correct.
+ 
+-Validation: Godot 4.6.2 Compatibility, `--path game --rendering-method gl_compatibility --script res://../build/garage-reflections-off/check.gd`, exit 0. Actual showroom assertions passed for initial enabled state, disabled transition rig/floor/deck/both viewport updates, and restored completion state. Harness and screenshot: build/garage-reflections-off/. Initial permanently-disabled experiment was superseded after owner clarification. Initial screenshot sampled the preceding rendered frame; capture was repeated with three process frames before readback.
++- **GRA01:** Retain reflections and mirror the camera's horizontal offset with the correct sign for its reversed X basis; retain the vertical offset. Include both offsets in the reflection synchronization key.
++- **GRA02:** Remove the preceding attempt to hide reflections during car replacement. Both the selection view and the transition retain their reflections.
++- **GRA03:** Verify physical mirror projection and capture the actual Garage page, all six cars, two window sizes, zoom/rotation, offset-only changes, selected-car view, return to selection and hide/show.
+ 
+-No physical-device test performed. Owner confirmation of the original browsing scenario and Mobile renderer acceptance remain. Historical reflection tests that require reflections throughout selection describe the superseded behavior and were not run. No owner saves, index staging, exports or deployment changed.
++Production changes: `game/ui/garage_reflections.gd`; `game/ui/car_showroom.gd` returns exactly to its Git HEAD content by removing this conversation's temporary hiding behavior. Regression fixture: `game/tests/test_garage_reflection_alignment.gd`.
++
++## Results
++
++| Check | Actual result |
++| --- | --- |
++| Task-start Compatibility control | 50 checks, 29 failures: 18 displaced projections and 11 transition-hiding failures |
++| Corrected Compatibility | 50 checks, 0 failures |
++| Corrected desktop Mobile/Vulkan | 50 checks, 0 failures |
++| Existing selection feedback, Compatibility | 53 checks, 0 failures |
++| Existing opening reflections, Compatibility | 18 checks, 0 failures; deck 46,469 / floor 22,891 affected pixels |
++| Existing opening reflections, desktop Mobile | 18 checks, 0 failures; deck 45,829 / floor 22,891 affected pixels |
++| Existing selected-car image, before/after Compatibility | PNG bytes identical; SHA-256 `4ef4c0218ef425f0fb67d8bbf536db252c3eca75c5e687664be269b338f1030f` |
++| `git diff --check -- game/ui/garage_reflections.gd game/ui/car_showroom.gd` | Exit 0 |
++
++The projection test compares each reflected scene point against its virtual counterpart below the physical mirror plane, in display pixels. It samples both receiving planes at 27 positions apiece. Default selection error falls from 194.53 px at 1280x720 and 166.50 px at 960x540 to at most 0.642 px and below 0.001 px respectively. Maximum corrected error including zoom is 0.739 px, within the fixed 0.8 px gate; half-resolution integer aspect rounding accounts for the subpixel remainder. No assertion was weakened after the control run.
++
++## Views and commands
++
++Hover browsing: [before](evidence/garage-reflection-alignment-2026-11-17/before/selection-hovercraft-960.png), [corrected Compatibility](evidence/garage-reflection-alignment-2026-11-17/compatibility/selection-hovercraft-960.png), [corrected desktop Mobile](evidence/garage-reflection-alignment-2026-11-17/mobile/selection-hovercraft-960.png). Each final renderer folder contains 15 views and its numerical `report.json`. The task-start folder retains 15 views and its rejected report. Opening-regression folders retain the existing suite's views and reports.
++
++Engine: `C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64_console.exe` (4.7.2, `ed1daf0bf`). Each invocation uses `--path game --audio-driver Dummy` plus:
++
++```text
++--rendering-method gl_compatibility --script res://tests/test_garage_reflection_alignment.gd -- --output=res://../docs/evidence/garage-reflection-alignment-2026-11-17/before
++--rendering-method gl_compatibility --script res://tests/test_garage_reflection_alignment.gd -- --output=res://../docs/evidence/garage-reflection-alignment-2026-11-17/compatibility
++--rendering-method mobile --script res://tests/test_garage_reflection_alignment.gd -- --output=res://../docs/evidence/garage-reflection-alignment-2026-11-17/mobile
++--rendering-method gl_compatibility --script res://tests/test_garage_selection_feedback.gd -- --evidence-root=res://../docs/evidence/garage-reflection-alignment-2026-11-17/selection-regression
++--rendering-method gl_compatibility --script res://tests/test_garage_opening_reflections.gd -- --output=res://../docs/evidence/garage-reflection-alignment-2026-11-17/opening-regression
++--rendering-method mobile --script res://tests/test_garage_opening_reflections.gd -- --output=res://../docs/evidence/garage-reflection-alignment-2026-11-17/opening-mobile
++```
++
++The first invocation preceded the fix and exited 1 as intended; all five final invocations exited 0. A PNG comparison attempt using Pillow could not run because Pillow is unavailable; standard-library byte/SHA-256 comparison above succeeded without installing dependencies. Earlier 4.6.2 reflection-hiding checks are historical and do not validate this alignment repair. Their evidence remains in `build/garage-reflections-off/`.
++
++## Scope and remaining acceptance
++
++No physical-device test performed. Owner review after reloading the changed scripts remains. No owner process was restarted. Tests use isolated local records with the backend disabled. No car geometry, finishes, thumbnails, handling, owner saves, live services, export or deployment changes. The task-only private Git checkpoint and reversible patch preserve the shared index and concurrent work; see `evidence/garage-reflection-alignment-2026-11-17/source-checkpoint.json` and `source.patch`.
+diff --git a/game/tests/test_garage_reflection_alignment.gd b/game/tests/test_garage_reflection_alignment.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..8329a95dc1966ce89eba79958462a081c286a5c4
+--- /dev/null
++++ b/game/tests/test_garage_reflection_alignment.gd
+@@ -0,0 +1,117 @@
++extends SceneTree
++## GRA01-GRA03: physical mirror projection, real selection framing and native views.
++var checks: int = 0
++var failures: int = 0
++var output: String = "res://../docs/evidence/garage-reflection-alignment-2026-11-17/after"
++var samples: Array[Dictionary] = []
++var page: GaragePage
++
++func _initialize() -> void: run.call_deferred()
++
++func check(ok: bool, label: String) -> void:
++	checks += 1
++	if not ok:
++		failures += 1
++		print("FAIL: ",label)
++
++func settle() -> void:
++	for frame: int in range(8):
++		page.showroom.invalidate_render()
++		await process_frame
++	if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
++
++func capture(label: String) -> void:
++	if DisplayServer.get_name() == "headless": return
++	check(root.get_texture().get_image().save_png(output.path_join(label+".png")) == OK,"capture "+label)
++
++func alignment(label: String) -> void:
++	var view: CarShowroom = page.showroom
++	view.reflections.sync()
++	var max_error: float = 0.0
++	# A real mirror shows each point where the main camera would see its
++	# virtual counterpart below the plane. This includes the contact plane.
++	for index: int in range(2):
++		var plane: float = -0.025 if index == 0 else GarageEnvironment.DECK_HEIGHT
++		var mirror: Camera3D = view.reflections.cameras[index]
++		var pixels: Vector2 = Vector2(view.reflections.views[index].size)
++		for x: float in [-1.5,0.0,1.5]:
++			for z: float in [-1.5,0.0,1.5]:
++				for height: float in [0.0,0.5,1.5]:
++					var point := Vector3(x,plane+height,z)
++					var virtual_point := Vector3(x,plane-height,z)
++					var expected: Vector2 = view.camera.unproject_position(virtual_point)
++					var uv: Vector2 = mirror.unproject_position(point)/pixels
++					var actual: Vector2 = Vector2(1.0-uv.x,uv.y)*Vector2(view.showroom_viewport.size)
++					max_error = maxf(max_error,actual.distance_to(expected))
++	check(max_error < 0.8,"physical mirror projection within 0.8 display pixels: "+label+" error="+str(max_error))
++	samples.append({"label":label,"error_pixels":max_error,"h_offset":view.camera.h_offset,"v_offset":view.camera.v_offset,"viewport":var_to_str(view.showroom_viewport.size)})
++
++func run() -> void:
++	OS.set_environment("BMT_API_URL","")
++	for argument: String in OS.get_cmdline_user_args():
++		if argument.begins_with("--output="): output = argument.trim_prefix("--output=")
++	output = ProjectSettings.globalize_path(output)
++	DirAccess.make_dir_recursive_absolute(output)
++	root.size = Vector2i(1280,720)
++	root.content_scale_size = root.size
++	var directory: String = ProjectSettings.globalize_path("res://../build/garage-reflection-alignment/profile-"+TrackLibrary.unique_id())
++	DirAccess.make_dir_recursive_absolute(directory)
++	var records := LocalRecords.new(directory.path_join("records.json"))
++	records.settings = {"music_enabled":false,"selected_car":"compact"}
++	VehicleCatalog.selected = "compact"
++	page = GaragePage.new()
++	page.records = records
++	page.cached_carousel = true
++	page.preview_can_render = func() -> bool: return false
++	root.add_child(page)
++	MenuStyle.fill(page)
++	while not page.showroom.showroom_ready: await process_frame
++	page._finish_menu_move()
++	await settle()
++	var view: CarShowroom = page.showroom
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,540)]:
++		root.size = dimensions
++		root.content_scale_size = dimensions
++		await settle()
++		check(not is_zero_approx(view.camera.h_offset),"selection has sideways framing "+str(dimensions))
++		for index: int in range(VehicleCatalog.IDS.size()):
++			page.preview_car(index)
++			check(view.reflections.enabled,"reflection remains enabled during selection "+view.vehicle_id)
++			view.finish_car_transition()
++			await settle()
++			alignment("selection-"+view.vehicle_id+"-"+str(dimensions.x))
++			await capture("selection-"+view.vehicle_id+"-"+str(dimensions.x))
++		# Updating only the optical offsets must invalidate the reflection state.
++		var original_h: float = view.camera.h_offset
++		view.camera.h_offset += 0.45
++		view.camera.v_offset = 0.2
++		alignment("offset-only-change-"+str(dimensions.x))
++		view.camera.h_offset = original_h
++		view.camera.v_offset = 0.0
++		view.rotate_view(Vector2(35,-8))
++		view.set_zoom(0.87)
++		await settle()
++		alignment("rotated-and-zoomed-"+str(dimensions.x))
++		await capture("rotated-and-zoomed-"+str(dimensions.x))
++		view.reset_view()
++	page._show_section("care")
++	page._finish_menu_move()
++	await settle()
++	check(is_zero_approx(view.camera.h_offset),"selected-car section clears sideways framing")
++	alignment("selected-car")
++	await capture("selected-car")
++	page._show_section("cars")
++	page._finish_menu_move()
++	await settle()
++	alignment("return-to-selection")
++	page.hide()
++	check(view.reflections.views.all(func(v: SubViewport) -> bool: return v.render_target_update_mode == SubViewport.UPDATE_DISABLED),"hidden Garage stops captures")
++	page.show()
++	await settle()
++	alignment("reshown-selection")
++	var report: Dictionary = {"checks":checks,"failures":failures,"renderer":RenderingServer.get_current_rendering_method(),"engine":Engine.get_version_info().string,"samples":samples}
++	page.queue_free()
++	for frame: int in range(6): await process_frame
++	FileAccess.open(output.path_join("report.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
++	print("GARAGE_REFLECTION_ALIGNMENT ",JSON.stringify(report))
++	quit(1 if failures else 0)
+diff --git a/game/ui/car_showroom.gd b/game/ui/car_showroom.gd
+index cefb2523d230a008c24b6bc7866a5ce59e4f27ad..71a71d4c37889f3f8f4f9f6d63ee6451dc62b157 100644
+--- a/game/ui/car_showroom.gd
++++ b/game/ui/car_showroom.gd
+@@ -42,7 +42,6 @@ var car_motion: Tween
+ var outgoing_pedestal: Node3D
+ var incoming_reveal: GarageCarReveal
+ var outgoing_reveal: GarageCarReveal
+-var _restore_transition_reflections: bool = false
+ var paint_motion: Tween
+ var paint_transition: PaintTransition
+ var kit_motion: Tween
+@@ -217,10 +216,6 @@ func replace_car(id: String, paint: Dictionary, wear: Dictionary, parts: Diction
+ 	incoming_reveal = GarageCarReveal.new()
+ 	_prepare_car_reveal(incoming_reveal,car,turntable)
+ 	incoming_reveal.set_visibility(0.0)
+-	# Planar captures cannot represent the two overlapping reveal stages cleanly.
+-	if reflections != null:
+-		_restore_transition_reflections = reflections.enabled
+-		reflections.set_enabled(false)
+ 	turntable.hide()
+ 	car_motion = create_tween()
+ 	car_motion.tween_method(outgoing_reveal.set_visibility,1.0,0.0,CAR_HIDE_SECONDS).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+@@ -318,8 +313,6 @@ func finish_car_transition() -> void:
+ 	if is_instance_valid(outgoing_pedestal): outgoing_pedestal.queue_free()
+ 	outgoing_pedestal = null
+ 	if is_instance_valid(turntable): turntable.show()
+-	if _restore_transition_reflections and reflections != null: reflections.set_enabled(true)
+-	_restore_transition_reflections = false
+ 	invalidate_render()
+ 
+ func _orbit() -> void:
+diff --git a/game/ui/garage_reflections.gd b/game/ui/garage_reflections.gd
+index 4e27200a21d96d88ea3781d8c3b266d4a3ec8bfe..f8aba5e8f887aa789020b5886501dbcccba620ad 100644
+--- a/game/ui/garage_reflections.gd
++++ b/game/ui/garage_reflections.gd
+@@ -80,7 +80,7 @@ func _mark_stage(node: Node, car_part: bool) -> void:
+ 
+ func sync() -> void:
+ 	if views.is_empty() or owner.camera == null: return
+-	var state: Array = [owner.showroom_viewport.size,owner.camera.transform,owner.camera.fov,owner.camera.keep_aspect]
++	var state: Array = [owner.showroom_viewport.size,owner.camera.transform,owner.camera.fov,owner.camera.keep_aspect,owner.camera.h_offset,owner.camera.v_offset]
+ 	if state == _synced: return
+ 	_synced = state
+ 	var source_size: Vector2i = owner.showroom_viewport.size
+@@ -98,6 +98,10 @@ func sync() -> void:
+ 		cameras[index].transform = transform
+ 		cameras[index].fov = owner.camera.fov
+ 		cameras[index].keep_aspect = owner.camera.keep_aspect
++		# Selection framing moves the optical origin without changing transform.
++		# The mirrored camera's X basis is reversed; its Y basis is reflected.
++		cameras[index].h_offset = -owner.camera.h_offset
++		cameras[index].v_offset = owner.camera.v_offset
+ 	set_visible(owner.is_visible_in_tree())
+ 	request_draw()
+ 

@@ -1,0 +1,787 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index e1f658716cfb6306e81b999cd176033f2f27f2d5..ecb475cc315499344d17d2e880d339e682956f19 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-INCREMENTAL-ROAD-APPEND -->
++## Incremental road placement (2026-11-19)
++
++IA01–IA03 reuse the prior road length, unchanged road sections and existing terrain raster. On the 79-piece test, the append rebuilt two section geometries and updated 2,904 of 238,128 raster cells. Rapid approvals draw on the canvas immediately and share one detailed refresh while autosave and history continue. Exact compilation 109/0, running editor 23/0 per desktop renderer, existing workflow 253/0 and parser 608/0 pass. The latest detailed scene still has full-track stages, and Android testing remains pending. [Changes and verification](docs/EDITOR_INCREMENTAL_ROAD_APPEND.md).
++<!-- /EDITOR-INCREMENTAL-ROAD-APPEND -->
++
+ <!-- SUPER-RALLY-TRIANGLES-20261118 -->
+ ## Super Rally triangle budget and projector smoothness (2026-11-18)
+ SR15-01 through SR15-04 reduce the stock Super Rally from 45,150 to 37,834 racing triangles and from 80,892 to 67,726 in full detail. The native body and bonnet stay byte-identical in both tiers. Projector facet normal jumps fall below 0.001 degrees. The complete prepared preflight passes 2,267 checks. Both desktop renderers pass the Garage, race and window probes. Physical Android testing remains pending. [Comparisons, measurements and checks](docs/SUPER_RALLY_TRIANGLES.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index e8d29574292591a53b06ca9b428e107d8b3fd91c..0e019f643d0995a554339d75e93019bcace91044 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-INCREMENTAL-ROAD-APPEND -->
++## Incremental road placement (2026-11-19)
++
++IA01–IA03 reuse the prior road length, unchanged road sections and existing terrain raster. On the 79-piece test, the append rebuilt two section geometries and updated 2,904 of 238,128 raster cells. Rapid approvals draw on the canvas immediately and share one detailed refresh while autosave and history continue. Exact compilation 109/0, running editor 23/0 per desktop renderer, existing workflow 253/0 and parser 608/0 pass. The latest detailed scene still has full-track stages, and Android testing remains pending. [Changes and verification](docs/EDITOR_INCREMENTAL_ROAD_APPEND.md).
++<!-- /EDITOR-INCREMENTAL-ROAD-APPEND -->
++
+ <!-- SUPER-RALLY-TRIANGLES-20261118 -->
+ ## Super Rally triangle budget and projector smoothness (2026-11-18)
+ SR15-01 through SR15-04 reduce the stock Super Rally from 45,150 to 37,834 racing triangles and from 80,892 to 67,726 in full detail. The native body and bonnet stay byte-identical in both tiers. Projector facet normal jumps fall below 0.001 degrees. The complete prepared preflight passes 2,267 checks. Both desktop renderers pass the Garage, race and window probes. Physical Android testing remains pending. [Comparisons, measurements and checks](docs/SUPER_RALLY_TRIANGLES.md).
+diff --git a/docs/EDITOR_INCREMENTAL_ROAD_APPEND.md b/docs/EDITOR_INCREMENTAL_ROAD_APPEND.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..be3f84e4a008f562ce8d3531b734cfd2d9a288d9
+--- /dev/null
++++ b/docs/EDITOR_INCREMENTAL_ROAD_APPEND.md
+@@ -0,0 +1,54 @@
++# Incremental road placement — 19 November 2026
++
++| Requirement | Change |
++|---|---|
++| IA01 | Continue the running road-length sum when approving a new section. Resample the existing road if an earlier piece changed. |
++| IA02 | Reuse unchanged section geometry and patch the editor raster around the additions and joins they affect. Copy the old raster at a whole-cell offset when an unpainted map grows. |
++| IA03 | Show each accepted section over the existing scene immediately. Let successive placements share the detailed preview refresh while keeping the ordered recovery writer active. |
++
++Placing a piece changed the key for the entire surface raster. The editor resampled existing sections and sent the whole grid through the road raster for each section, even when only one join changed. The mesh builder already had a separate dirty-tile path. The compiler now reuses section geometry when its piece and endpoint partners match. The changed sections define a conservative region, which is rebuilt in the same road and paint order using the existing raster routines. Road length carries the exact running sum, in the original segment order.
++
++The editor starts the detailed refresh after a 650 ms pause in road approvals and between pointer gestures. Collision and driving readiness still follow the latest exact compile. The existing 2D road preview provides immediate placement feedback. Recovery writes use the ordinary ordered worker. Undo, Redo and saved documents keep the existing format and validation.
++
++Explicit per-piece road materials, imported base maps, shrinking grids, growing painted grids and large dirty regions use the full raster. Those cases still reuse eligible section geometry and benefit from sharing the refresh. Later collision, scenery and terrain work still runs on the latest revision. There is no change to canonical track rules or formats. The full-compile comparison includes raw surfaces, paint exclusion, endpoint topology and every canonical `NativeTrack` field.
++
++Implementation files are `game/editor/authoring_admission.gd`, `editor_canvas.gd`, `editor_state.gd`, `road_append_raster.gd`, `track_compiler.gd`, `prepared_track_cache.gd` and `game/core/features/editor.gd`. The regression is `game/tests/test_incremental_road_append.gd`. Two existing workflow wait helpers now account for a queued preview as well as an active worker.
++
++The native test uses disposable local storage with online services disabled. Physical Android testing remains pending.
++
++## Verification
++
++| Test | Result |
++|---|---|
++| Incremental versus full compile | 109 checks passed. Covers overlapping roads, grid growth, paint protection and replay, fallbacks, and the road-length limit after an earlier edit. |
++| Running editor on desktop Compatibility | 23 checks passed at 1280 x 720. |
++| Running editor on desktop Mobile | 23 checks passed at 1280 x 720. |
++| Existing editor workflow | 253 checks passed, including two Test Drive entries. |
++| Production script parse | 608 scripts passed. |
++
++The running editor accepts three consecutive pieces on a 78-piece track, draws them while keeping the old scene, writes all three to the recovery file, and starts one detailed refresh. Undo and Redo still operate one piece at a time. The final local raster covers 2,163 of 238,128 cells. The measured approval calls took 32.1, 22.5, 23.0 ms on Compatibility and 23.3, 21.7, 22.3 ms on desktop Mobile. Those measurements cover the scripted input and synchronous approval path. The detailed scene became current 4.42 and 4.61 seconds after the pending capture respectively, including the quiet period and the remaining scene work. Test stays disabled until it has the current compiled track.
++
++| Pieces after addition | Geometries rebuilt | Sections rastered in patch | Raster cells updated | Full compile median | Incremental compile median |
++|---|---|---|---|---|---|
++| 13 | 2 | 2 | 2,904 / 238,128 | 120.1 ms | 128.4 ms |
++| 45 | 2 | 3 | 2,904 / 238,128 | 266.9 ms | 256.3 ms |
++| 79 | 2 | 3 | 2,904 / 238,128 | 511.1 ms | 475.8 ms |
++
++The medians use three paired desktop samples for each fixed-size grid. Whole-job timings include stages beyond the road raster, and the 13-piece case slowed in this sample. The 79-piece raster touches 1.2% of the grid. The one-sample overlap case also ran slower in total while matching the exact full result. None of these numbers estimates Android frame time.
++
++The three newly approved pieces extend the upper long lane in each capture. Its interim road fill appears before the final kerbs and shoulders. The saved state and Test availability are visible in the header.
++
++- Compatibility [during refresh](evidence/editor-road-append/gl_compatibility/pending-three-roads.png) and [ready](evidence/editor-road-append/gl_compatibility/ready-three-roads.png).
++- Desktop Mobile [during refresh](evidence/editor-road-append/mobile/pending-three-roads.png) and [ready](evidence/editor-road-append/mobile/ready-three-roads.png).
++
++### Reproduction
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_incremental_road_append.gd
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_incremental_road_append.gd -Graphical -RenderingMethod gl_compatibility -TestArgument --app
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_incremental_road_append.gd -Graphical -RenderingMethod mobile -TestArgument --app
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_workflow.gd
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_shipping_parse.gd
++```
++
++[Raw logs](evidence/editor-road-append/validation) · [Measurement receipt](evidence/editor-road-append/report.json) · [Reversible source patch](evidence/editor-road-append/source.patch) · [Source checkpoint receipt](evidence/editor-road-append/source-checkpoint.json)
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index b525642e0fcf1996e117ab2733da9d727cf756a6..1159803ff83c6085d39174a4a8dff0c841f4cfa1 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-INCREMENTAL-ROAD-APPEND -->
++## Incremental road placement (2026-11-19)
++
++IA01–IA03 reuse the prior road length, unchanged road sections and existing terrain raster. On the 79-piece test, the append rebuilt two section geometries and updated 2,904 of 238,128 raster cells. Rapid approvals draw on the canvas immediately and share one detailed refresh while autosave and history continue. Exact compilation 109/0, running editor 23/0 per desktop renderer, existing workflow 253/0 and parser 608/0 pass. The latest detailed scene still has full-track stages, and Android testing remains pending. [Changes and verification](EDITOR_INCREMENTAL_ROAD_APPEND.md).
++<!-- /EDITOR-INCREMENTAL-ROAD-APPEND -->
++
+ <!-- SUPER-RALLY-TRIANGLES-20261118 -->
+ ## Super Rally triangle budget and projector smoothness (2026-11-18)
+ SR15-01 through SR15-04 reduce the stock Super Rally from 45,150 to 37,834 racing triangles and from 80,892 to 67,726 in full detail. The native body and bonnet stay byte-identical in both tiers. Projector facet normal jumps fall below 0.001 degrees. The complete prepared preflight passes 2,267 checks. Both desktop renderers pass the Garage, race and window probes. Physical Android testing remains pending. [Comparisons, measurements and checks](SUPER_RALLY_TRIANGLES.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index c51c33bfefcb9679b30fd6754bc355a9706f94fd..1e6343ba1fdbe0f94e06f4920423f6a4d42a62b2 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-INCREMENTAL-ROAD-APPEND -->
++## Incremental road placement (2026-11-19)
++
++IA01–IA03 reuse the prior road length, unchanged road sections and existing terrain raster. On the 79-piece test, the append rebuilt two section geometries and updated 2,904 of 238,128 raster cells. Rapid approvals draw on the canvas immediately and share one detailed refresh while autosave and history continue. Exact compilation 109/0, running editor 23/0 per desktop renderer, existing workflow 253/0 and parser 608/0 pass. The latest detailed scene still has full-track stages, and Android testing remains pending. [Changes and verification](EDITOR_INCREMENTAL_ROAD_APPEND.md).
++<!-- /EDITOR-INCREMENTAL-ROAD-APPEND -->
++
+ ## Current authoring review · 18 November 2026
+ 
+ This revision covers the editor with the illustrated left rail, contextual footer, compact header and seven-piece endpoint picker. The earlier audit below records the complete Create → practice → Edit here → publish journey, the nine player scenarios and their action counts. This pass concentrates on moments when a player has already expressed an intention and the editor can lose it.
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index 4a28cb15baedc084700973b2b8828a4e057bf66d..c21e9413fb668cabde418820a551bb92598ba5e4 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -5,6 +5,7 @@ var editor_state: EditorState
+ const NavigationState = preload("res://core/navigation_state.gd")
+ const RaceState = preload("res://core/race_state.gd")
+ const COMPILED_BUDGET: int = 16 * 1024 * 1024
++const ROAD_PREVIEW_QUIET_MS: int = 650
+ var navigation: NavigationState
+ var race_state: RaceState
+ var mount: Control
+@@ -31,6 +32,10 @@ func run_queue_editor_preview() -> void:
+ 	if editor_state.preview_thread != null:
+ 		if editor_state.preview_cancel != null and editor_state.document != editor_state.preview_document: editor_state.preview_cancel.cancel()
+ 		return
++	if editor_state.road_preview_due_ms != 0:
++		if Time.get_ticks_msec() < editor_state.road_preview_due_ms or editor_state.session.commits.unsettled(): return
++		if is_instance_valid(editor_state.canvas) and editor_state.canvas.active_pointer != -99: return
++		editor_state.road_preview_due_ms = 0
+ 	editor_state.preview_document = editor_state.document.duplicate(true)
+ 	editor_state.preview_thread = Thread.new()
+ 	editor_state.preview_cancel = preload("res://editor/work_job.gd").new()
+@@ -994,7 +999,7 @@ func run_update_editor_issues() -> void:
+ func run_update_test_access() -> void:
+ 	if not is_instance_valid(editor_state.test_button) or not is_instance_valid(editor_state.canvas): return
+ 	var has_road: bool = not editor_state.document.pieces.is_empty() or not editor_state.document.layout.is_empty() or not editor_state.document.paint.is_empty() or editor_state.document.base_track != ""
+-	editor_state.test_button.disabled = editor_state.session.commits.unsettled() or editor_state.preview_thread != null or not (editor_state.session.errors if editor_state.document == editor_state.session.validated else TrackDocument.validate(editor_state.document)).is_empty() or not has_road or run_has_pending_editor_work()
++	editor_state.test_button.disabled = editor_state.session.commits.unsettled() or editor_state.preview_busy() or not (editor_state.session.errors if editor_state.document == editor_state.session.validated else TrackDocument.validate(editor_state.document)).is_empty() or not has_road or run_has_pending_editor_work()
+ 	for issue: Dictionary in editor_state.issues:
+ 		if int(issue.object) != -1: editor_state.test_button.disabled = true
+ 
+@@ -1318,6 +1323,7 @@ func run_apply_editor_commits() -> void:
+ 		if not receipt.has("error"): editor_state.writes.enqueue(receipt.storage,receipt.document)
+ 		if not editor_state.session.accept(receipt,self.storage,editor_state.document): continue
+ 		if receipt.has("error"):
++			editor_state.road_preview_due_ms = 0
+ 			editor_state.save_error = receipt.error; editor_state.save_message = "Could not prepare the draft for saving. Use Save to retry."
+ 			if not editor_state.exiting and is_inside_tree(): run_editor_hint(editor_state.save_message)
+ 			continue
+@@ -1347,6 +1353,13 @@ func run_save_draft(background_preview: bool = false) -> Error:
+ 	var deferred_write: bool = background_preview and is_instance_valid(editor_state.canvas) and self.storage.get_script() == preload("res://persistence/track_library.gd")
+ 	if deferred_write:
+ 		if editor_state.document.is_empty(): return ERR_INVALID_DATA
++		# Confirmed pieces already draw from the document over the retained
++		# world. Let a run of additions share the next detailed refresh.
++		if editor_state.canvas.road_approval_pending and editor_state.canvas.visual_preview != null:
++			editor_state.road_preview_due_ms = Time.get_ticks_msec()+ROAD_PREVIEW_QUIET_MS
++			if editor_state.preview_thread != null and editor_state.preview_cancel != null: editor_state.preview_cancel.cancel()
++		else:
++			editor_state.road_preview_due_ms = 0
+ 		_stamp_creator()
+ 		editor_state.session.enqueue(self.storage,editor_state.document,self.publication._root() if self.publication != null else "")
+ 		editor_state.session.commits.poll()
+@@ -2268,7 +2281,7 @@ func run_open_object_population() -> void:
+ 	if not errors.is_empty():
+ 		notice_requested.emit(errors[0])
+ 		return
+-	if editor_state.preview_thread != null or editor_state.canvas.native_preview == null:
++	if editor_state.preview_busy() or editor_state.canvas.native_preview == null:
+ 		run_editor_hint("The track is still being prepared. Try Populate again shortly.")
+ 		return
+ 	editor_state.canvas.cancel_gesture()
+@@ -2506,6 +2519,8 @@ func run_poll_editor_frame() -> void:
+ 	run_apply_editor_writes()
+ 	if is_instance_valid(editor_state.loading) and is_instance_valid(editor_state.canvas):
+ 		editor_state.loading.visible = editor_state.session.commits.unsettled() or editor_state.preview_thread != null or editor_state.canvas.native_preview == null or editor_state.world._building
++	if editor_state.road_preview_due_ms != 0 and editor_state.preview_thread == null and self.navigation.screen == "create" and is_instance_valid(editor_state.canvas) and editor_state.canvas.is_inside_tree():
++		run_queue_editor_preview()
+ 	if editor_state.preview_thread == null or editor_state.preview_thread.is_alive(): return
+ 	# Finish the detailed scene between gestures, never underneath a finger.
+ 	if is_instance_valid(editor_state.canvas) and editor_state.canvas.active_pointer != -99: return
+diff --git a/game/editor/authoring_admission.gd b/game/editor/authoring_admission.gd
+index 14e1a2febd1acbdd0d57eb5b21b284a5595674bd..5a9e2fb643803f2cfe3666bea30da0f47d19e44a 100644
+--- a/game/editor/authoring_admission.gd
++++ b/game/editor/authoring_admission.gd
+@@ -1,14 +1,11 @@
+ extends RefCounted
+ ## Aggregate limits for already domain-validated UI edits. Imports retain the
+ ## complete TrackDocument validator; unfinished racing routes remain legal.
+-static func error(document: Dictionary, field: String = "") -> String:
++static func error(document: Dictionary, field: String = "", road_length: float = -1.0) -> String:
+ 	if document.get("hidden_scenery",[]).size() > 256: return "Too many removed scenery trees."
+ 	if field.is_empty() or field == "pieces":
+ 		if document.pieces.size() > RoadPieces.MAX_PIECES: return "Use up to 96 road sections."
+-		var length: float = 0.0
+-		for piece: Dictionary in document.pieces:
+-			var points: PackedVector2Array = RoadPieces.samples(piece)
+-			for index: int in range(1,points.size()): length += points[index-1].distance_to(points[index])
++		var length: float = road_length if road_length >= 0.0 else section_length(document.pieces)
+ 		if length > 4000.0: return "Use up to 4000 metres of road sections."
+ 	if field.is_empty() or field == "paint":
+ 		if document.paint.size() > 256: return "Use up to 256 paint strokes; undo a stroke or start a new map."
+@@ -29,7 +26,14 @@ static func error(document: Dictionary, field: String = "") -> String:
+ 			return "This creator track exceeds %d KB." % (TrackDocument.MAX_BYTES/1024)
+ 	return ""
+ 
+-static func replacement(document: Dictionary, field: String, value: Variant) -> String:
++static func section_length(pieces: Array, prefix_length: float = 0.0) -> float:
++	var length: float = prefix_length
++	for piece: Dictionary in pieces:
++		var points: PackedVector2Array = RoadPieces.samples(piece)
++		for index: int in range(1,points.size()): length += points[index-1].distance_to(points[index])
++	return length
++
++static func replacement(document: Dictionary, field: String, value: Variant, road_length: float = -1.0) -> String:
+ 	var proposed: Dictionary = document.duplicate()
+ 	proposed[field] = value
+-	return error(proposed,field)
++	return error(proposed,field,road_length)
+diff --git a/game/editor/editor_canvas.gd b/game/editor/editor_canvas.gd
+index b4b6abd0d06432e0a71dfa5ee26208fd0869f505..c49cecf3b3ca41fc912f5c0a6c00a38ee71c9349 100644
+--- a/game/editor/editor_canvas.gd
++++ b/game/editor/editor_canvas.gd
+@@ -16,6 +16,7 @@ const OBJECT_DRAG_THRESHOLD: float = 6.0
+ const ROAD_END_TAP_MS: int = 400
+ const ROAD_END_HIT_RADIUS: float = 24.0
+ const ROAD_END_TAP_SLOP: float = 6.0
++const ADMISSION = preload("res://editor/authoring_admission.gd")
+ const NO_ROAD_END := Vector2i(-1,-1)
+ 
+ var _pressed_road_end: Vector2i = NO_ROAD_END
+@@ -23,6 +24,8 @@ var _road_end_pressed_at: int = 0
+ var _last_road_end: Vector2i = NO_ROAD_END
+ var _last_road_end_tap: int = 0
+ var _last_road_end_point := Vector2.ZERO
++var _road_length_pieces: Array = []
++var _road_length: float = 0.0
+ 
+ var document: Dictionary
+ var mode: String = "road"
+@@ -73,6 +76,8 @@ func cache_bytes() -> int:
+ 
+ func trim_cache() -> void:
+ 	_prepared_geometry.clear(); _spline_preview_cache.clear()
++	_road_length_pieces.clear()
++	_road_length = 0.0
+ 
+ func prepared_joins() -> Array:
+ 	return _prepared("joins",[document.pieces],RoadPieces.joins.bind(document.pieces))
+@@ -420,8 +425,8 @@ func _start_edit() -> void:
+ 	gesture.capture(document,mode)
+ 	edit_started.emit()
+ 
+-func admit(field: String, value: Variant) -> bool:
+-	var error: String = preload("res://editor/authoring_admission.gd").replacement(document,field,value)
++func admit(field: String, value: Variant, road_length: float = -1.0) -> bool:
++	var error: String = ADMISSION.replacement(document,field,value,road_length)
+ 	if error.is_empty(): return true
+ 	hint_changed.emit(error)
+ 	return false
+@@ -996,10 +1001,16 @@ func confirm_piece() -> void:
+ 		if not errors.is_empty():
+ 			hint_changed.emit(errors[0])
+ 			return
+-		if not admit("pieces",document.pieces+[ghost]): return
++		if _road_length_pieces != document.pieces:
++			_road_length_pieces = document.pieces.duplicate(true)
++			_road_length = ADMISSION.section_length(document.pieces)
++		var new_length: float = ADMISSION.section_length([ghost],_road_length)
++		if not admit("pieces",document.pieces+[ghost],new_length): return
+ 		if not _valid_bridge_edit(ghost,-1): return
+ 		_start_edit()
+ 		document.pieces.append(ghost.duplicate(true))
++		_road_length_pieces.append(ghost.duplicate(true))
++		_road_length = new_length
+ 		ghost.clear()
+ 		selected_piece = -1
+ 		document_changed.emit()
+diff --git a/game/editor/editor_state.gd b/game/editor/editor_state.gd
+index fb52837297b389040efb0bf47fd9c49713a81355..4b44f3d4189b08adba027d1ba1a8cb19f2c4064b 100644
+--- a/game/editor/editor_state.gd
++++ b/game/editor/editor_state.gd
+@@ -35,6 +35,7 @@ var _object_controls_target: String = ""
+ var inspector: VBoxContainer
+ var preview_cancel: RefCounted
+ var preview_thread: Thread
++var road_preview_due_ms: int = 0
+ var preview_document: Dictionary = {}
+ var raster_cache: Dictionary = {"enabled":true}
+ var compiled_cache: Array[Dictionary] = []
+@@ -82,7 +83,11 @@ var publication_active: bool = false
+ 
+ var exiting: bool = false
+ 
++func preview_busy() -> bool:
++	return preview_thread != null or road_preview_due_ms != 0
++
+ func finish_preview() -> void:
++	road_preview_due_ms = 0
+ 	if preview_thread != null:
+ 		if preview_cancel != null: preview_cancel.cancel()
+ 		preview_thread.wait_to_finish()
+diff --git a/game/editor/prepared_track_cache.gd b/game/editor/prepared_track_cache.gd
+index 23b3ceba3489614f05fc28baa292802c8b1d7c4d..b9f8d2dfb4f5b936bb5bc2f906a03783b5557f04 100644
+--- a/game/editor/prepared_track_cache.gd
++++ b/game/editor/prepared_track_cache.gd
+@@ -66,7 +66,7 @@ static func remember(document: Dictionary, track: NativeTrack, cache: Dictionary
+ 	cache["prepared"] = entries; cache["prepared_bytes"] = total+size
+ 
+ static func trim_auxiliary(cache: Dictionary) -> void:
+-	var keys: Array[String] = ["key","cells","paint_exclusion","sections_key","sections","bridges","overlay_key","overlay_image","road_key","road_image","winter_marker_key","winter_markers"]
++	var keys: Array[String] = ["key","cells","paint_exclusion","sections_key","sections","section_partners","bridges","overlay_key","overlay_image","road_key","road_image","winter_marker_key","winter_markers"]
+ 	var values: Array = []
+ 	var bytes: int = 0
+ 	for key: String in keys:
+diff --git a/game/editor/road_append_raster.gd b/game/editor/road_append_raster.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..80e72177c36964a08a27338d28d9dd4f0ce23270
+--- /dev/null
++++ b/game/editor/road_append_raster.gd
+@@ -0,0 +1,74 @@
++extends RefCounted
++## Exact append-only updates to the editor compiler's pre-object road raster.
++## Replays unchanged authored layers in the same order inside the dirty region.
++
++static func plan(key: Array, previous: Array, old_sections: Array, sections: Array, changed: PackedInt32Array) -> Dictionary:
++	if previous.size() != key.size() or key[0] != "":
++		return {}
++	for field: int in [0,1,4,5,7,8,9]:
++		if previous[field] != key[field]: return {}
++	var grid: Vector2i = key[2]
++	var old_grid: Vector2i = previous[2]
++	var extent: Vector2 = key[3]
++	var old_extent: Vector2 = previous[3]
++	var cell_size: float = key[4]
++	# Both rasters sample the same world-space cell centres. Keep the full
++	# path when the grid shrinks or cannot be copied at a whole-cell offset.
++	var shift: Vector2 = (extent-old_extent)/cell_size
++	var offset := Vector2i(shift)
++	if shift != Vector2(offset) or offset.x < 0 or offset.y < 0 or old_grid+offset*2 != grid:
++		return {}
++	# Painted curves can have been clipped by the old edge. Recompute when
++	# their sampling domain grows so any newly exposed cells are populated.
++	if offset != Vector2i.ZERO and not key[8].is_empty(): return {}
++	var dirty := Rect2i()
++	for index: int in changed:
++		if index < old_sections.size() and not old_sections[index].bridge:
++			dirty = _merge(dirty,_bounds(old_sections[index],extent,cell_size,grid))
++		if not sections[index].bridge:
++			dirty = _merge(dirty,_bounds(sections[index],extent,cell_size,grid))
++	if dirty.get_area()*4 > grid.x*grid.y*3: return {}
++	var replay := PackedInt32Array()
++	for index: int in range(sections.size()):
++		if sections[index].bridge: continue
++		if dirty.intersects(_bounds(sections[index],extent,cell_size,grid)): replay.append(index)
++	return {"dirty":dirty,"offset":offset,"sections":replay}
++
++static func _merge(a: Rect2i, b: Rect2i) -> Rect2i:
++	if not a.has_area(): return b
++	return a.merge(b) if b.has_area() else a
++
++static func _bounds(section: Dictionary, extent: Vector2, cell_size: float, grid: Vector2i) -> Rect2i:
++	var bounds: Rect2 = section.bounds
++	var upper := Vector2(bounds.position.x+extent.x,extent.y-bounds.end.y)
++	var lower := Vector2(bounds.end.x+extent.x,extent.y-bounds.position.y)
++	var lo := Vector2i((upper/cell_size).floor())
++	var hi := Vector2i((lower/cell_size).ceil())+Vector2i.ONE
++	return Rect2i(lo,hi-lo).intersection(Rect2i(Vector2i.ZERO,grid))
++
++static func apply(previous: Variant, old_grid: Vector2i, grid: Vector2i, plan_data: Dictionary, patch: Variant, blank_value: int) -> Variant:
++	var offset: Vector2i = plan_data.offset
++	var cells: Variant
++	if offset == Vector2i.ZERO:
++		cells = previous.duplicate()
++	else:
++		# Resize by copying rows in native packed-array operations. Vacated
++		# space is natural ground because this raster precedes perimeter stamps.
++		var edge: Variant = previous.slice(0,0)
++		edge.resize(offset.x)
++		edge.fill(blank_value)
++		var band: Variant = previous.slice(0,0)
++		band.resize(offset.y*grid.x)
++		band.fill(blank_value)
++		cells = band.duplicate()
++		for y: int in range(old_grid.y):
++			cells.append_array(edge)
++			cells.append_array(previous.slice(y*old_grid.x,(y+1)*old_grid.x))
++			cells.append_array(edge)
++		cells.append_array(band)
++	var dirty: Rect2i = plan_data.dirty
++	for y: int in range(dirty.size.y):
++		var start: int = (dirty.position.y+y)*grid.x+dirty.position.x
++		var row: int = y*dirty.size.x
++		for x: int in range(dirty.size.x): cells[start+x] = patch[row+x]
++	return cells
+diff --git a/game/editor/road_append_raster.gd.uid b/game/editor/road_append_raster.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..58386d5c4cbe4bf4d64724626b3c956969090569
+--- /dev/null
++++ b/game/editor/road_append_raster.gd.uid
+@@ -0,0 +1 @@
++uid://d2lctsovdcmd4
+diff --git a/game/editor/track_compiler.gd b/game/editor/track_compiler.gd
+index dc2e5cc0c4ec0760385b874185ff78e18b42e23b..89419e28d85e4b7a5e9a3f3e3c07d3ab8b09b021 100644
+--- a/game/editor/track_compiler.gd
++++ b/game/editor/track_compiler.gd
+@@ -6,6 +6,7 @@ const VERSION: String = "creator-compiler-27"
+ const CELL_SIZE: float = 0.5
+ static var bases: Dictionary = {}
+ const PREPARED = preload("res://editor/prepared_track_cache.gd")
++const APPEND_RASTER = preload("res://editor/road_append_raster.gd")
+ 
+ 
+ 
+@@ -45,10 +46,16 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
+ 	var road_route: PackedVector2Array = road_samples.points
+ 	var road_widths: PackedFloat32Array = road_samples.widths
+ 	var section_key: Array = [document.pieces,document.surface,document.theme]
++	var cache_sections: bool = preview_cache.get("enabled",false)
++	var previous_key: Array = preview_cache.get("sections_key",[])
++	var old_sections: Array = preview_cache.get("sections",[])
++	var old_partners: Array = preview_cache.get("section_partners",[])
++	var append_only: bool = previous_key.size() == 3 and old_sections.size() < document.pieces.size() and old_partners.size() == old_sections.size()*2 and previous_key.slice(1) == section_key.slice(1) and previous_key[0] == document.pieces.slice(0,old_sections.size())
++	var changed_sections := PackedInt32Array()
+ 	var sections: Array[Dictionary] = []
+ 	var bridges: Array = []
+ 	var topology: Dictionary = {}
+-	if preview_cache.get("sections_key",[]) == section_key:
++	if previous_key == section_key:
+ 		sections.assign(preview_cache.sections)
+ 		bridges = preview_cache.bridges.duplicate(true)
+ 	else:
+@@ -57,17 +64,32 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
+ 		for piece_index: int in range(document.pieces.size()):
+ 			if _cancelled(cancelled): return null
+ 			var piece: Dictionary = document.pieces[piece_index]
+-			var geometry: Dictionary = RoadPieces.section_geometry(document.pieces,piece_index,topology)
++			var mouth: int = piece_index*2
++			var reused: bool = append_only and piece_index < old_sections.size() and old_partners[mouth] == topology.partners[mouth] and old_partners[mouth+1] == topology.partners[mouth+1]
++			var geometry: Dictionary
++			if reused:
++				geometry = old_sections[piece_index].geometry
++				sections.append(old_sections[piece_index])
++			else:
++				geometry = RoadPieces.section_geometry(document.pieces,piece_index,topology)
++				changed_sections.append(piece_index)
++				var section: Dictionary = {"points":geometry.points,"widths":geometry.widths,"width":float(piece.width),"bridge":piece.kind == "bridge","surface":RoadPieces.material(piece,document)}
++				if cache_sections:
++					var bounds := Rect2(geometry.points[0],Vector2.ZERO)
++					for point: Vector2 in geometry.points: bounds = bounds.expand(point)
++					section.bounds = bounds.grow(_raster_radius(geometry.widths))
++					section.geometry = geometry
++				sections.append(section)
+ 			topology.compiled_sections[piece_index] = geometry
+-			sections.append({"points":geometry.points,"widths":geometry.widths,"width":float(piece.width),"bridge":piece.kind == "bridge","surface":RoadPieces.material(piece,document)})
+ 			if piece.kind == "bridge":
+ 				var span: Dictionary = piece.duplicate(true)
+ 				if RoadPieces.has_materials(document): span.surface = RoadPieces.material(piece,document)
+ 				else: span.erase("surface")
+ 				bridges.append(span)
+-		if preview_cache.get("enabled",false):
++		if cache_sections:
+ 			preview_cache.sections_key = section_key.duplicate(true)
+-			preview_cache.sections = sections.duplicate(true); preview_cache.bridges = bridges.duplicate(true)
++			preview_cache.sections = sections; preview_cache.bridges = bridges.duplicate(true)
++			preview_cache.section_partners = topology.partners
+ 	var radius: float = widths[0] * 0.5
+ 	var extent := Vector2.ZERO
+ 	for point: Vector2 in route + road_route:
+@@ -89,9 +111,38 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
+ 	for object: Dictionary in document.objects:
+ 		if object.kind in ["dirt","water"]: terrain_objects.append(object)
+ 	var raster_key: Array = [document.base_track,base.content_hash if base != null else "",grid,extent,cell_size,document.layout,document.pieces,document.surface,document.paint,terrain_objects]
+-	if raster_key == preview_cache.get("key",[]):
++	var old_raster: Array = preview_cache.get("key",[])
++	var local: Dictionary = {}
++	if append_only and old_raster.size() == raster_key.size() and old_raster[6] == previous_key[0] and not RoadPieces.has_materials(document):
++		var previous_grid: Vector2i = old_raster[2]
++		if document.paint.is_empty() or preview_cache.paint_exclusion.size() == previous_grid.x*previous_grid.y:
++			local = APPEND_RASTER.plan(raster_key,old_raster,old_sections,sections,changed_sections)
++	if raster_key == old_raster:
+ 		cells = preview_cache.cells.duplicate()
+ 		paint_exclusion = preview_cache.get("paint_exclusion",PackedByteArray()).duplicate()
++	elif not local.is_empty():
++		var dirty: Rect2i = local.dirty
++		var patch := PackedInt32Array()
++		patch.resize(dirty.get_area())
++		patch.fill(1)
++		var patch_extent: Vector2 = extent-Vector2(dirty.position)*cell_size
++		var patch_mask := PackedInt32Array()
++		if not document.paint.is_empty(): patch_mask = patch.duplicate()
++		_stamp_objects({"objects":terrain_objects},patch,dirty.size,patch_extent,cell_size,true)
++		var road_kind: int = 2 if document.layout.get("surface",document.surface) == "dirt" else 0
++		if dirty.has_area() and not road_route.is_empty():
++			_raster_road(road_route,road_widths,road_kind,patch,dirty.size,patch_extent,cell_size,true,patch_mask,cancelled)
++		for index: int in local.sections:
++			if _cancelled(cancelled): return null
++			var section: Dictionary = sections[index]
++			_raster_road(section.points,section.widths,2 if section.surface == "gravel" else 0,patch,dirty.size,patch_extent,cell_size,false,patch_mask,cancelled)
++		var patch_exclusion := PackedByteArray()
++		if dirty.has_area() and not document.paint.is_empty():
++			patch_exclusion = _paint(document.paint,patch,dirty.size,patch_extent,cell_size,patch_mask,cancelled)
++		if _cancelled(cancelled): return null
++		cells = APPEND_RASTER.apply(preview_cache.cells,old_raster[2],grid,local,patch,1)
++		if document.paint.is_empty(): paint_exclusion.resize(cells.size())
++		else: paint_exclusion = APPEND_RASTER.apply(preview_cache.paint_exclusion,old_raster[2],grid,local,patch_exclusion,0)
+ 	else:
+ 		# A raster hit already has complete cells, and a base track supplies its
+ 		# own grid. Allocate a fresh filled grid only for an uncached blank map.
+@@ -110,10 +161,12 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
+ 		if RoadPieces.has_materials(document): RoadPieces.stamp_materials(document,cells,grid,extent,cell_size,0.0,road_mask,cancelled)
+ 		paint_exclusion = _paint(document.paint,cells,grid,extent,cell_size,road_mask,cancelled)
+ 		if _cancelled(cancelled): return null
+-		if preview_cache.get("enabled",false):
+-			preview_cache.key = raster_key.duplicate(true)
+-			preview_cache.cells = cells.duplicate()
+-			preview_cache.paint_exclusion = paint_exclusion.duplicate()
++	if preview_cache.get("enabled",false) and raster_key != old_raster:
++		preview_cache.key = raster_key.duplicate(true)
++		preview_cache.cells = cells.duplicate()
++		preview_cache.paint_exclusion = paint_exclusion.duplicate()
++		if preview_cache.get("measure_append",false):
++			preview_cache["append_metrics"] = {"rebuilt_sections":changed_sections.size(),"raster_sections":local.get("sections",sections).size(),"raster_cells":local.dirty.get_area() if not local.is_empty() else cells.size(),"grid_cells":cells.size(),"local":not local.is_empty()}
+ 	var scenery_cells: PackedInt32Array = cells.duplicate()
+ 	_stamp_objects(document,cells,grid,extent,cell_size,false)
+ 	var deck := PackedInt32Array()
+@@ -184,6 +237,11 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
+ static func document_hash(document: Dictionary, base_hash: String) -> String:
+ 	return (VERSION+"\n"+base_hash+"\n"+JSON.stringify(JSON.parse_string(JSON.stringify(document)),"",true)).sha256_text()
+ 
++static func _raster_radius(widths: PackedFloat32Array) -> float:
++	var maximum: float = 0.0
++	for width: float in widths: maximum = maxf(maximum,width)
++	return maximum*0.5+1.0
++
+ 
+ static func _stamp_perimeter(cells: PackedInt32Array, grid: Vector2i) -> void:
+ 	# Only the two border cells on each side are changed. Avoid walking the
+diff --git a/game/tests/review_editor_interactions_2026_11_14.gd b/game/tests/review_editor_interactions_2026_11_14.gd
+index 952504cbf4a4757b539d6b6b9d65089b42bcbd4e..0158abfa8011e83ed9e2a52abadfb034c8532bc6 100644
+--- a/game/tests/review_editor_interactions_2026_11_14.gd
++++ b/game/tests/review_editor_interactions_2026_11_14.gd
+@@ -100,9 +100,9 @@ func settle() -> void:
+ 		if Time.get_ticks_msec() >= next_log:
+ 			print("READINESS ",{"background_allowed":app._background_work_allowed(),"game":is_instance_valid(app.game),"loading":is_instance_valid(app.race_loading),"feature_loading":is_instance_valid(app._feature_loading),"preparing":app.canvas.preparing,"native":app.canvas.native_preview != null,"building":app.editor_world._building,"initial_done":app.editor_world._initial_preparation_done,"thread":app.editor_preview_thread != null,"thread_alive":app.editor_preview_thread.is_alive() if app.editor_preview_thread != null else false,"pointer":app.canvas.active_pointer})
+ 			next_log += 10000
+-		if not app.canvas.preparing and app.canvas.native_preview != null and not app.editor_commits.unsettled() and app.editor_preview_thread == null and not app.editor_world._building and not app.editor_writes.unsettled(app.library,str(app.document.id)):
++		if not app.canvas.preparing and app.canvas.native_preview != null and not app.editor_commits.unsettled() and not app.editor_state.preview_busy() and not app.editor_world._building and not app.editor_writes.unsettled(app.library,str(app.document.id)):
+ 			await frames(4)
+-			if not app.canvas.preparing and app.editor_preview_thread == null and not app.editor_world._building: return
++			if not app.canvas.preparing and not app.editor_state.preview_busy() and not app.editor_world._building: return
+ 		await process_frame
+ 	check(false,"editor settles within 90 seconds")
+ 
+diff --git a/game/tests/test_editor_workflow.gd b/game/tests/test_editor_workflow.gd
+index 2dfcd6db032b52def7ee402e919a7a2f1e206362..e6fae39e4a0fb1d3fe391026d2a0416e2b6101cf 100644
+--- a/game/tests/test_editor_workflow.gd
++++ b/game/tests/test_editor_workflow.gd
+@@ -400,7 +400,7 @@ func _objects_and_issues() -> void:
+ 	var library: TrackLibrary = app.get("library")
+ 	await _wait_preview()
+ 	check(library.load_wip(doc.id) == JSON.parse_string(JSON.stringify(doc)), "section roads and barrier runs persist together in the actual JSON contract")
+-	while app.get("editor_preview_thread") != null: await process_frame
++	while app.editor_state.preview_busy(): await process_frame
+ 	var native: NativeTrack = TrackCompiler.compile(doc)
+ 	check(native != null and native.cells == canvas.native_preview.cells, "visible editor scenery uses the same updated collision and surface content")
+ 	# Controlled obstruction fixture exercises real validation and recovery UI.
+@@ -694,8 +694,8 @@ func _attached_editing() -> void:
+ 
+ func _wait_preview() -> void:
+ 	var deadline: int = Time.get_ticks_msec()+15000
+-	while (app.editor_commits.unsettled() or app.editor_writes.unsettled(app.library,str(app.document.get("id",""))) or app.get("editor_preview_thread") != null) and Time.get_ticks_msec()<deadline: await process_frame
+-	check(app.get("editor_preview_thread") == null,"background collision validation finishes within deadline")
++	while (app.editor_commits.unsettled() or app.editor_writes.unsettled(app.library,str(app.document.get("id",""))) or app.editor_state.preview_busy()) and Time.get_ticks_msec()<deadline: await process_frame
++	check(not app.editor_state.preview_busy(),"background collision validation finishes within deadline")
+ 
+ func _wait_practice() -> void:
+ 	var deadline: int = Time.get_ticks_msec()+15000
+diff --git a/game/tests/test_incremental_road_append.gd b/game/tests/test_incremental_road_append.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..636ab2e159fafc279dd2019da885e796a7f7feb6
+--- /dev/null
++++ b/game/tests/test_incremental_road_append.gd
+@@ -0,0 +1,189 @@
++extends SceneTree
++
++const PREPARED = preload("res://editor/prepared_track_cache.gd")
++var checks: int = 0
++var failures: int = 0
++
++func _initialize() -> void:
++	run.call_deferred()
++
++func check(ok: bool, description: String) -> void:
++	checks += 1
++	if not ok:
++		failures += 1
++		print("FAIL: ",description)
++
++func straight(at: Vector2, direction: float, length: float, width: float = 8.0) -> Dictionary:
++	var piece: Dictionary = RoadPieces.create("straight",at,direction,width)
++	piece.length = length
++	return piece
++
++func dense(count: int) -> Dictionary:
++	var doc: Dictionary = TrackDocument.create_blank()
++	doc.id = "append_density"
++	doc["automatic_scenery"] = false
++	# Give the fixtures identical grid extents at all three section counts.
++	doc.pieces.append(straight(Vector2(100,102),180.0,12.0))
++	for lane: int in range(8):
++		for slot: int in range(10):
++			if doc.pieces.size() >= count: return doc
++			doc.pieces.append(straight(Vector2(-85+17*slot,-85+22*lane),0.0,17.0))
++	return doc
++
++func comparison(label: String, before: Dictionary, additions: Array, expected_local: bool, measure: bool = false) -> void:
++	var after: Dictionary = before.duplicate(true)
++	after.pieces.append_array(additions)
++	check(TrackDocument.validate(before).is_empty() and TrackDocument.validate(after).is_empty(),label+" authored data is valid")
++	var seed: Dictionary = {"enabled":true,"measure_append":true}
++	var original: NativeTrack = TrackCompiler.compile(before,seed)
++	check(original != null,label+" prepares predecessor")
++	if original == null: return
++	var baseline_rows: Array[float] = []
++	var local_rows: Array[float] = []
++	var metrics: Dictionary = {}
++	for repetition: int in range(3 if measure else 1):
++		var full_cache: Dictionary = seed.duplicate(false)
++		full_cache.erase("section_partners") # Full section/raster miss with other caches warm.
++		var local_cache: Dictionary = seed.duplicate(false)
++		# Copy cache entry lists so all runs start from the same predecessor.
++		full_cache.prepared = seed.get("prepared",[]).duplicate()
++		local_cache.prepared = seed.get("prepared",[]).duplicate()
++		var started: int = Time.get_ticks_usec()
++		var baseline: NativeTrack = TrackCompiler.compile(after,full_cache)
++		baseline_rows.append((Time.get_ticks_usec()-started)/1000.0)
++		started = Time.get_ticks_usec()
++		var incremental: NativeTrack = TrackCompiler.compile(after,local_cache)
++		local_rows.append((Time.get_ticks_usec()-started)/1000.0)
++		metrics = local_cache.get("append_metrics",{})
++		check(metrics.get("local",false) == expected_local,label+" selects expected path")
++		check(baseline != null and incremental != null,label+" both paths compile")
++		if baseline == null or incremental == null: continue
++		check(full_cache.cells == local_cache.cells and full_cache.paint_exclusion == local_cache.paint_exclusion,label+" raw surfaces and exclusion match exactly")
++		check(PREPARED.fields(baseline) == PREPARED.fields(incremental),label+" final canonical track fields match")
++		check(baseline.get_meta("compiler_road_topology") == incremental.get_meta("compiler_road_topology"),label+" compiled endpoint topology matches")
++		if expected_local:
++			check(metrics.raster_cells < metrics.grid_cells and metrics.rebuilt_sections <= additions.size()+2,label+" work stays around changed sections")
++	print("ROAD_APPEND ",JSON.stringify({"case":label,"pieces":after.pieces.size(),"full_ms":baseline_rows,"incremental_ms":local_rows,"work":metrics}))
++
++func run() -> void:
++	if "--app" in OS.get_cmdline_user_args():
++		await app_scenario()
++		finish()
++		return
++	for count: int in [12,44,78]:
++		var doc: Dictionary = dense(count)
++		var end: Dictionary = RoadPieces.end_pose(doc.pieces[-1])
++		comparison("fixed grid "+str(count),doc,[straight(end.position,end.heading,12.0,14.0)],true,true)
++	var expanding: Dictionary = TrackDocument.create_blank()
++	expanding.pieces = [straight(Vector2(28,32),0.0,22.0,8.0)]
++	comparison("grow both axes",expanding,[straight(Vector2(50,32),37.0,58.0,16.0)],true)
++	var joined: Dictionary = dense(56)
++	var end: Dictionary = RoadPieces.end_pose(joined.pieces[-1])
++	comparison("two successive additions",joined,[straight(end.position,0.0,7.0,8.0),straight(end.position+Vector2(7,0),0.0,12.0,8.0)],true)
++	comparison("overlap replays previous roads",joined,[straight(Vector2(-50,-100),37.0,48.0,12.0)],true)
++	var material: Dictionary = straight(end.position,0.0,8.0)
++	material.surface = "gravel"
++	comparison("explicit materials use full raster",joined,[material],false)
++	var painted: Dictionary = joined.duplicate(true)
++	painted.paint = [{"surface":2,"mode":"free","shape":"round","width":6.0,"points":[[end.position.x,25.0],[end.position.x+12.0,25.0]],"protect_road":false},{"surface":3,"mode":"free","shape":"square","width":6.0,"points":[[end.position.x,30.0],[end.position.x+12.0,30.0]],"protect_road":true}]
++	comparison("protected and unprotected paint is replayed",painted,[straight(end.position,0.0,16.0)],true)
++	var paint_growth: Dictionary = expanding.duplicate(true)
++	paint_growth.paint = painted.paint
++	comparison("growth exposes previously clipped paint",paint_growth,[straight(Vector2(50,32),37.0,58.0,16.0)],false)
++	admission_limit()
++	finish()
++
++func admission_limit() -> void:
++	var canvas := EditorCanvas.new()
++	canvas.document = TrackDocument.create_blank()
++	for index: int in range(36):
++		canvas.document.pieces.append(straight(Vector2(-55,0),0.0,110.0))
++	canvas.ghost = straight(Vector2(-20,20),0.0,40.0)
++	canvas.confirm_piece()
++	check(canvas.document.pieces.size() == 37,"append accepts the existing exact 4000-metre limit")
++	canvas.ghost = straight(Vector2(-20,30),0.0,2.0)
++	canvas.confirm_piece()
++	check(canvas.document.pieces.size() == 37 and not canvas.ghost.is_empty(),"cached length rejects another piece over the limit")
++	canvas.document.pieces[0].length = 105.0
++	canvas.confirm_piece()
++	check(canvas.document.pieces.size() == 38 and canvas.ghost.is_empty(),"editing an earlier piece invalidates the cached length")
++	canvas.free()
++
++func finish() -> void:
++	print("INCREMENTAL_ROAD_APPEND: ",checks," checks, ",failures," failures")
++	quit(0 if failures == 0 else 1)
++
++func settled(app: Node, deadline_ms: int = 30000) -> bool:
++	var deadline: int = Time.get_ticks_msec()+deadline_ms
++	while Time.get_ticks_msec() < deadline:
++		if not app.editor_state.preview_busy() and not app.editor_commits.unsettled() and not app.editor_world._building and not app.editor_writes.unsettled(app.library,app.document.id) and app.canvas.native_preview != null:
++			return true
++		await process_frame
++	return false
++
++func capture(label: String) -> void:
++	if DisplayServer.get_name() == "headless": return
++	await RenderingServer.frame_post_draw
++	var folder: String = "res://../docs/evidence/editor-road-append/"+RenderingServer.get_current_rendering_method()
++	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
++	check(root.get_texture().get_image().save_png(folder.path_join(label+".png")) == OK,"captured "+label)
++
++func app_scenario() -> void:
++	OS.set_environment("BMT_API_URL","")
++	OS.set_environment("BMT_DEV_AUTH_KEY","")
++	root.size = Vector2i(1280,720)
++	var folder: String = "user://road_append_"+TrackLibrary.unique_id()
++	var app: Node = (load("res://core/app.tscn") as PackedScene).instantiate()
++	app.library = TrackLibrary.new(folder)
++	app.records = LocalRecords.new(folder.path_join("records.json"))
++	root.add_child(app)
++	var startup_deadline: int = Time.get_ticks_msec()+90000
++	while not app.startup_complete and Time.get_ticks_msec()<startup_deadline: await process_frame
++	check(app.startup_complete,"offline App opens")
++	var authored: Dictionary = dense(78)
++	app.document = authored
++	await app._show_screen("create")
++	var ready: bool = await settled(app)
++	check(ready,"initial 78-piece preview is ready")
++	if not ready: return
++	var canvas: EditorCanvas = app.canvas
++	var retained: NativeTrack = canvas.visual_preview
++	var before: Dictionary = app.document.duplicate(true)
++	var clicks: Array[float] = []
++	app.editor_raster_cache["measure_append"] = true
++	for index: int in range(3):
++		var end: Dictionary = RoadPieces.end_pose(app.document.pieces[-1])
++		canvas.choose_piece("straight",{"position":end.position,"heading":end.heading,"width":8.0})
++		canvas.ghost.length = 8.0
++		var point: Vector2 = canvas.piece_accept_rect(canvas.ghost).get_center()
++		var started: int = Time.get_ticks_usec()
++		for pressed: bool in [true,false]:
++			var touch := InputEventScreenTouch.new()
++			touch.index = 1; touch.position = point; touch.pressed = pressed
++			canvas._gui_input(touch)
++		clicks.append((Time.get_ticks_usec()-started)/1000.0)
++		check(app.document.pieces.size() == before.pieces.size()+index+1 and canvas.ghost.is_empty(),"each touch confirms one piece immediately")
++		check(canvas.pending_road_pieces().size() == index+1,"new pieces draw over the retained scene")
++		check(app.editor_state.preview_busy() and app.editor_preview_thread == null and canvas.visual_preview == retained,"rapid approvals keep the scene and coalesce the refresh")
++		check(app.test_button.disabled,"test waits for the version that includes pending roads")
++		if index < 2: await create_timer(0.10).timeout
++	await capture("pending-three-roads")
++	var began: int = Time.get_ticks_msec()
++	check(await settled(app),"latest compile, scene and recovery write finish")
++	var settled_ms: int = Time.get_ticks_msec()-began
++	var committed: Dictionary = app.document.duplicate(true)
++	var independent: NativeTrack = TrackCompiler.compile(committed)
++	check(PREPARED.fields(canvas.native_preview) == PREPARED.fields(independent),"latest collision and complete compiled fields match a fresh compile")
++	check(canvas.pending_road_pieces().is_empty() and canvas.visual_preview.metadata.creator_document.pieces == committed.pieces,"temporary roads retire only after the matching scene arrives")
++	check(app.library.load_wip(committed.id) == JSON.parse_string(JSON.stringify(committed)),"latest recovery file contains all accepted roads")
++	var metrics: Dictionary = app.editor_raster_cache.get("append_metrics",{})
++	check(metrics.get("local",false) and metrics.get("rebuilt_sections",0) == 4,"live compiler rebuilds only three additions and their neighbour")
++	print("ROAD_APPEND_APP ",JSON.stringify({"click_ms":clicks,"settled_from_capture_ms":settled_ms,"work":metrics}))
++	await capture("ready-three-roads")
++	app._undo()
++	check(await settled(app) and app.document.pieces == committed.pieces.slice(0,-1),"undo removes only the last addition")
++	app._redo()
++	check(await settled(app) and app.document == committed,"redo restores the exact document")
++	app.queue_free()
++	if is_instance_valid(GameSoundtrack.instance()): GameSoundtrack.instance().queue_free()
++	await create_timer(0.25).timeout
+diff --git a/game/tests/test_incremental_road_append.gd.uid b/game/tests/test_incremental_road_append.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..18391bde6ce722c82fb6e85c65c921358f52d737
+--- /dev/null
++++ b/game/tests/test_incremental_road_append.gd.uid
+@@ -0,0 +1 @@
++uid://c0xv5d2fkrh46

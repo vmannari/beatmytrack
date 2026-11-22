@@ -1,0 +1,150 @@
+extends "res://tests/test_editor_cohesion_2026_11_16.gd"
+## Actual offline App, native mouse navigation and canvas touch transactions.
+var measurements: Array = []
+
+func bounds() -> void:
+	super.bounds()
+	var dock: Control = app.root_ui.find_child("EditorToolDock",true,false)
+	var header: Control = app.root_ui.find_child("EditorTopBar",true,false)
+	var nav: Control = app.root_ui.find_child("EditorRail",true,false)
+	var rail: Control = app.root_ui.find_child("EditorRailPanel",true,false)
+	var content: Control = app.root_ui.find_child("EditorToolContent",true,false)
+	check(rail != null and rail.is_visible_in_tree(),"owner-preferred left category menu is visible")
+	check(header.position.x == dock.position.x and header.size.x == dock.size.x,"shelves share full-width margins")
+	check(header.size.y <= 56,"header stays compressed")
+	check(dock.get_global_rect().encloses(content.get_global_rect()),"context uses the full dock width")
+	check(rail.get_global_rect().position.y >= header.get_global_rect().end.y+8 and rail.get_global_rect().end.y <= dock.get_global_rect().position.y-8,"left category menu clears both shelves")
+	check(root.get_visible_rect().encloses(rail.get_global_rect()),"left category menu remains inside landscape")
+	for tab: Control in nav.get_children():
+		check(tab.size.x >= 48 and tab.size.y >= 48 and not tab.text.is_empty(),"category has a readable label and full touch target")
+	if not app.object_browser.visible:
+		var body: Control = dock.find_child("EditorDockBody",true,false)
+		check(absf(body.get_global_rect().get_center().x-content.get_global_rect().get_center().x) <= 1,"active actions centre in their context region")
+		for child: Control in body.get_children():
+			if child.is_visible_in_tree(): check(content.get_global_rect().encloses(child.get_global_rect()),"context stays within its region: "+str(child.name))
+		if app.canvas.mode == "paint":
+			check(dock.size.y <= 88,"default paint controls stay one compact row")
+			for child: Control in app.editor_context.get_children():
+				check((app.editor_context.get_parent() as Control).get_global_rect().encloses(child.get_global_rect()),"material is visible without horizontal hunting: "+child.text)
+		if app.canvas.mode in ["objects","place"]: check(dock.size.y <= 80,"object actions stay one compact row")
+		if app.object_controls_panel.is_visible_in_tree():
+			var property_scroll: Control = app.object_controls.get_parent()
+			for child: Control in app.object_controls.get_children():
+				if child.is_visible_in_tree(): check(property_scroll.get_global_rect().encloses(child.get_global_rect()),"primary object control is visible without scrolling: "+str(child.name))
+	else: check(dock.size.y <= 144,"temporary library uses two compact rows")
+	measurements.append({"size":str(root.size),"mode":app.canvas.mode,"library":app.object_browser.visible,"dock_height":dock.size.y,"context_width":content.size.x})
+
+func workflow_reviews() -> void:
+	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,540),Vector2i(1560,720),Vector2i(960,432)]:
+		root.size = dimensions; root.content_scale_size = dimensions
+		await fixture(); bounds(); await shot("01-road-"+str(dimensions.x)+"x"+str(dimensions.y))
+		await click_named("EditorSurface"); await frames(8); bounds()
+		await shot("02-surfaces-"+str(dimensions.x)+"x"+str(dimensions.y))
+		var modes: OptionButton = app.root_ui.find_child("SurfacePlacementModes",true,false)
+		check(modes.item_count == 3 and modes.get_item_text(modes.selected) == GameText.message("Free"),"one labelled selector exposes all paint modes")
+		await click_named("EditorObjects"); await frames(8); bounds()
+		check(app.object_browser.categories.item_count >= 4 and app.object_browser.categories.size.y >= 48,"one labelled category selector exposes available object families")
+		check(app.root_ui.find_child("EditorToolNavigation",true,false) == null,"category buttons are not duplicated in the bottom dock")
+		await shot("03-library-"+str(dimensions.x)+"x"+str(dimensions.y))
+		app.object_browser.choose("crate"); await frames(8); bounds()
+		check(not app.object_browser.visible and app.root_ui.find_child("ObjectPlaceMode",true,false) == null,"asset choice enters placement without a competing mode pair")
+		await shot("04-place-"+str(dimensions.x)+"x"+str(dimensions.y))
+		var unchanged: Dictionary = app.document.duplicate(true)
+		tap(app.canvas,app.canvas.to_screen(Vector2.ZERO)); await frames(8); bounds()
+		check(app.canvas.mode == "objects" and app.canvas.selected_object == 0 and app.document == unchanged,"occupied tap selects without duplicating")
+		check(app.editor_context.get_child_count() <= 4,"selection exposes only primary actions")
+		await shot("05-selection-"+str(dimensions.x)+"x"+str(dimensions.y))
+		await click_named("ObjectOptions"); await frames(5)
+		check(app.editor_tools_panel.size.x <= 64,"advanced object commands stay a thin icon strip")
+		for command: String in ["CopyObject","MultiSelectObjects","NextObject"]:
+			var icon: Control = app.root_ui.find_child("Strip_"+command,true,false)
+			check(icon != null and icon.is_visible_in_tree() and icon.size.y >= 48 and not icon.tooltip_text.is_empty(),"advanced object action remains reachable: "+command)
+		await shot("06-object-options-"+str(dimensions.x)+"x"+str(dimensions.y))
+		await key(KEY_ESCAPE)
+		check(not app.editor_tools_panel.visible and app.canvas.selected_object == 0 and app.document == unchanged,"Escape closes options without cancelling selection")
+		await click_named("ObjectOrientation"); await frames(5); await key(KEY_ESCAPE)
+		check(app.editor_object_property == "" and app.canvas.selected_object == 0 and app.document == unchanged,"Escape returns from adjustment without deselecting")
+		await click_named("EditorBrowseObjects"); await frames(5); await key(KEY_ESCAPE)
+		check(not app.object_browser.visible and app.canvas.selected_object == 0 and app.document == unchanged,"Escape closes the library without changing selection")
+		await click_named("ObjectSelectMode"); await frames(5)
+		check(app.canvas.mode == "objects" and app.canvas.selected_object == -1,"Done returns to idle selection")
+		tap(app.canvas,app.canvas.to_screen(Vector2(-10,6))); await frames(5)
+		check(app.document == unchanged,"idle selection cannot stamp empty ground")
+		bounds()
+
+func command_reviews() -> void:
+	root.size = Vector2i(960,540); root.content_scale_size = root.size
+	await fixture(); app._editor_category("objects"); app.object_browser.choose("crate"); await frames(5)
+	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO)); await frames(5)
+	var original: Dictionary = app.document.duplicate(true)
+	await click_named("ObjectOptions"); await click_named("Strip_CopyObject"); await settle()
+	check(app.document.objects.size() == original.objects.size()+1,"secondary Copy still creates exactly one object")
+	app._undo(); await settle(); check(app.document == original,"Copy is exactly reversible")
+	await fixture(); app._editor_category("paint"); await frames(5)
+	var modes: OptionButton = app.root_ui.find_child("SurfacePlacementModes",true,false)
+	modes.show_popup(); await frames(5); await shot("07-paint-mode-choices-960"); modes.get_popup().hide()
+	modes.select(1); modes.item_selected.emit(1); await frames(6)
+	check(app.canvas.paint_mode == "area" and app.root_ui.find_child("AreaConfirm",true,false) != null,"Area selection exposes point controls")
+	app.canvas.paint_points = [[0.0,0.0],[10.0,0.0],[5.0,10.0]]; app._build_editor_tools(); await frames(6)
+	bounds()
+	await shot("08-area-preview-960")
+	app.editor_map_panel.show(); await frames(5)
+	check(app.root_ui.find_child("Strip_ClearTrack",true,false).disabled,"whole-map Clear is unavailable during a preview")
+	app.editor_map_panel.hide(); await click_named("AreaCancel"); await frames(5)
+	check(app.canvas.paint_points.is_empty(),"Area Cancel clears only pending points")
+	check(app.root_ui.find_child("Strip_BrushClear",true,false) == null and app.root_ui.find_child("Strip_BrushRemovePoint",true,false) == null,"brush strip does not duplicate document or visible Area commands")
+	modes = app.root_ui.find_child("SurfacePlacementModes",true,false)
+	modes.select(2); modes.item_selected.emit(2); await frames(5)
+	check(app.canvas.paint_mode == "line","Line remains available")
+	app.canvas.cancel_gesture(); app._build_editor_tools(); await frames(5)
+	app.editor_map_panel.show(); await frames(6); await shot("09-document-options-960")
+	var unchanged: Dictionary = app.document.duplicate(true)
+	var history: int = app.history.size()
+	await click_named("Strip_ClearTrack"); await frames(5)
+	var dialog: ConfirmationDialog = app.root_ui.find_child("ClearMapConfirmation",true,false)
+	check(dialog != null and app.document == unchanged,"document Clear requires explicit confirmation")
+	dialog.canceled.emit(); await frames(5)
+	check(app.document == unchanged and app.history.size() == history,"Clear cancellation is exact")
+	app.editor_map_panel.show(); await click_named("Strip_ClearTrack"); await frames(5)
+	dialog = app.root_ui.find_child("ClearMapConfirmation",true,false); dialog.confirmed.emit(); await settle()
+	check(app.document.pieces.is_empty() and app.document.objects.is_empty() and app.history.size() == history+1,"confirmed Clear is one transaction")
+	app._undo(); await settle(); check(app.document == unchanged,"Undo restores the exact whole track")
+	await fixture(); app._editor_category("objects"); await frames(5)
+	for kind: String in ["barrier","container","speed_bump","jump"]:
+		app.object_browser.choose(kind); await frames(8); bounds()
+		await shot("10-place-"+kind+"-960")
+		if kind == "barrier":
+			var placement: OptionButton = app.root_ui.find_child("ObjectPlacement",true,false)
+			check(placement != null and placement.item_count == 4,"one labelled placement control retains Single, Line, Curve and Road edge")
+			placement.select(1); placement.item_selected.emit(1); await frames(5)
+			check(app.canvas.mode == "run" and app.canvas.run_shape == "line","placement choices still enter existing run construction")
+			tap(app.canvas,app.canvas.to_screen(Vector2(-10,6))); await frames(4)
+			await click_named("ObjectSelectMode"); await frames(4)
+			check(app.canvas.mode == "objects" and app.canvas.run_start == Vector2.INF and app.canvas.run_preview.is_empty(),"Done explicitly cancels an unfinished object run")
+			check(not app.editor_hint_active,"Done clears instructions for the run that just ended")
+	app._editor_category("road"); app.canvas.choose_piece("curve"); await frames(8); bounds()
+	await shot("11-road-preview-960")
+	await key(KEY_ESCAPE); await frames(5)
+	check(app.canvas.ghost.is_empty(),"canvas Escape still cancels a road preview after layers are closed")
+
+func run() -> void:
+	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-workflows-2026-11-17/"+RenderingServer.get_current_rendering_method())
+	DirAccess.make_dir_recursive_absolute(out)
+	OS.set_environment("BMT_API_URL",""); OS.set_environment("BMT_DEV_AUTH_KEY","")
+	root.size = Vector2i(1280,720); root.content_scale_size = root.size; root.gui_embed_subwindows = true
+	app = load("res://core/app.tscn").instantiate()
+	var storage: String = ProjectSettings.globalize_path("res://../build/editor-workflows-2026-11-17/"+str(OS.get_process_id()))
+	app.library = TrackLibrary.new(storage.path_join("tracks")); app.records = LocalRecords.new(storage.path_join("records.json")); app.cloud_root_override = storage.path_join("cloud")
+	root.add_child(app)
+	var deadline: int = Time.get_ticks_msec()+90000
+	while not app.startup_complete and Time.get_ticks_msec()<deadline: await process_frame
+	check(app.startup_complete,"isolated offline App starts")
+	if app.startup_complete:
+		await workflow_reviews(); await command_reviews(); await object_flow()
+	await settle(); app.queue_free(); await frames(8)
+	if is_instance_valid(GameSoundtrack.instance()): GameSoundtrack.instance().queue_free()
+	await frames(3); await create_timer(0.3).timeout
+	var file := FileAccess.open(out.path_join("report.json"),FileAccess.WRITE)
+	file.store_string(JSON.stringify({"checks":fixture_checks,"failures":fixture_failures,"renderer":RenderingServer.get_current_rendering_method(),"measurements":measurements},"\t")); file.close()
+	print("EDITOR_WORKFLOWS ",fixture_checks," checks / ",fixture_failures," failures")
+	quit(0 if fixture_failures == 0 else 1)

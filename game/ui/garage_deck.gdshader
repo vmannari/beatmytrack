@@ -4,7 +4,7 @@ uniform sampler2D reflection_image : source_color, filter_linear, repeat_disable
 uniform bool reflection_enabled = false;
 void fragment() {
 	ALBEDO = vec3(0.18,0.20,0.22);
-	ROUGHNESS = 0.30;
+	ROUGHNESS = 0.38;
 	METALLIC = 0.45;
 	if (reflection_enabled) {
 		vec2 uv = vec2(1.0-SCREEN_UV.x,SCREEN_UV.y);

@@ -1,5 +1,4 @@
 """Published-only race admission preserves exact historical ticket outcomes."""
-from dataclasses import replace
 
 import pytest
 from sqlalchemy import func, select
@@ -34,7 +33,7 @@ def count(session, table):
 
 
 def close_legacy(domain):
-    domain.app.state.settings = replace(domain.app.state.settings, local_drafts_only=True)
+    domain.app.state.historical_authoring = False
 
 
 def test_cached_private_ids_cannot_issue_creator_or_ordinary_tickets(domain):

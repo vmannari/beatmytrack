@@ -1,14 +1,11 @@
 extends RefCounted
 ## Aggregate limits for already domain-validated UI edits. Imports retain the
 ## complete TrackDocument validator; unfinished racing routes remain legal.
-static func error(document: Dictionary, field: String = "") -> String:
+static func error(document: Dictionary, field: String = "", road_length: float = -1.0) -> String:
 	if document.get("hidden_scenery",[]).size() > 256: return "Too many removed scenery trees."
 	if field.is_empty() or field == "pieces":
 		if document.pieces.size() > RoadPieces.MAX_PIECES: return "Use up to 96 road sections."
-		var length: float = 0.0
-		for piece: Dictionary in document.pieces:
-			var points: PackedVector2Array = RoadPieces.samples(piece)
-			for index: int in range(1,points.size()): length += points[index-1].distance_to(points[index])
+		var length: float = road_length if road_length >= 0.0 else section_length(document.pieces)
 		if length > 4000.0: return "Use up to 4000 metres of road sections."
 	if field.is_empty() or field == "paint":
 		if document.paint.size() > 256: return "Use up to 256 paint strokes; undo a stroke or start a new map."
@@ -29,7 +26,14 @@ static func error(document: Dictionary, field: String = "") -> String:
 			return "This creator track exceeds %d KB." % (TrackDocument.MAX_BYTES/1024)
 	return ""
 
-static func replacement(document: Dictionary, field: String, value: Variant) -> String:
+static func section_length(pieces: Array, prefix_length: float = 0.0) -> float:
+	var length: float = prefix_length
+	for piece: Dictionary in pieces:
+		var points: PackedVector2Array = RoadPieces.samples(piece)
+		for index: int in range(1,points.size()): length += points[index-1].distance_to(points[index])
+	return length
+
+static func replacement(document: Dictionary, field: String, value: Variant, road_length: float = -1.0) -> String:
 	var proposed: Dictionary = document.duplicate()
 	proposed[field] = value
-	return error(proposed,field)
+	return error(proposed,field,road_length)

@@ -7,7 +7,7 @@ func run() -> void:
 	glazing.use_baked = false
 	glazing.sheets.clear()
 	var trim: Material = VisualGeometry.material(Color("263039"))
-	for simple: bool in [false, true]:
+	for simple: bool in [true]:
 		var car := CarVisual.new()
 		car.simple_model = simple
 		car.body = Node3D.new()

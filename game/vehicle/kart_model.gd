@@ -211,6 +211,7 @@ static func _wheel(car: CarVisual, center: Vector3, trim: Material, metal: Mater
 	car.add_child(pivot)
 	var rubber := ShaderMaterial.new()
 	rubber.shader = preload("res://vehicle/kart_slick.gdshader")
+	rubber.set_shader_parameter("rubber_profile", preload("res://vehicle/surface_profiles/kart_slick.res"))
 	G.lathe(pivot,"SlickTyre",[Vector2(-0.135,0.12),Vector2(-0.137,0.175),Vector2(-0.129,0.202),Vector2(-0.105,0.217),Vector2(-0.076,0.22),Vector2(0.076,0.22),Vector2(0.105,0.217),Vector2(0.129,0.202),Vector2(0.137,0.175),Vector2(0.135,0.12)],rubber,s)
 	build_rims(car,pivot,side)
 	var bearing := VisualGeometry.cylinder(pivot,0.029,0.30,Vector3.ZERO,metal,true)

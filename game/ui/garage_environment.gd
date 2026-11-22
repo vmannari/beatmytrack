@@ -83,7 +83,7 @@ static func build(world: Node3D, car: CarVisual, thumbnail: bool, use_prepared: 
 	var shell := Node3D.new()
 	shell.name = "GarageArchitecture"
 	world.add_child(shell)
-	var wall: Material = GarageMaterials.finish("garagewall","26323b",0.03,0.82,0)
+	var wall: Material = GarageMaterials.finish("garagewall","26323b",0.03,0.82)
 	var inset := surface("inset", "141e27")
 	var steel := surface("steel", "414d54", 0.4, 0.7)
 	var edges := surface("edges", "657079", 0.5, 0.6)
@@ -112,8 +112,9 @@ static func build(world: Node3D, car: CarVisual, thumbnail: bool, use_prepared: 
 		box(roof, Vector3(0, 5.84, 0), Vector3(21.2, 0.12, 18), inset)
 		# Recessed sectional door, inset reveals, runners, bottom gasket and handle.
 		box(shell, Vector3(0, 2.4, 8.79), Vector3(8.8, 4.8, 0.12), inset)
+		var shutter: Material = GarageMaterials.finish("shuttersteel","414d54",0.35,0.59,1)
 		for index: int in range(20):
-			box(shell, Vector3(0, 0.12 + index * 0.225, 8.67), Vector3(8.25, 0.203, 0.08), GarageMaterials.finish("shuttersteel","414d54",0.35,0.59,1))
+			box(shell, Vector3(0, 0.12 + index * 0.225, 8.67), Vector3(8.25, 0.203, 0.08), shutter)
 			box(shell, Vector3(0, 0.195 + index * 0.225, 8.615), Vector3(8.25, 0.016, 0.012), edges)
 		for x: float in [-4.3, 4.3]:
 			box(shell, Vector3(x, 2.4, 8.55), Vector3(0.10, 4.8, 0.22), edges)
@@ -141,10 +142,10 @@ static func build(world: Node3D, car: CarVisual, thumbnail: bool, use_prepared: 
 		_set_owner(shell, shell)
 		var prepared := PackedScene.new()
 		if prepared.pack(shell) == OK: architecture_scene = prepared
-	build_lighting(world, thumbnail)
+	build_lighting(world, thumbnail, false, true)
 	return build_pedestal(world, car)
 
-static func build_lighting(world: Node3D, thumbnail: bool, transparent: bool = false) -> WorldEnvironment:
+static func build_lighting(world: Node3D, thumbnail: bool, transparent: bool = false, workshop: bool = false) -> WorldEnvironment:
 	var environment := WorldEnvironment.new()
 	environment.name = "GarageEnvironment"
 	environment.environment = Environment.new()
@@ -186,6 +187,16 @@ static func build_lighting(world: Node3D, thumbnail: bool, transparent: bool = f
 	rim.spot_angle = 54
 	world.add_child(rim)
 	rim.look_at(Vector3(0, 0.8, 0))
+	if workshop:
+		# Rake the light across the car from the camera side. A weaker,
+		# cooler fill keeps the far wheels and the workbench out of silhouette.
+		key.rotation_degrees = Vector3(-34, -118, 0)
+		key.light_color = Color("f8efe2")
+		key.light_energy = 0.68
+		key.light_specular = 0.46
+		fill.rotation_degrees = Vector3(-24, 46, 0)
+		fill.light_energy = 0.22
+		environment.environment.ambient_light_energy = 0.38
 	return environment
 
 static func build_pedestal(world: Node3D, car: CarVisual) -> Node3D:

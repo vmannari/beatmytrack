@@ -1,0 +1,453 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 926088e9f597b2253067a8c538b56755a4f4cf0d..c8ecafe9ecbe1c87d0f9286f0a4e8e5d5a371dca 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-ROAD-CONSTRUCTION -->
++## Local road construction refresh (2026-11-19)
++
++RC01–RC03 derive dirty road tiles from changed footprints and joins, filter road sources before generating their geometry, and prepare roads alongside terrain. The 81-piece desktop test prepares 28 sources and settles in 2.32 s, down from 4.25 s in Compatibility. Exact road meshes pass in three biomes, running editor 24/0 per desktop renderer, road-tile regression 809/0, compile 109/0, workflow 253/0 and parser 608/0. Physical Android testing remains pending. [Measurements and validation](docs/EDITOR_ROAD_CONSTRUCTION.md).
++<!-- /EDITOR-ROAD-CONSTRUCTION -->
++
+ <!-- SINGLE-CAR-TIER-20261119 -->
+ ## One racing model per car (2026-11-19)
+ The Garage and race now share one model tier across all six cars. Full-detail stock models, kits and separate Garage references have been removed. Super Rally falls from 37,834 to 32,024 stock triangles (15.36%). The other five racing counts are unchanged. Tests cover all fitted kits and both desktop renderers. [Model counts, surface measurements and comparison](docs/SINGLE_CAR_TIER.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index 6086e1f84d535ca8a5a54c4f3f8e9148aba17ad4..cb76ff7589e5fcd3265b932bff7e46e3b4ae7379 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-ROAD-CONSTRUCTION -->
++## Local road construction refresh (2026-11-19)
++
++RC01–RC03 derive dirty road tiles from changed footprints and joins, filter road sources before generating their geometry, and prepare roads alongside terrain. The 81-piece desktop test prepares 28 sources and settles in 2.32 s, down from 4.25 s in Compatibility. Exact road meshes pass in three biomes, running editor 24/0 per desktop renderer, road-tile regression 809/0, compile 109/0, workflow 253/0 and parser 608/0. Physical Android testing remains pending. [Measurements and validation](docs/EDITOR_ROAD_CONSTRUCTION.md).
++<!-- /EDITOR-ROAD-CONSTRUCTION -->
++
+ <!-- SINGLE-CAR-TIER-20261119 -->
+ ## One racing model per car (2026-11-19)
+ The Garage and race now share one model tier across all six cars. Full-detail stock models, kits and separate Garage references have been removed. Super Rally falls from 37,834 to 32,024 stock triangles (15.36%). The other five racing counts are unchanged. Tests cover all fitted kits and both desktop renderers. [Model counts, surface measurements and comparison](docs/SINGLE_CAR_TIER.md).
+diff --git a/docs/EDITOR_ROAD_CONSTRUCTION.md b/docs/EDITOR_ROAD_CONSTRUCTION.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..17ed24230b3248b89dcd503d8d585082959930fc
+--- /dev/null
++++ b/docs/EDITOR_ROAD_CONSTRUCTION.md
+@@ -0,0 +1,53 @@
++# Local road construction refresh
++
++| ID | Change |
++|---|---|
++| RC01 | Derive dirty tiles for an append from the old and new road footprints, endpoint partner changes, and nearby sections whose exposed kerbs can change. |
++| RC02 | Prepare the sections that can contribute to dirty tiles and the sections that can cut those triangles. Reuse the existing planner, clipping, tile meshes, and scene swap. |
++| RC03 | Prepare road meshes while the editor builds the terrain layer. Share the exact ground support and cancel work when its staging node leaves the scene. |
++
++The 81-piece desktop stress case showed that most of the detailed refresh happened after the incremental raster finished. On Compatibility the detailed road phase took 2.63 seconds. Terrain and features took another 0.55 seconds. The old dirty-tile path applied its filter after preparing or replaying the geometry of every source piece.
++
++The new path keeps the placed road in the canvas immediately. The editor calculates which road sections can affect the edited area, prepares their existing visual components in document order, and keeps installed tiles outside that area. Geometry with a possible overlap remains in the clipping input even where its own triangles sit outside the edited tiles. Terrain and the road worker can run concurrently. The same worker still assembles the exact kerbs, asphalt, shoulders and markings.
++
++The tighter tile bounds apply to append-only updates in Pine, Storm and Night City with supported modular pieces. Folded outlines use the conservative existing tile plan. Bridges, splines, Desert, Winter, and edits that change the authored ground layers retain their existing preparation paths. Test Drive, persistence and publishing use the existing canonical track data and validation. The established endpoint picker and confirm workflow continue to use the same inputs.
++
++## Validation
++
++| Actual editor run | Until the latest scene and recovery file were current | Road stage after terrain | Source pieces |
++|---|---|---|---|
++| Compatibility before | 4.25 s | 2.63 s | 81 / 81 |
++| Compatibility after | 2.32 s | 0.67 s | 28 / 81 |
++| Desktop Mobile after | 2.57 s | 0.83 s | 28 / 81 |
++
++The app test confirms three pieces on a 78-piece draft, checks the immediate canvas updates, and measures from the final pending screenshot until the latest compiled scene and recovery file are ready. The paired Compatibility run took 45.4% less wall time. The recorded road phase includes GPU installation and, after the change, overlaps CPU work with terrain, so its values represent time spent waiting in that phase. Native confirmation calls took 22.4–25.4 ms in those runs. These isolated samples measure the desktop stress fixture.
++
++| Exact geometry case | Source pieces | Edited tiles | Updated mesh sections / full build |
++|---|---|---|---|
++| Pine | 28 / 81 | 8 | 30 / 150 |
++| Storm | 28 / 81 | 8 | 37 / 187 |
++| Night City | 28 / 81 | 8 | 125 / 675 |
++
++Each of these three 81-piece fixtures contains an appended straight, attached curve and a crossing. The complete mesh keys for the retained tiles plus the patch equal those for a fresh planning build. Both final desktop captures are byte-identical to their corresponding ready captures from the preceding road-placement pass at 1280 × 720.
++
++- 18 focused mesh checks, 809 existing road-tile regression checks, and 109 compile and road-admission checks passed.
++- 24 real editor checks passed on each desktop renderer, including immediate placement, scene and recovery state, Undo and Redo.
++- 253 workflow checks passed, including two Test Drive entries. The first workflow run reported a rendering-instance shutdown leak after its passing assertions. A fresh verbose repeat and the task-start control exited cleanly. All 608 production scripts parsed.
++- A first candidate used the older wider dirty bounds and prepared 51 of 81 pieces in the actual editor. Its logs remain with the final evidence. The complete legacy T01?T04 run reports the same three handle positions and early editor-world access with the task-start scripts. The unchanged geometry section passed all 809 checks when run directly.
++
++The editor still runs remaining full-track compile and presentation stages after a burst. Cases outside the tighter road tile plan can take longer. The two desktop renderer tests use disposable local roots. Physical Android testing was not performed.
++
++[Compatibility during placement](evidence/editor-road-construction/gl_compatibility/pending-three-roads.png) · [Compatibility ready](evidence/editor-road-construction/gl_compatibility/ready-three-roads.png) · [Desktop Mobile during placement](evidence/editor-road-construction/mobile/pending-three-roads.png) · [Desktop Mobile ready](evidence/editor-road-construction/mobile/ready-three-roads.png)
++
++### Files and commands
++
++Road tile planning lives in `game/editor/road_update.gd`. Mesh sources are selected in `game/track/creator_road_geometry.gd`, and the editor starts the owned preparation job in `game/track/native_track_visual.gd`. The worker and support changes are in `game/editor/road_preparation.gd` and `road_preparation_job.gd`. The regression uses `game/tests/test_incremental_road_append.gd`.
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_incremental_road_append.gd -TestArgument --geometry-construction
++powershell -NoProfile -ExecutionPolicy Bypass -File .tmp/editor-road-construction/validate.ps1
++```
++
++The validation runner invokes the same `TestScript` action for the app scenario on both renderers using `--app --profile-construction --check-construction`, and for `test_editor_t01_t04.gd`, `test_incremental_road_append.gd`, `test_editor_workflow.gd` and `test_editor_shipping_parse.gd`. The before timing control used the instrumentation with no construction optimizations enabled. The legacy geometry-only run invokes the original geometry function through `.tmp/editor-road-construction/road-tile-regression.gd` with the pinned engine. The complete legacy control ran in a private project containing the six task-start files.
++
++[Raw desktop and headless logs](evidence/editor-road-construction) · [Measurement receipt](evidence/editor-road-construction/report.json) · [Reversible source patch](evidence/editor-road-construction/source.patch) · [Checkpoint receipt](evidence/editor-road-construction/source-checkpoint.json)
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index e0a566a5b11a506e44563beae347cdda06bffe55..c32ea01bc26d2402d53f6b8ec830486fedee3a65 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-ROAD-CONSTRUCTION -->
++## Local road construction refresh (2026-11-19)
++
++RC01–RC03 derive dirty road tiles from changed footprints and joins, filter road sources before generating their geometry, and prepare roads alongside terrain. The 81-piece desktop test prepares 28 sources and settles in 2.32 s, down from 4.25 s in Compatibility. Exact road meshes pass in three biomes, running editor 24/0 per desktop renderer, road-tile regression 809/0, compile 109/0, workflow 253/0 and parser 608/0. Physical Android testing remains pending. [Measurements and validation](EDITOR_ROAD_CONSTRUCTION.md).
++<!-- /EDITOR-ROAD-CONSTRUCTION -->
++
+ <!-- SINGLE-CAR-TIER-20261119 -->
+ ## One racing model per car (2026-11-19)
+ The Garage and race now share one model tier across all six cars. Full-detail stock models, kits and separate Garage references have been removed. Super Rally falls from 37,834 to 32,024 stock triangles (15.36%). The other five racing counts are unchanged. Tests cover all fitted kits and both desktop renderers. [Model counts, surface measurements and comparison](SINGLE_CAR_TIER.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index 1e6343ba1fdbe0f94e06f4920423f6a4d42a62b2..b8ff9f315389635871c5687e36be5a06adad8b6c 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-ROAD-CONSTRUCTION -->
++## Local road construction refresh (2026-11-19)
++
++RC01–RC03 derive dirty road tiles from changed footprints and joins, filter road sources before generating their geometry, and prepare roads alongside terrain. The 81-piece desktop test prepares 28 sources and settles in 2.32 s, down from 4.25 s in Compatibility. Exact road meshes pass in three biomes, running editor 24/0 per desktop renderer, road-tile regression 809/0, compile 109/0, workflow 253/0 and parser 608/0. Physical Android testing remains pending. [Measurements and validation](EDITOR_ROAD_CONSTRUCTION.md).
++<!-- /EDITOR-ROAD-CONSTRUCTION -->
++
+ <!-- EDITOR-INCREMENTAL-ROAD-APPEND -->
+ ## Incremental road placement (2026-11-19)
+ 
+diff --git a/game/editor/road_preparation.gd b/game/editor/road_preparation.gd
+index 504526775d1497a94e9147f7e34d384e3a990113..ee517cd6a89f70cb159640b519b76e7c9057ad0b 100644
+--- a/game/editor/road_preparation.gd
++++ b/game/editor/road_preparation.gd
+@@ -145,6 +145,7 @@ static func prepare(track: NativeTrack, force: bool = false, cached_only: bool =
+ 			parts.append(section)
+ 	var packet: Dictionary = {"key":key,"parts":parts,"metadata":metadata,"section_hits":builder.road_sections.hits,"section_misses":builder.road_sections.misses,"reused":builder.road_sections.reused.duplicate(),"rebuilt":builder.road_sections.rebuilt.duplicate()}
+ 	if update.has("tiles"): packet["dirty_tiles"] = update.tiles
++	if builder.has_meta("editor_source_pieces"): packet["source_pieces"] = builder.get_meta("editor_source_pieces")
+ 	var size: int = 0
+ 	for part: Dictionary in packet.parts:
+ 		var arrays: Array = part.arrays
+@@ -247,8 +248,8 @@ static func run(cancelled: Callable, track: NativeTrack, prepared: Dictionary =
+ 	packet.receipt = receipt
+ 	return packet
+ 
+-static func run_editor(cancelled: Callable, track: NativeTrack, previous: NativeTrack = null) -> Dictionary:
+-	return with_winter_cover(prepare(track,true,false,cancelled,true,preload("res://editor/road_update.gd").plan(previous,track)),track,cancelled)
++static func run_editor(cancelled: Callable, track: NativeTrack, previous: NativeTrack = null, support: RefCounted = null) -> Dictionary:
++	return with_winter_cover(prepare(track,true,false,cancelled,true,preload("res://editor/road_update.gd").plan(previous,track),"",support),track,cancelled)
+ 
+ static func with_winter_cover(packet: Dictionary, track: NativeTrack, cancelled: Callable) -> Dictionary:
+ 	if track.metadata.get("theme","pine") != "winter" or (cancelled.is_valid() and cancelled.call()): return packet
+diff --git a/game/editor/road_preparation_job.gd b/game/editor/road_preparation_job.gd
+index d07e151b7d9a449aa8b16ed4af7d5e3e52bcfcb0..66d81328c223bf6b59bb77c006a25f31d7fd86c2 100644
+--- a/game/editor/road_preparation_job.gd
++++ b/game/editor/road_preparation_job.gd
+@@ -1,6 +1,9 @@
+ extends RefCounted
+-static func start(track: NativeTrack, owner_tree: SceneTree, planning: bool = false, previous: NativeTrack = null, support: RefCounted = null, relief: RefCounted = null) -> RefCounted:
++static func start(track: NativeTrack, owner_tree: SceneTree, planning: bool = false, previous: NativeTrack = null, support: RefCounted = null, relief: RefCounted = null, owner: Node = null) -> RefCounted:
+ 	var lookup: Dictionary = {}
+ 	var prepared: Dictionary = preload("res://editor/road_preparation.gd").prepare_worker(track,planning,lookup)
+-	if planning: return preload("res://editor/work_job.gd").start(preload("res://editor/road_preparation.gd").run_editor.bind(track,previous),owner_tree)
++	if planning:
++		var worker: Callable = preload("res://editor/road_preparation.gd").run_editor.bind(track,previous,support)
++		var jobs = preload("res://editor/work_job.gd")
++		return jobs.start_owned(worker,owner) if owner != null else jobs.start(worker,owner_tree)
+ 	return preload("res://editor/work_job.gd").start(preload("res://editor/road_preparation.gd").run.bind(track,prepared,str(lookup.get("miss_key","")),support,relief.fork_field() if relief != null and prepared.is_empty() else null),owner_tree)
+diff --git a/game/editor/road_update.gd b/game/editor/road_update.gd
+index 36df03583a79245393e517e9783d4749a2c06296..ed4a252120e430ee50e1e4b44c4c12b265686c7a 100644
+--- a/game/editor/road_update.gd
++++ b/game/editor/road_update.gd
+@@ -1,6 +1,7 @@
+ extends RefCounted
+ ## Conservative editor-only dirty tiles. Race geometry never uses this path.
+ const TILE: float = 32.0
++const VISUAL_REACH: float = 6.0
+ 
+ static func plan(before: NativeTrack, after: NativeTrack) -> Dictionary:
+ 	if before == null or before.cell_size != after.cell_size: return {}
+@@ -17,6 +18,9 @@ static func plan(before: NativeTrack, after: NativeTrack) -> Dictionary:
+ 	for piece: Dictionary in old.pieces+next.pieces:
+ 		if piece.kind in ["bridge","spline"]: return {}
+ 		maximum_width = maxf(maximum_width,maxf(RoadPieces.endpoint_width(piece,0),RoadPieces.endpoint_width(piece,1)))
++	if old.pieces.size() < next.pieces.size() and old.pieces == next.pieces.slice(0,old.pieces.size()):
++		var appended: Dictionary = _append_tiles(before,after,old.pieces,next.pieces)
++		if not appended.is_empty(): return appended
+ 	var tiles: Dictionary = {}
+ 	var changed_bounds: Array[Rect2] = []
+ 	var prefix: int = 0
+@@ -38,6 +42,42 @@ static func plan(before: NativeTrack, after: NativeTrack) -> Dictionary:
+ 			if changed.intersects(bounds): add_bounds(tiles,bounds); break
+ 	return {"tiles":tiles,"tile_size":TILE}
+ 
++static func _append_tiles(before: NativeTrack, after: NativeTrack, old: Array, next: Array) -> Dictionary:
++	var previous: Dictionary = RoadPieces.topology_for(before,old)
++	var current: Dictionary = RoadPieces.topology_for(after,next)
++	var changed: PackedInt32Array = PackedInt32Array()
++	for index: int in range(next.size()):
++		var mouth: int = index*2
++		if index >= old.size() or previous.partners[mouth] != current.partners[mouth] or previous.partners[mouth+1] != current.partners[mouth+1]:
++			changed.append(index)
++	var old_bounds: Array[Rect2] = _outline_bounds(old,previous)
++	var new_bounds: Array[Rect2] = _outline_bounds(next,current)
++	if old_bounds.size() != old.size() or new_bounds.size() != next.size(): return {}
++	var footprints: Array[Rect2] = []
++	var tiles: Dictionary = {}
++	for index: int in changed:
++		footprints.append(new_bounds[index])
++		if index < old_bounds.size(): footprints.append(old_bounds[index])
++	for footprint: Rect2 in footprints: add_bounds(tiles,footprint)
++	# Nearby contours can acquire or lose an exposed edge. Include their whole
++	# piece because normalized kerb coordinates follow each exposed run.
++	for area: Rect2 in old_bounds+new_bounds:
++		for footprint: Rect2 in footprints:
++			if not area.intersects(footprint,true): continue
++			add_bounds(tiles,area)
++			break
++	return {"tiles":tiles,"tile_size":TILE}
++
++static func _outline_bounds(pieces: Array, topology: Dictionary) -> Array[Rect2]:
++	var bounds: Array[Rect2] = []
++	for index: int in range(pieces.size()):
++		if VisualRoadJoin._base_shape(pieces,index,0.0,topology).swept: return []
++		var polygon: PackedVector2Array = RoadPieces.section_outline(pieces,index,0.0,topology)
++		var area := Rect2(polygon[0],Vector2.ZERO)
++		for point: Vector2 in polygon: area = area.expand(point)
++		bounds.append(area.grow(VISUAL_REACH))
++	return bounds
++
+ static func piece_bounds(piece: Dictionary) -> Rect2:
+ 	var points: PackedVector2Array = RoadPieces.samples(piece)
+ 	var bounds := Rect2(points[0],Vector2.ZERO)
+@@ -63,6 +103,25 @@ static func intersects(bounds: Rect2, tiles: Dictionary) -> bool:
+ 			if tiles.has(Vector2i(x,y)): return true
+ 	return false
+ 
++static func source_pieces(outlines: Array[Dictionary], tiles: Dictionary) -> Dictionary:
++	# Non-folded outlines bound the joined contour. The inset reaches 0.8 m,
++	# corner rounding and fairing reach up to 1.26 m, and the shoulder miter
++	# reaches at most 3.3 m. The 1.8 m skirt uses the round join.
++	var bounds = preload("res://editor/spatial_bounds.gd").new()
++	for outline: Dictionary in outlines:
++		bounds.add(outline.bounds.grow(VISUAL_REACH))
++	var included: Dictionary = {}
++	for index: int in range(outlines.size()):
++		var source: Rect2 = bounds.bounds[index]
++		if not intersects(source,tiles): continue
++		included[outlines[index].index] = true
++		# A triangle that contributes to a tile can extend well beyond it.
++		# Keep every possible cutter of that piece, in the original order.
++		for candidate: int in bounds.query(source):
++			if source.intersects(bounds.bounds[candidate],true):
++				included[outlines[candidate].index] = true
++	return included
++
+ static func subset(clipping: RefCounted, tiles: Dictionary) -> PackedInt32Array:
+ 	# Include every cutter of every target triangle, in original order. Rivals
+ 	# outside the tile cannot produce output in it, but still clip its edges.
+diff --git a/game/tests/test_incremental_road_append.gd b/game/tests/test_incremental_road_append.gd
+index 636ab2e159fafc279dd2019da885e796a7f7feb6..93f0fe73de203051b5d03076455c8585d7e8c63b 100644
+--- a/game/tests/test_incremental_road_append.gd
++++ b/game/tests/test_incremental_road_append.gd
+@@ -1,6 +1,7 @@
+ extends SceneTree
+ 
+ const PREPARED = preload("res://editor/prepared_track_cache.gd")
++const ROAD_PREPARATION = preload("res://editor/road_preparation.gd")
+ var checks: int = 0
+ var failures: int = 0
+ 
+@@ -70,6 +71,10 @@ func run() -> void:
+ 		await app_scenario()
+ 		finish()
+ 		return
++	if "--geometry-construction" in OS.get_cmdline_user_args():
++		construction_geometry()
++		finish()
++		return
+ 	for count: int in [12,44,78]:
+ 		var doc: Dictionary = dense(count)
+ 		var end: Dictionary = RoadPieces.end_pose(doc.pieces[-1])
+@@ -93,6 +98,41 @@ func run() -> void:
+ 	admission_limit()
+ 	finish()
+ 
++func mesh_keys(packet: Dictionary, excluded_tiles: Dictionary = {}) -> Array[String]:
++	var keys: Array[String] = []
++	for part: Dictionary in packet.parts:
++		if not excluded_tiles.has(part.tile): keys.append(part.mesh_key)
++	keys.sort()
++	return keys
++
++func construction_geometry() -> void:
++	for theme: String in ["pine","storm","night_city"]:
++		var doc: Dictionary = dense(78)
++		doc.theme = theme
++		var before: NativeTrack = TrackCompiler.compile(doc)
++		check(before != null,theme+" fixture compiles")
++		if before == null: continue
++		var unchanged: Dictionary = ROAD_PREPARATION.run_editor(Callable(),before)
++		doc = doc.duplicate(true)
++		var tip: Dictionary = RoadPieces.end_pose(doc.pieces[-1])
++		var straight_piece: Dictionary = straight(tip.position,tip.heading,8.0)
++		var turn: Dictionary = RoadPieces.create("curve",RoadPieces.end_pose(straight_piece).position,tip.heading,8.0)
++		var crossing: Dictionary = straight(Vector2(31,45),75.0,42.0)
++		doc.pieces.append_array([straight_piece,turn,crossing])
++		var after: NativeTrack = TrackCompiler.compile(doc)
++		check(after != null,theme+" additions compile")
++		if after == null: continue
++		var partial: Dictionary = ROAD_PREPARATION.run_editor(Callable(),after,before)
++		var full: Dictionary = ROAD_PREPARATION.run_editor(Callable(),after)
++		check(partial.has("dirty_tiles") and not partial.parts.is_empty(),theme+" uses an incremental road packet")
++		check(partial.get("source_pieces",doc.pieces.size()) < doc.pieces.size(),theme+" skips preparing distant pieces")
++		var retained: Array[String] = mesh_keys(unchanged,partial.get("dirty_tiles",{}))
++		check(not retained.is_empty(),theme+" keeps existing mesh tiles")
++		retained.append_array(mesh_keys(partial))
++		retained.sort()
++		check(retained == mesh_keys(full),theme+" retains exact complete geometry with joins and crossings")
++		print("CONSTRUCTION_GEOMETRY ",JSON.stringify({"theme":theme,"sources":partial.get("source_pieces"),"document_pieces":doc.pieces.size(),"dirty_tiles":partial.get("dirty_tiles",{}).size(),"full_meshes":full.parts.size(),"patch_meshes":partial.parts.size()}))
++
+ func admission_limit() -> void:
+ 	var canvas := EditorCanvas.new()
+ 	canvas.document = TrackDocument.create_blank()
+@@ -125,6 +165,8 @@ func capture(label: String) -> void:
+ 	if DisplayServer.get_name() == "headless": return
+ 	await RenderingServer.frame_post_draw
+ 	var folder: String = "res://../docs/evidence/editor-road-append/"+RenderingServer.get_current_rendering_method()
++	if "--profile-construction" in OS.get_cmdline_user_args():
++		folder = "res://../docs/evidence/editor-road-construction/"+RenderingServer.get_current_rendering_method()
+ 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+ 	check(root.get_texture().get_image().save_png(folder.path_join(label+".png")) == OK,"captured "+label)
+ 
+@@ -179,6 +221,11 @@ func app_scenario() -> void:
+ 	var metrics: Dictionary = app.editor_raster_cache.get("append_metrics",{})
+ 	check(metrics.get("local",false) and metrics.get("rebuilt_sections",0) == 4,"live compiler rebuilds only three additions and their neighbour")
+ 	print("ROAD_APPEND_APP ",JSON.stringify({"click_ms":clicks,"settled_from_capture_ms":settled_ms,"work":metrics}))
++	if "--profile-construction" in OS.get_cmdline_user_args():
++		var refresh: Dictionary = app.editor_world.visual.build_costs.get("editor_refresh",{})
++		print("EDITOR_REFRESH ",JSON.stringify(refresh))
++		if "--check-construction" in OS.get_cmdline_user_args():
++			check(int(refresh.get("road_source_pieces",committed.pieces.size())) < committed.pieces.size(),"the running editor skips distant pieces")
+ 	await capture("ready-three-roads")
+ 	app._undo()
+ 	check(await settled(app) and app.document.pieces == committed.pieces.slice(0,-1),"undo removes only the last addition")
+diff --git a/game/track/creator_road_geometry.gd b/game/track/creator_road_geometry.gd
+index c2e7555f036bf3ed92336435b3567b92e3a4244b..7da8857d7e4a9dd3e04b682850c735dbddf6205c 100644
+--- a/game/track/creator_road_geometry.gd
++++ b/game/track/creator_road_geometry.gd
+@@ -68,6 +68,9 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
+ 			outlines.append({"index":index,"polygon":polygon,"bounds":bounds,"hole":swept and Geometry2D.is_polygon_clockwise(polygon)})
+ 	if union_road: desert_road_union.configure(pieces,outlines,desert_phases)
+ 	if road_sections != null:
++		var local_sources: bool = editor_road_update.has("tiles") and not true in topology.get("visual_folded",{}).values()
++		var sources: Dictionary = preload("res://editor/road_update.gd").source_pieces(outlines,editor_road_update.tiles) if local_sources else {}
++		if local_sources: set_meta("editor_source_pieces",sources.size())
+ 		shoulder_mesh.section_cache = road_sections
+ 		desert_road_union.clipping.section_cache = road_sections
+ 		fringe_mesh.clipping.section_cache = road_sections
+@@ -76,6 +79,7 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
+ 		for index: int in range(pieces.size()):
+ 			if _cpu_cancelled(): return
+ 			if pieces[index].kind == "bridge": continue
++			if local_sources and not sources.has(index): continue
+ 			var piece_data: Dictionary = await preload("res://editor/road_piece_work.gd").prepare(self,track,index,ctx)
+ 			if piece_data.is_empty(): return
+ 			for i: int in range(destination.size()): preload("res://editor/road_sections.gd").append_arrays(destination[i],piece_data.streams[i])
+diff --git a/game/track/native_track_visual.gd b/game/track/native_track_visual.gd
+index 4a224de5e8de4cb031058652051440d202420def..f586e44aec4b88402eef2cd7355d2317e913955e 100644
+--- a/game/track/native_track_visual.gd
++++ b/game/track/native_track_visual.gd
+@@ -43,6 +43,7 @@ const NIGHT_ROAD_GROUP_SIZE: float = 16.0
+ 
+ var editor_previous_track: NativeTrack
+ var editor_dirty_tiles: Dictionary = {}
++var _editor_road_job: RefCounted
+ var editor_objects: NativeTrackVisual
+ var editor_cover: NativeTrackVisual
+ var editor_scenery: NativeTrackVisual
+@@ -228,9 +229,12 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
+ 	stage._menu_slices = true; stage._slice_started = Time.get_ticks_usec()
+ 	stage.theme_id = theme_id; stage.colors = colors
+ 	stage.editor_previous_track = before
++	stage.profile_build = profile_build
+ 	stage.build_current = build_current
+ 	stage.set_meta("editor_transient",true)
+ 	stage.hide(); add_child(stage)
++	var timings: Dictionary = {}
++	var phase_started: int = Time.get_ticks_usec() if profile_build else 0
+ 	for child: Node in get_children():
+ 		if child is MeshInstance3D and child.get_meta("editor_layer","") == "road" and child.mesh != null:
+ 			stage.reusable_road_meshes[child.mesh.get_meta("editor_section_key","")] = child.mesh
+@@ -241,21 +245,37 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
+ 	if not _build_is_current(): stage.queue_free(); return false
+ 	var bridge: BridgePresentation = job.result
+ 	if bridge == null: stage.queue_free(); return false
++	if profile_build:
++		timings.support_ms = (Time.get_ticks_usec()-phase_started)/1000.0
++		phase_started = Time.get_ticks_usec()
+ 	stage.ground_support = bridge.road_surface
++	var document: Dictionary = track.metadata.get("creator_document",{})
++	if stage.prepare_editor_roads and not document.get("pieces",[]).is_empty() and track.editor_roads.get("parts",[]).is_empty():
++		stage._editor_road_job = stage._start_editor_road_job(track)
+ 	var first: int = stage.get_child_count()
+ 	await stage._build_terrain(track); stage._tag_editor_children(first,"terrain")
++	if profile_build:
++		timings.terrain_ms = (Time.get_ticks_usec()-phase_started)/1000.0
++		phase_started = Time.get_ticks_usec()
+ 	if not _build_is_current(): stage.queue_free(); return false
+ 	first = stage.get_child_count()
+ 	await stage._build_creator_roads(track)
+ 	if not _build_is_current(): stage.queue_free(); return false
+ 	if track.metadata.get("creator_document",{}).get("pieces",[]).is_empty(): await stage._build_kerbs(track)
+ 	stage._tag_editor_children(first,"road")
++	if profile_build:
++		timings.roads_ms = (Time.get_ticks_usec()-phase_started)/1000.0
++		timings.road_source_pieces = stage.build_costs.get("road_source_pieces",-1)
++		phase_started = Time.get_ticks_usec()
+ 	first = stage.get_child_count()
+ 	await stage._build_barriers(track); stage._tag_editor_children(first,"barrier")
+ 	if not _build_is_current(): stage.queue_free(); return false
+ 	first = stage.get_child_count()
+ 	bridge.build(stage); stage._build_finish(track); stage._build_snow_banks(track)
+ 	stage._tag_editor_children(first,"features")
++	if profile_build:
++		timings.features_ms = (Time.get_ticks_usec()-phase_started)/1000.0
++		phase_started = Time.get_ticks_usec()
+ 	if not _build_is_current(): stage.queue_free(); return false
+ 	# A new gesture can begin during preparation. Never change the rendered
+ 	# road underneath it; the owner's build fence also observes newer drafts.
+@@ -297,6 +317,9 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
+ 	refresh_editor_road_masks(track)
+ 	stage.queue_free()
+ 	await refresh_editor_objects(track,true,true)
++	if profile_build:
++		timings.install_and_scenery_ms = (Time.get_ticks_usec()-phase_started)/1000.0
++		build_costs.editor_refresh = timings
+ 	return _build_is_current()
+ 
+ 
+@@ -614,6 +637,10 @@ func _add_lit_terrain_tiles(track: NativeTrack, surface: Material, height: float
+ 			add_child(tile)
+ 
+ 
++func _start_editor_road_job(track: NativeTrack) -> RefCounted:
++	return preload("res://editor/road_preparation_job.gd").start(track,get_tree(),true,editor_previous_track,ground_support,null,self)
++
++
+ func _build_creator_roads(track: NativeTrack) -> void:
+ 	piece_road_materials = RoadPieces.has_materials(track.metadata.get("creator_document",{}))
+ 	if ground_support == null or ground_support.track != track: ground_support = ROAD_HEIGHT.new(track)
+@@ -643,12 +670,14 @@ func _build_creator_roads(track: NativeTrack) -> void:
+ 		return
+ 	if editor_preview and prepare_editor_roads and not _capture_road_arrays:
+ 		if packet.get("parts",[]).is_empty():
+-			var job = preload("res://editor/road_preparation_job.gd").start(track,get_tree(),true,editor_previous_track)
++			var job: RefCounted = _editor_road_job if _editor_road_job != null else _start_editor_road_job(track)
++			_editor_road_job = null
+ 			while not job.done:
+ 				await get_tree().process_frame
+ 				if not _build_is_current(): job.cancel(); return
+ 			packet = job.result if job.result is Dictionary else {}
+ 		if not packet.is_empty():
++			if profile_build: build_costs.road_source_pieces = packet.get("source_pieces",pieces.size())
+ 			await _install_prepared_roads(track,packet)
+ 			track.editor_roads = {}
+ 			if _menu_slices and not _build_is_current(): return

@@ -8,7 +8,9 @@ window.StudioSignIn = (() => {
    import('https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js'),
    import('https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js')
   ]);
-  const [app, functions] = await sdkPromise;
+  let app, functions;
+  try { [app, functions] = await sdkPromise; }
+  catch(error){sdkPromise=undefined;throw error;}
   sdk = functions;
   if (!auth) {
    auth = sdk.initializeAuth(app.initializeApp({apiKey:config.apiKey,authDomain:config.authDomain,
@@ -31,6 +33,8 @@ window.StudioSignIn = (() => {
  async function mount(container, complete, message='', onPolicy=null) {
   const mine=++flow;
   const current=()=>flow===mine && container.isConnected;
+ const legacyForm=container.querySelector('#login');
+ if(legacyForm)legacyForm.hidden=true;
   const fail=error=>{if(current()){const p=container.querySelector('[role="alert"]');if(p){p.hidden=false;p.textContent=errorText(error);}}};
   try {
    const response=await fetch('/v1/admin/auth/config',{cache:'no-store'});
@@ -39,7 +43,8 @@ window.StudioSignIn = (() => {
    if(!current())return;
    if(onPolicy)onPolicy(config.reporting);
    if(!config.configured){
-    if(!config.legacy_enabled)container.innerHTML='<p>Studio browser sign-in is not configured. Contact the service owner.</p>';
+    if(config.legacy_enabled&&legacyForm)legacyForm.hidden=false;
+    else container.innerHTML='<p>Studio browser sign-in is not configured. Contact the service owner.</p>';
     return;
    }
    container.innerHTML='<p>Loading secure sign-in…</p>';
@@ -100,7 +105,12 @@ window.StudioSignIn = (() => {
      }else{fail(error);google.disabled=false;}
     }
    };
-  }catch(error){if(current()){container.innerHTML='<p role="alert" class="console-error"></p>';fail(error);}}
+  }catch(error){
+   if(current()){
+    container.innerHTML='<p role="alert" class="console-error">The sign-in service could not be loaded.</p><button type="button" class="btn">Retry sign-in</button>';
+    container.querySelector('button').onclick=()=>{if(legacyForm)container.replaceChildren(legacyForm);mount(container,complete,message,onPolicy);};
+   }
+  }
  }
  return {mount,lock};
 })();

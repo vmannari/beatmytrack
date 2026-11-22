@@ -20,7 +20,10 @@ var customisation: Dictionary = {}
 var paint_materials: Dictionary = {}
 var paint_variants: Array[Dictionary] = []
 var accent_roof: StandardMaterial3D
-var simple_model: bool = true # Production default; false is retained for offline references.
+# Legacy callers may still request the old tier. All cars use the racing master.
+var simple_model: bool:
+	get: return true
+	set(_requested): pass
 var editable_kits: bool = false
 var kit_frames: Dictionary = {}
 var graphics := LiveryGraphics.new()
@@ -103,7 +106,7 @@ func set_night_headlights(enabled: bool) -> void:
 			if side < 0.0: _builder("super_rally_model").night_lens(headlights,lens,paint_materials.body)
 			continue
 		if vehicle_id == "hovercraft":
-			if side < 0.0: _builder("hovercraft_model").night_lens(headlights,lens)
+			if side < 0.0: _builder("competition_models").night_lenses(self,headlights,lens)
 			continue
 		if vehicle_id == "electric":
 			if side < 0.0:
@@ -253,19 +256,6 @@ func _ready() -> void:
 	if vehicle_id == "forklift": rear_steering_config = VehicleCatalog.config(vehicle_id)
 	if livery.is_empty() and vehicle_id == "super_rally": livery = VehicleLivery.defaults(vehicle_id)
 	if not VehicleCustomisation.valid(customisation,vehicle_id): customisation = VehicleCustomisation.defaults()
-	if garage_template and preload("res://ui/garage_car_cache.gd").restore(self):
-		# Older stock forklift templates predate editable kit frames.
-		if vehicle_id == "forklift" and editable_kits and kit_frames.is_empty():
-			for category: String in VehicleCustomisation.CATEGORIES:
-				_builder("forklift_kits").build(self,category)
-		if livery.is_empty(): livery = VehicleLivery.defaults(vehicle_id)
-		apply_livery(livery)
-		_update_rear_lights()
-		graphics.configure(self)
-		force_update_transform()
-		for node: Node3D in find_children("*","Node3D",true,false): node.force_update_transform()
-		model_ready = true
-		return
 	if preload("res://vehicle/prepared_car_cache.gd").enabled and _restore_modular_model():
 		if livery.is_empty(): livery = VehicleLivery.defaults(vehicle_id)
 		apply_livery(livery)
@@ -287,7 +277,7 @@ func _ready() -> void:
 	# Source fallback must use the same independent kit frames as a prepared
 	# fitted assembly. Reduce the stock base first, then replace selected kits;
 	# unrelated fitted pieces cannot invalidate a base frame's hidden-face proof.
-	if simple_model and batch_parts and VehicleCustomisation.supported(model_id) and customisation!=VehicleCustomisation.defaults():
+	if (vehicle_id == "hovercraft" or (simple_model and batch_parts)) and VehicleCustomisation.supported(model_id) and customisation!=VehicleCustomisation.defaults():
 		_pending_source_parts=customisation.duplicate(true)
 		_source_requested_editable=editable_kits
 		editable_kits=true
@@ -300,7 +290,11 @@ func _ready() -> void:
 		model_ready = true
 		return
 	if chassis_id != "compact":
-		_builder("vehicle_models").build(self, vehicle_id)
+		if vehicle_id == "hovercraft":
+			_builder("competition_models").build(self)
+			if livery.is_empty(): livery = VehicleLivery.defaults(vehicle_id)
+		else:
+			_builder("vehicle_models").build(self, vehicle_id)
 		if not livery.is_empty(): apply_livery(livery)
 		_update_rear_lights()
 		await _finish_render_model()
@@ -394,13 +388,15 @@ func _restore_modular_model() -> bool:
 
 
 func _finish_render_model() -> void:
-	_builder("compact_seam_strip").finish(self)
-	if simple_model: _builder("racing_car_models").prepare(self)
-	# Reduce each authored piece before assembly. Fixed cars and modular kits
-	# must not receive different geometry merely because they batch differently.
-	if vehicle_id!="hovercraft": _builder("car_static_reduction").apply(self)
-	_builder("car_coarse_reduction").apply(self)
-	_builder("car_detail_reduction").apply(self)
+	# Hovercraft banks already contain both final detail tiers.
+	if vehicle_id != "hovercraft":
+		_builder("compact_seam_strip").finish(self)
+		if simple_model: _builder("racing_car_models").prepare(self)
+		_builder("car_static_reduction").apply(self)
+		_builder("car_coarse_reduction").apply(self)
+		_builder("car_detail_reduction").apply(self)
+		if vehicle_id == "electric":
+			_builder("electric_nose").apply(body)
 	if batch_parts:
 		_model_stage = "sibling batches"
 		await VisualGeometry.batch_static_parts(self,_model_checkpoint if cooperative_build else Callable())
@@ -408,12 +404,11 @@ func _finish_render_model() -> void:
 		_model_stage = "frame batches"
 		await VisualGeometry.batch_car_parts(self,_model_checkpoint if cooperative_build else Callable())
 		if not await _model_checkpoint(): return
-	if vehicle_id=="hovercraft": _builder("car_static_reduction").apply(self)
 	var fitted_source: bool=not _pending_source_parts.is_empty()
 	if fitted_source:
 		var selected_parts: Dictionary=_pending_source_parts
 		_pending_source_parts={}
-		change_kit_parts(selected_parts)
+		change_kit_parts(selected_parts, false)
 		editable_kits=_source_requested_editable
 		_update_rear_lights()
 	_model_stage = "snapshot"
@@ -440,12 +435,12 @@ func wheel_kit_frame(rotor: Node3D) -> Node3D:
 			if frame.get_parent()==rotor: return frame
 	return rotor
 
-func change_kit_parts(value: Dictionary) -> void:
+func change_kit_parts(value: Dictionary, use_prepared: bool = true) -> void:
 	var previous: Dictionary = customisation
 	customisation = value.duplicate(true)
 	for category: String in VehicleCustomisation.CATEGORIES:
 		if previous[category]==value[category]: continue
-		if preload("res://vehicle/prepared_car_cache.gd").enabled and preload("res://vehicle/modular_car_kits.gd").apply(self,category,str(value[category])):
+		if use_prepared and preload("res://vehicle/prepared_car_cache.gd").enabled and preload("res://vehicle/modular_car_kits.gd").apply(self,category,str(value[category])):
 			continue
 		for frame: Node3D in kit_frames.get(category,[]):
 			frame.get_parent().remove_child(frame)
@@ -460,6 +455,9 @@ func change_kit_parts(value: Dictionary) -> void:
 		if vehicle_id=="electric":
 			_builder("electric_kits").build(self,category)
 			_reduce_changed_kit(category)
+			if category in ["hood", "body"]:
+				for frame: Node3D in kit_frames[category]:
+					_builder("electric_nose").apply(frame)
 			if batch_parts:
 				for frame: Node3D in kit_frames[category]: VisualGeometry.batch_static_parts(frame)
 			continue
@@ -470,6 +468,7 @@ func change_kit_parts(value: Dictionary) -> void:
 				for frame: Node3D in kit_frames[category]: VisualGeometry.batch_static_parts(frame)
 			continue
 		if vehicle_id=="hovercraft":
+			if _builder("competition_models").kit(self,category): continue
 			if category=="rims": _builder("hovercraft_sport_drive").rebuild_fans(self)
 			else: _builder("hovercraft_kits").build(self,category)
 			_reduce_changed_kit(category)
@@ -511,7 +510,6 @@ func change_kit_parts(value: Dictionary) -> void:
 					if _builder("compact_kits").choice(self,"rims")!="stock": _builder("compact_kits").build_caliper(brake,side)
 		_reduce_changed_kit(category)
 		for frame: Node3D in kit_frames[category]: VisualGeometry.batch_static_parts(frame)
-	if vehicle_id=="hovercraft": _builder("car_static_reduction").apply(self)
 	graphics = LiveryGraphics.new()
 	graphics.configure(self)
 
@@ -577,6 +575,8 @@ func present(point: Vector2, angle: float, state: VehicleState, frame: DriveFram
 
 func _update_rear_lights() -> void:
 	# Self-lit lenses reuse the existing material/batch: no extra Light3D or pass.
+	if brake_material.emission_texture == null:
+		CompactFinish.fit_lens(brake_material)
 	brake_material.albedo_color = Color("f17158") if rear_braking else Color("802d2b")
 	brake_material.emission_enabled = true
 	brake_material.emission = Color("e02b1d")

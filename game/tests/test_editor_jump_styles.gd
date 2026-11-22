@@ -1,6 +1,7 @@
 extends SceneTree
 ## Real compiler/simulation/editor coverage; isolated files, no owner account.
 const OUT: String = "res://../docs/evidence/jump-palette-objects-2026-10-28"
+const DESERT_PROFILES: Array[String] = ["low_ramp_v1","kicker_v1","tabletop_v1","roller_v1","dune_v1"]
 var checks: int = 0
 var failures: int = 0
 var captures: bool = false
@@ -42,7 +43,7 @@ func run() -> void:
 		var separate: int = 0
 		for entry: Array in entries:
 			if CreatorCatalog.JUMP_ASSETS.has(entry[0]): separate+=1
-		check(separate == 5 and not entries.any(func(entry: Array) -> bool: return entry[0] == "jump"),biome+" exposes all five jump objects without an aggregate card")
+		check(separate == (5 if biome == "desert" else 6) and not entries.any(func(entry: Array) -> bool: return entry[0] == "jump"),biome+" exposes every available jump object without an aggregate card")
 	var legacy_doc: Dictionary = document()
 	legacy_doc.objects = [{"kind":"jump","position":[0,0],"rotation":0}]
 	var legacy_track: NativeTrack = TrackCompiler.compile(legacy_doc)
@@ -110,7 +111,8 @@ func run() -> void:
 			for key: String in saved: resumed.state.set(key,saved[key])
 			for tick: int in range(60,360): resumed.step(frames[tick],track)
 			check(resumed.state.snapshot() == sim.state.snapshot(),profile+" rewinds exactly")
-			check(max_height <= (0.73 if profile == "kicker_v1" else 0.45),profile+" retains a restrained flight bound")
+			var height_limit: float = {"kicker_v1":0.73,"timber_ramp_v1":0.58}.get(profile,0.45)
+			check(max_height <= height_limit,profile+" retains a restrained flight bound")
 			check(air_ticks == 0 if JumpProfiles.rounded(profile) else air_ticks>0 and air_ticks<100,profile+" has its stated grounded/hop response")
 			measurements.append({"profile":profile,"entry_m_s":speed,"airborne_ticks":air_ticks,"peak_m":max_height})
 		for angle: float in [0.0,22.5,90.0,217.0]:
@@ -216,7 +218,7 @@ func editor_flow() -> void:
 	await capture("desert-palette-1280")
 	var keys: Dictionary = {}
 	var pictures: Dictionary = {}
-	for profile: String in JumpProfiles.IDS:
+	for profile: String in DESERT_PROFILES:
 		await open_palette(app)
 		var asset: String = CreatorCatalog.jump_asset(profile,"desert")
 		var tile: ObjectThumbnail = app.object_browser.tiles.get_node("Asset_"+asset)
@@ -272,7 +274,7 @@ func editor_flow() -> void:
 		await open_palette(app)
 		check(app.object_browser.tiles.get_child_count() == 5,"all five Desert cards fit at width "+str(width))
 		await ready_icons(app.object_browser)
-		for profile: String in JumpProfiles.IDS:
+		for profile: String in DESERT_PROFILES:
 			var tile: Button = app.object_browser.tiles.get_node("Asset_"+CreatorCatalog.jump_asset(profile,"desert"))
 			check(root.get_visible_rect().encloses(tile.get_global_rect()),profile+" is visible without paging at "+str(width))
 		await tap(app.object_browser.tiles.get_node("Asset_jump_sand_rise"))
@@ -287,7 +289,7 @@ func gallery() -> void:
 	var before := GDScript.new()
 	before.source_code = FileAccess.get_file_as_string("res://tests/fixtures/jump_styles_before/hazard_visual.gd.txt").replace("\r\n","\n").replace("class_name HazardVisual\n","")
 	check(before.reload() == OK,"task-start jump builder loads for matched comparison")
-	for profile: String in ["before"]+JumpProfiles.IDS:
+	for profile: String in ["before"]+DESERT_PROFILES:
 		var column := VBoxContainer.new(); layout.add_child(column)
 		var label := Label.new(); label.text="Original jump" if profile=="before" else JumpProfiles.label(profile)
 		label.add_theme_font_size_override("font_size",24); column.add_child(label)

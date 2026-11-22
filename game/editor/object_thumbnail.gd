@@ -65,6 +65,8 @@ static func make(kind: String, title: String, chosen: bool, action: Callable, bi
 	button.size_flags_horizontal = Control.SIZE_FILL
 	button.tooltip_text = title+" / Select to place; adjust with the object controls"
 	if CreatorCatalog.JUMP_ASSETS.has(kind): button.tooltip_text = title+" / Tap the track to place"
+	if kind in ["foam_block","gravel_trap","jump_timber_ramp"]:
+		button.tooltip_text = GameText.message(title)+"\n"+GameText.message(CreatorCatalog.behavior(kind))
 	button.toggle_mode = true
 	button.button_pressed = chosen
 	button.pressed.connect(action)
@@ -85,7 +87,7 @@ static func make(kind: String, title: String, chosen: bool, action: Callable, bi
 	image.offset_top = 1; image.offset_bottom = 49
 	button._image = image
 	var label := Label.new()
-	label.text = title
+	label.text = GameText.message(title)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size",16)
 	label.add_theme_color_override("font_color",EditorStyle.INK)
@@ -146,7 +148,7 @@ static func _render_preview(button: Button, kind: String, biome: String, color: 
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	# Tall poles stay readable with a lower studio angle; flat road hazards
 	# reveal their profile from a more elevated angle. These are menu cameras.
-	var view := Vector3(7,5.5,-10) if kind in ["flag","light","gantry"] else Vector3(7,7.5,-10) if kind in ["oil","jump","speed_bump","pallet","pebbles"] or CreatorCatalog.JUMP_ASSETS.has(kind) else Vector3(7,6.3,-10)
+	var view := Vector3(7,5.5,-10) if kind in ["flag","light","gantry"] else Vector3(7,7.5,-10) if kind in ["oil","jump","speed_bump","pallet","pebbles","gravel_trap"] or CreatorCatalog.JUMP_ASSETS.has(kind) else Vector3(7,6.3,-10)
 	camera.position = view
 	viewport.add_child(camera)
 	camera.look_at_from_position(camera.position,Vector3.ZERO)

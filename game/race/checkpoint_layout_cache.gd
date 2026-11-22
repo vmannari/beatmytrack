@@ -8,7 +8,7 @@ static var _bytes: int = 0
 static var _generation: int = 0
 static var _guard := Mutex.new()
 
-static func key_for(track: NativeTrack, versions: Array) -> String:
+static func key_for(track: NativeTrack, versions: Array, installed: bool = false) -> String:
 	# A declared content hash alone is insufficient for editor/fixture mutations.
 	# Include actual inputs used by TrackSession and its native geometry helpers.
 	# Unknown subclasses may override queries, so they keep the uncached path.
@@ -16,7 +16,15 @@ static func key_for(track: NativeTrack, versions: Array) -> String:
 	var digest := HashingContext.new()
 	digest.start(HashingContext.HASH_SHA256)
 	var size: int = 0
-	for value: Variant in [versions,track.content_hash,track.metadata,
+	var metadata: Dictionary = track.metadata
+	var identity: String = track.content_hash
+	if installed:
+		# These three transport fields identify the selected server entry. The
+		# compiled document, cell grid, route, widths and kerbs still qualify it.
+		metadata = metadata.duplicate()
+		for field: String in ["cloud_entry","cloud_version","cloud_track_id"]: metadata.erase(field)
+		identity = track.compiled_content_hash
+	for value: Variant in [versions,identity,metadata,
 		track.cell_size,track.grid_width,track.grid_height,track.half_extent,track.cells,track.deck_cells,
 		track.route,track.route_widths,track.route_cumulative,track.route_length,track.route_radii,track.route_cut_radii,
 		track.bridge_axis,track.bridge_height,track.creator_bridges,track.finish_center,track.finish_forward,track.finish_half_width,

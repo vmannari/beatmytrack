@@ -271,7 +271,7 @@ def test_small_receiver_caps_release_on_cancellation_and_keep_health_available(a
 
 
 def test_control_deadline_closes_connection_and_frees_receiver(auth_app, monkeypatch):
-    monkeypatch.setattr("bmt_backend.middleware.CONTROL_BODY_STALL_SECONDS", 0.02)
+    monkeypatch.setattr("bmt_backend.request_body.CONTROL_BODY_STALL_SECONDS", 0.02)
 
     async def run():
         messages = []
@@ -315,8 +315,8 @@ def test_worker_children_receive_no_administration_credentials(monkeypatch):
 
 
 def test_control_total_deadline_limits_a_sender_that_keeps_dripping(auth_app, monkeypatch):
-    monkeypatch.setattr("bmt_backend.middleware.CONTROL_BODY_SECONDS", 0.04)
-    monkeypatch.setattr("bmt_backend.middleware.CONTROL_BODY_STALL_SECONDS", 0.03)
+    monkeypatch.setattr("bmt_backend.request_body.CONTROL_BODY_SECONDS", 0.04)
+    monkeypatch.setattr("bmt_backend.request_body.CONTROL_BODY_STALL_SECONDS", 0.03)
 
     async def run():
         messages = []

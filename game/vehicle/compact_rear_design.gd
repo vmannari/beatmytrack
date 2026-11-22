@@ -24,8 +24,8 @@ static func build(car: CarVisual,paint: Material,trim: Material,metal: Material,
 static func _lamps(car: CarVisual,trim: Material) -> void:
 	var amber:=VisualGeometry.material(Color("d58b32"))
 	var white:=VisualGeometry.material(Color("e7e4d2"))
-	amber.roughness=0.48
-	white.roughness=0.48
+	CompactFinish.fit_lens(amber)
+	CompactFinish.fit_lens(white)
 	car.brake_material.roughness=0.48
 	var glint:=VisualGeometry.material(Color("c8c4ad"))
 	glint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED

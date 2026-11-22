@@ -1,6 +1,10 @@
 class_name PropWinterCraft
 extends RefCounted
 ## Original snow construction, dressed snowman and hollow candle lanterns.
+static var ice_compact: Script
+static func prepare_ice_compact() -> void:
+	if ice_compact == null: ice_compact = load("res://track/prop_ice_compact.gd")
+
 const KINDS: Array[String] = ["igloo","snowman","snow_castle","snow_lantern","ice_lantern","ice_compact"]
 const BREAKABLE: Array[String] = ["snowman","snow_lantern","ice_lantern"]
 const SNOW := Color(0.83,0.90,0.94,0.0)
@@ -27,7 +31,9 @@ static func append(tool: SurfaceTool, kind: String, center: Vector3, scale: floa
 		"snow_castle": _castle(local)
 		"snow_lantern": _snow_lantern(local)
 		"ice_lantern": _ice_lantern(local)
-		"ice_compact": preload("res://track/prop_ice_compact.gd").append(local)
+		"ice_compact":
+			prepare_ice_compact()
+			ice_compact.append(local)
 	PropGeometry.append_transformed(tool,local,center,scale,turn)
 	return true
 

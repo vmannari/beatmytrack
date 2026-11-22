@@ -16,15 +16,15 @@ signal handling_test_started
 var practice_validation: TrackSession
 var practice_validation_eligible: bool = true
 
-var storm_weather: StormWeather
-var night_ambience: NightAmbience
-var grass_birds: GrassBirds
-var grass_nature: GrassNature
-var desert_ambience: DesertAmbience
-var desert_sand_wind: DesertSandWind
-var desert_rattlesnake: DesertRattlesnake
-var winter_wind: WinterWind
-var winter_snow_wind: WinterSnowWind
+var storm_weather: Control
+var night_ambience: Node
+var grass_birds: Node
+var grass_nature: Node
+var desert_ambience: Node
+var desert_sand_wind: Node3D
+var desert_rattlesnake: Node
+var winter_wind: Node
+var winter_snow_wind: Node3D
 var weather_layer: CanvasLayer
 var mobile_world_aa: CanvasLayer
 var biome_light: DirectionalLight3D
@@ -43,6 +43,7 @@ var preparation_current: Callable
 var _preparation_cancelled: bool = false
 var _preparation_backgrounded: bool = false
 var _ground_preparation_job: RefCounted
+var cold_race_preparation: RefCounted
 var preparation_costs: Dictionary = {}
 var countdown_label: Label
 var race_cues: Control
@@ -68,6 +69,7 @@ var rewind_return := RewindReturn.new()
 var rewind_ghosts: Node3D
 var personal_ghost: PersonalGhost
 var prepared_road_packet: Dictionary = {}
+var prepare_roads_on_world_miss: bool = false
 var ghost_mode: String = "lap"
 var opponent_ghost: bool = false
 var ghost_run := PersonalGhostRun.new()
@@ -602,7 +604,7 @@ func _present_frame_scoped(delta: float) -> void:
 	if storm_weather != null and storm_weather.visible: storm_weather.advance(delta,paused,finish_sim != null)
 	if night_ambience != null: night_ambience.present(delta,paused,finish_sim != null)
 	if night_ambience != null:
-		var night_props: NightPropEffects=track_ground.get_node_or_null("NightPropEffects") if is_instance_valid(track_ground) else null
+		var night_props: Node = track_ground.get_node_or_null("NightPropEffects") if is_instance_valid(track_ground) else null
 		if night_props != null: night_props.advance(delta,paused)
 	if grass_birds != null: grass_birds.present(delta,paused,finish_sim != null)
 	if grass_nature != null: grass_nature.present(delta,paused,finish_sim != null)
@@ -725,7 +727,7 @@ func _present_frame_scoped(delta: float) -> void:
 		if track_debug.visible: track_debug.queue_redraw()
 		if editor_test:
 			hud.title.text = "Practice (untimed)"
-			hud.message_label.text = "Paused — tap Resume to continue" if paused else ""
+			hud.message_label.text = "Paused â€” tap Resume to continue" if paused else ""
 		elif production_mode:
 			hud.title.text = str(native_track.metadata.get("title", native_track.metadata.get("name", native_track.identity.replace("_"," ").to_upper())))
 			hud.show_session(track_session)
@@ -767,9 +769,7 @@ func restart() -> void:
 		hud.direction_button.disabled = false
 	frame = DriveFrame.new()
 	paused = false
-	if hud != null and hud.pause_menu != null:
-		hud.pause_menu.close_settings()
-		hud.pause_menu.hide()
+	if hud != null: hud.close_pause_menu()
 	attempt_practice = editor_test or handling_test_index >= 0
 	countdown_ticks = 360 if production_mode and not editor_test else 0
 	if hud != null: hud.set_handling_test_countdown(countdown_ticks > 0)
@@ -810,7 +810,7 @@ func restart() -> void:
 	hud.checkpoint_notice.clear()
 	lap_telemetry = LapTelemetry.new()
 	lap_telemetry.begin(sim.state.position)
-	hud.title.text = "CIRCUIT / 01  ·  " + (native_track.identity.replace("_"," ").to_upper() if native_track != null else "HANDLING YARD")
+	hud.title.text = "CIRCUIT / 01  Â·  " + (native_track.identity.replace("_"," ").to_upper() if native_track != null else "HANDLING YARD")
 	if native_track != null:
 		sim.state.route_index = native_track.nearest_route(sim.state.position)
 		sim.state.track_elevated = native_track.elevated_at(sim.state.position, sim.state.route_index)
@@ -914,7 +914,7 @@ func toggle_pause(capture: bool = true) -> void:
 	hud.touch.enabled = not paused
 	if recorder.active:
 		_save_recording()
-	hud.message_label.text = "PAUSED · press Esc or Resume to continue" if paused else "Resumed. Inputs released."
+	hud.message_label.text = "PAUSED Â· press Esc or Resume to continue" if paused else "Resumed. Inputs released."
 
 
 func toggle_recording() -> void:
@@ -1089,13 +1089,34 @@ func _build_ground(world: Node3D) -> void:
 		visual.race_road_packet = prepared_road_packet
 		prepared_road_packet = {}
 		visual.cache_race_world = production_mode and not editor_test
+		var builder_script: Script
 		if cooperative_preparation:
-			_ground_preparation_job = preload("res://editor/work_job.gd").start(preload("res://race/race_ground_preparation.gd").run.bind(native_track),get_tree())
-			while not _ground_preparation_job.done:
-				await get_tree().process_frame
-				if not _preparation_is_current(): _ground_preparation_job.cancel(); return
-			if not _preparation_is_current(): return
-			var prepared_ground: Dictionary = _ground_preparation_job.result if _ground_preparation_job.result is Dictionary else {}
+			var prepared_ground: Dictionary = {}
+			if cold_race_preparation != null and cold_race_preparation.job != null:
+				_ground_preparation_job = cold_race_preparation.job
+				if not cold_race_preparation.ground_only:
+					builder_script = load("res://track/native_track_visual.gd")
+				while not _ground_preparation_job.done:
+					await get_tree().process_frame
+					if not _preparation_is_current(): return
+				if not _preparation_is_current(): return
+				cold_race_preparation.take()
+				var result: Dictionary = _ground_preparation_job.result if _ground_preparation_job.result is Dictionary else {}
+				load("res://track/road_mesh_disk_cache.gd").publish_arrays(result.get("receipt",{}))
+				visual.race_road_packet = result.get("roads",{})
+				prepared_ground = result.get("ground",{})
+				_ground_preparation_job = null
+			cold_race_preparation = null
+			if prepared_ground.is_empty():
+				var bundle = preload("res://race/bundled_race_world.gd")
+				var installed: bool = visual.cache_race_world and bundle.available(native_track,bundle.renderer_for_track(native_track))
+				var work: Callable = preload("res://race/race_ground_preparation.gd").run.bind(native_track,not installed,installed)
+				_ground_preparation_job = preload("res://editor/work_job.gd").start(work,get_tree())
+				while not _ground_preparation_job.done:
+					await get_tree().process_frame
+					if not _preparation_is_current(): _ground_preparation_job.cancel(); return
+				if not _preparation_is_current(): return
+				prepared_ground = _ground_preparation_job.result if _ground_preparation_job.result is Dictionary else {}
 			if profile_enabled: preparation_costs.ground_worker = prepared_ground.get("costs",{}).duplicate()
 			bridge_presentation = prepared_ground.get("bridge")
 			if not prepared_ground.get("winter_cover",{}).is_empty(): native_track.editor_winter_cover = prepared_ground.winter_cover
@@ -1106,11 +1127,27 @@ func _build_ground(world: Node3D) -> void:
 		var restored: bool = await visual.restore(native_track, bridge_presentation, cooperative_preparation)
 		if not _preparation_is_current(): return
 		if not restored:
-			var builder: Node3D = load("res://track/native_track_visual.gd").new()
+			if prepare_roads_on_world_miss and visual.race_road_packet.is_empty() and preload("res://track/track_visual_identity.gd").race_roads_need_preparation(native_track):
+				var job: RefCounted = load("res://editor/road_preparation_job.gd").start(native_track,get_tree(),false,null,bridge_presentation.road_surface,bridge_presentation.visual_relief)
+				# Main-thread renderer initialization overlaps the numeric road job.
+				# A confirmed world miss requires this builder even if the road packet is empty.
+				builder_script = load("res://track/native_track_visual.gd")
+				while not job.done:
+					await get_tree().process_frame
+					if not _preparation_is_current():
+						load("res://race/selected_track_preparation.gd").cancel(job,get_tree())
+						return
+				var packet: Dictionary = job.result if job.result is Dictionary else {}
+				load("res://track/road_mesh_disk_cache.gd").publish_arrays(packet.get("receipt",{}))
+				packet.erase("receipt")
+				visual.race_road_packet = packet
+			if builder_script == null: builder_script = load("res://track/native_track_visual.gd")
+			var builder: Node3D = builder_script.new()
 			builder.profile_build = profile_enabled
 			builder.preserve_relief_surfaces = true
 			# Transfer the verified miss and its diagnostics; do not read it twice.
 			builder._world_disk_id = visual._world_disk_id
+			builder._world_identity_job = visual.take_identity_job()
 			builder.build_costs = visual.build_costs
 			builder.race_road_packet = visual.race_road_packet
 			builder.cache_race_world = production_mode and not editor_test
@@ -1249,19 +1286,19 @@ func _update_weather() -> void:
 	if car != null and car_weathering.theme != weather_theme:
 		car_weathering.configure(car, weather_theme, handling)
 	if night_ambience == null:
-		night_ambience = NightAmbience.new()
+		night_ambience = load("res://track/night_ambience.gd").new()
 		add_child(night_ambience)
 	night_ambience.configure(weather_theme)
 	if grass_birds == null:
-		grass_birds = GrassBirds.new()
+		grass_birds = load("res://track/grass_birds.gd").new()
 		add_child(grass_birds)
 	grass_birds.configure(weather_theme)
 	if grass_nature == null:
-		grass_nature = GrassNature.new()
+		grass_nature = load("res://track/grass_nature.gd").new()
 		add_child(grass_nature)
 	grass_nature.configure(weather_theme)
 	if desert_ambience == null:
-		desert_ambience = DesertAmbience.new()
+		desert_ambience = load("res://track/desert_ambience.gd").new()
 		add_child(desert_ambience)
 	desert_ambience.configure(weather_theme)
 	if desert_sand_wind != null:
@@ -1269,15 +1306,15 @@ func _update_weather() -> void:
 		desert_sand_wind.queue_free()
 		desert_sand_wind = null
 	if weather_theme == "desert":
-		desert_sand_wind = DesertSandWind.new()
+		desert_sand_wind = load("res://track/desert_sand_wind.gd").new()
 		$World.add_child(desert_sand_wind)
 		desert_sand_wind.configure(native_track, track_ground)
 	if desert_rattlesnake == null:
-		desert_rattlesnake = DesertRattlesnake.new()
+		desert_rattlesnake = load("res://track/desert_rattlesnake.gd").new()
 		add_child(desert_rattlesnake)
 	desert_rattlesnake.configure(weather_theme)
 	if winter_wind == null:
-		winter_wind = WinterWind.new()
+		winter_wind = load("res://track/winter_wind.gd").new()
 		add_child(winter_wind)
 	winter_wind.configure(weather_theme)
 	if winter_snow_wind != null:
@@ -1285,7 +1322,7 @@ func _update_weather() -> void:
 		winter_snow_wind.queue_free()
 		winter_snow_wind = null
 	if weather_theme == "winter":
-		winter_snow_wind = WinterSnowWind.new()
+		winter_snow_wind = load("res://track/winter_snow_wind.gd").new()
 		$World.add_child(winter_snow_wind)
 		winter_snow_wind.configure(native_track, track_ground, car)
 		if sand_dust != null: sand_dust.configure_snow_surface(track_ground)
@@ -1294,9 +1331,9 @@ func _update_weather() -> void:
 	weather_layer.layer = 0
 	add_child(weather_layer)
 	if weather_theme == "winter":
-		weather_layer.add_child(preload("res://camera/winter_frost.gd").new())
+		weather_layer.add_child(load("res://camera/winter_frost.gd").new())
 		return
-	storm_weather = StormWeather.new()
+	storm_weather = load("res://track/storm_weather.gd").new()
 	storm_weather.name = "StormWeather"
 	storm_weather.light = biome_light
 	weather_layer.add_child(storm_weather)
@@ -1328,7 +1365,7 @@ func set_contact_lighting_enabled(enabled: bool) -> void:
 func open_rewind() -> void:
 	if handling_test_index >= 0: return
 	if bool(get_meta("tutorial_lesson",false)): return
-	if hud != null and hud.pause_menu.visible: return
+	if hud != null and hud.pause_menu_open(): return
 	if not production_mode or editor_test or is_instance_valid(rewind_panel) or countdown_ticks > 0 or finish_sim != null or track_session.finished or online_rewinds.size() >= 3 or rewind_return.remaining > 0: return
 	rewind_choices = rewind_history.choices(sim.state.tick)
 	if rewind_choices.is_empty(): return
@@ -1395,7 +1432,7 @@ func confirm_rewind() -> void:
 	var target: Dictionary = rewind_choices[rewind_selected]
 	var from_tick: int = int(rewind_origin.state.tick)
 	rewind_panel.set_busy(true)
-	rewind_panel.status.text = "Confirming resume…"
+	rewind_panel.status.text = "Confirming resumeâ€¦"
 	var result: Dictionary = await resume_credits.consume(from_tick,int(target.tick),online_frames.size())
 	if not is_instance_valid(rewind_panel): return
 	if not result.ok:

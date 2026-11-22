@@ -2,13 +2,13 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select, tuple_
 
+from .board_reads import BoardDB, board_manifest
 from .cursors import decode_cursor, encode_cursor
 from .daily_standings_models import DailyBest
 from .discovery_models import TrackOfDay
 from .discovery_projection import insert
 from .discovery_v3 import hydrate, query_budget
 from .identity_models import Player
-from .runs import BoardDB, board_manifest
 from .security import bearer, current_player
 from .track_models import RunTicket, TrackVersion, digest, now
 
@@ -147,10 +147,6 @@ def standings(request: Request, response: Response, session: BoardDB,
               vehicle_id: str = Query("compact", max_length=80), limit: int = Query(10, ge=1, le=50),
               cursor: str = Query("", max_length=400), credentials=Depends(bearer)):
     player = current_player(request, credentials, session) if credentials else None
-    if session.bind.dialect.name == "sqlite":
-        connection = session.connection()
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN")
     stamp = now()
     response.headers["Cache-Control"] = "private, no-store"
     with query_budget(session):

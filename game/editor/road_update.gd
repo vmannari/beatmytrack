@@ -1,6 +1,7 @@
 extends RefCounted
 ## Conservative editor-only dirty tiles. Race geometry never uses this path.
 const TILE: float = 32.0
+const VISUAL_REACH: float = 6.0
 
 static func plan(before: NativeTrack, after: NativeTrack) -> Dictionary:
 	if before == null or before.cell_size != after.cell_size: return {}
@@ -17,6 +18,9 @@ static func plan(before: NativeTrack, after: NativeTrack) -> Dictionary:
 	for piece: Dictionary in old.pieces+next.pieces:
 		if piece.kind in ["bridge","spline"]: return {}
 		maximum_width = maxf(maximum_width,maxf(RoadPieces.endpoint_width(piece,0),RoadPieces.endpoint_width(piece,1)))
+	if old.pieces.size() < next.pieces.size() and old.pieces == next.pieces.slice(0,old.pieces.size()):
+		var appended: Dictionary = _append_tiles(before,after,old.pieces,next.pieces)
+		if not appended.is_empty(): return appended
 	var tiles: Dictionary = {}
 	var changed_bounds: Array[Rect2] = []
 	var prefix: int = 0
@@ -37,6 +41,42 @@ static func plan(before: NativeTrack, after: NativeTrack) -> Dictionary:
 		for changed: Rect2 in changed_bounds:
 			if changed.intersects(bounds): add_bounds(tiles,bounds); break
 	return {"tiles":tiles,"tile_size":TILE}
+
+static func _append_tiles(before: NativeTrack, after: NativeTrack, old: Array, next: Array) -> Dictionary:
+	var previous: Dictionary = RoadPieces.topology_for(before,old)
+	var current: Dictionary = RoadPieces.topology_for(after,next)
+	var changed: PackedInt32Array = PackedInt32Array()
+	for index: int in range(next.size()):
+		var mouth: int = index*2
+		if index >= old.size() or previous.partners[mouth] != current.partners[mouth] or previous.partners[mouth+1] != current.partners[mouth+1]:
+			changed.append(index)
+	var old_bounds: Array[Rect2] = _outline_bounds(old,previous)
+	var new_bounds: Array[Rect2] = _outline_bounds(next,current)
+	if old_bounds.size() != old.size() or new_bounds.size() != next.size(): return {}
+	var footprints: Array[Rect2] = []
+	var tiles: Dictionary = {}
+	for index: int in changed:
+		footprints.append(new_bounds[index])
+		if index < old_bounds.size(): footprints.append(old_bounds[index])
+	for footprint: Rect2 in footprints: add_bounds(tiles,footprint)
+	# Nearby contours can acquire or lose an exposed edge. Include their whole
+	# piece because normalized kerb coordinates follow each exposed run.
+	for area: Rect2 in old_bounds+new_bounds:
+		for footprint: Rect2 in footprints:
+			if not area.intersects(footprint,true): continue
+			add_bounds(tiles,area)
+			break
+	return {"tiles":tiles,"tile_size":TILE}
+
+static func _outline_bounds(pieces: Array, topology: Dictionary) -> Array[Rect2]:
+	var bounds: Array[Rect2] = []
+	for index: int in range(pieces.size()):
+		if VisualRoadJoin._base_shape(pieces,index,0.0,topology).swept: return []
+		var polygon: PackedVector2Array = RoadPieces.section_outline(pieces,index,0.0,topology)
+		var area := Rect2(polygon[0],Vector2.ZERO)
+		for point: Vector2 in polygon: area = area.expand(point)
+		bounds.append(area.grow(VISUAL_REACH))
+	return bounds
 
 static func piece_bounds(piece: Dictionary) -> Rect2:
 	var points: PackedVector2Array = RoadPieces.samples(piece)
@@ -62,6 +102,25 @@ static func intersects(bounds: Rect2, tiles: Dictionary) -> bool:
 		for x: int in range(floori(bounds.position.x/TILE),floori(bounds.end.x/TILE)+1):
 			if tiles.has(Vector2i(x,y)): return true
 	return false
+
+static func source_pieces(outlines: Array[Dictionary], tiles: Dictionary) -> Dictionary:
+	# Non-folded outlines bound the joined contour. The inset reaches 0.8 m,
+	# corner rounding and fairing reach up to 1.26 m, and the shoulder miter
+	# reaches at most 3.3 m. The 1.8 m skirt uses the round join.
+	var bounds = preload("res://editor/spatial_bounds.gd").new()
+	for outline: Dictionary in outlines:
+		bounds.add(outline.bounds.grow(VISUAL_REACH))
+	var included: Dictionary = {}
+	for index: int in range(outlines.size()):
+		var source: Rect2 = bounds.bounds[index]
+		if not intersects(source,tiles): continue
+		included[outlines[index].index] = true
+		# A triangle that contributes to a tile can extend well beyond it.
+		# Keep every possible cutter of that piece, in the original order.
+		for candidate: int in bounds.query(source):
+			if source.intersects(bounds.bounds[candidate],true):
+				included[outlines[candidate].index] = true
+	return included
 
 static func subset(clipping: RefCounted, tiles: Dictionary) -> PackedInt32Array:
 	# Include every cutter of every target triangle, in original order. Rivals

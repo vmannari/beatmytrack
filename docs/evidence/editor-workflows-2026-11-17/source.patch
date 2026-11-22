@@ -1,0 +1,1239 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 0188de41a0bfc30d59c194362cf5497e086e1def..bcd1a00f35acda176689df6b8e746718a96ec05f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-WORKFLOWS-20261117 -->
++## Minimal editor menu workflows (2026-11-17)
++MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](docs/EDITOR_WORKFLOWS_2026_11_17.md).
++<!-- /EDITOR-WORKFLOWS-20261117 -->
++
+ <!-- EDITOR-STRIP-20261117 -->
+ ## Right editor windows replaced by thin icon strips (2026-11-17)
+ ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](docs/EDITOR_STRIP_2026_11_17.md).
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index e791a12dc2eddc4d3756b690778685e425dfb54c..baa99aaf9fd2ca182f9c79ca3a1e48b8ba389628 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-WORKFLOWS-20261117 -->
++## Minimal editor menu workflows (2026-11-17)
++MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](docs/EDITOR_WORKFLOWS_2026_11_17.md).
++<!-- /EDITOR-WORKFLOWS-20261117 -->
++
+ <!-- EDITOR-STRIP-20261117 -->
+ ## Right editor windows replaced by thin icon strips (2026-11-17)
+ ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](docs/EDITOR_STRIP_2026_11_17.md).
+diff --git a/docs/EDITOR_WORKFLOWS_2026_11_17.md b/docs/EDITOR_WORKFLOWS_2026_11_17.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..538a02394ee2a03f87fa2203155909cc793b826c
+--- /dev/null
++++ b/docs/EDITOR_WORKFLOWS_2026_11_17.md
+@@ -0,0 +1,145 @@
++# Minimal editor workflows — 17 November 2026
++
++## Assessment and direction before implementation
++
++This revision responds to the owner's rejection of the editor's usability after the icon-strip pass. It supersedes that pass's navigation composition, not its safe input, history or track data contracts. Findings are heuristic source/native-image assessments, not observed novice behaviour.
++
++The five principal remaining problems are separated navigation islands, competing Select/Place states despite automatic occupied-object selection, too many simultaneous selection actions, equal emphasis for advanced paint modes, and a whole-document destructive command inside brush settings. The corresponding improvements are one bottom workspace, intent through picking/selection, a small set of primary object actions, progressive paint-mode disclosure, and a correctly grouped Clear command.
++
++The governing evidence is [NN/g's progressive disclosure guidance](https://www.nngroup.com/articles/progressive-disclosure/): expose the primary workflow and give secondary features one identifiable entry. [Android's touch-target guidance](https://support.google.com/accessibility/android/answer/7101858?hl=en) recommends at least 48dp effective targets. We retain a 48-logical-unit minimum; physical dp and cutout acceptance require a phone. Whether bottom category placement and the proposed primary/secondary split improve novice performance is a design hypothesis requiring player testing. Existing research and complete journey assessment remain in [the main plan](track_editor_ux_plan.md).
++
++## Cohesive interaction model
++
++- Header: document name/rename, reversible history, camera controls, document actions, save status, Save, prominent Test, exit. Naming and first-save protection remain unchanged.
++- Bottom workspace: always-visible Road / Surfaces / Objects navigation at the left, contextual tools centred in the remaining space. Categories retain their bottom position when the temporary object library expands. No independent left-side window.
++- Road: choose a section, aim/reshape its preview directly, confirm on the canvas. Selected sections retain their geometry controls and independent-neighbour semantics.
++- Surfaces: choose the material; default Free painting is immediate. A single labelled mode selector offers Free, Area and Line. A wider size slider replaces the tiny slider and adjacent step buttons. Area uses one material selector so its point actions stay visible. Advanced brush settings use the existing thin right strip. Point removal and cancellation stay with the visible Area controls (Line retains these in its options strip); Clear belongs to the document menu.
++- Objects: enter the library, filter with one labelled category selector, choose an asset, aim/release to place repeatedly. Tap an occupied object to select it without adding a duplicate. Selection exposes size, orientation, Add more, Delete and Done; its asset button opens the library. Copy, multi-select and overlap cycling use one options entry. Done leaves an idle selection tool that cannot stamp empty ground and cancels an unfinished object run. Line assets expose Single / Line / Curve / Road edge in one placement selector rather than four competing tiles. The new Add more action has translations in all twelve current catalogues.
++- Adjustments: Back returns to object actions; category buttons remain available. Escape first dismisses an open menu/library or adjustment, then cancels current intent. One dismissal must not also discard unrelated work.
++- Camera and undo retain existing single-pointer override, two-finger navigation, preview-aware cancellation and exact committed history.
++- Test/return, automatic navigation, publication validation, autosave/recovery and saved-track format retain existing implementations. No local creation restrictions are added.
++
++## Interaction specification
++
++| Initial state | Action | Immediate feedback / result | Cancel | Undo / edge cases |
++|---|---|---|---|---|
++| Any tool | Choose category | Selected tab and contextual tools change in one dock | Existing pointer transaction rolls back before switch | Tool choice creates no history; existing per-tool pending state remains |
++| Objects library | Choose asset | Library collapses; asset, orientation and size identify placement intent | Done ends placement; Escape closes library first | Choosing creates no document/history change |
++| Placement | Press/aim/release empty ground | Existing preview follows aim; one object commits on valid release | Cancelled touch, second finger or release over UI rolls back | One Undo per placement; existing admission limits retained |
++| Placement/idle | Tap occupied object | Existing selection outline and selected actions replace placement | Cancelled touch does not select | No extra object or history entry |
++| Selected object | Add more | Reuses exact selected asset/settings as placement brush | Done returns to idle selection | Selection itself stays exact; subsequent placement gets one history entry |
++| Selected object | Options | Thin strip exposes Copy / Multi-select / Next object | Close or Escape dismisses without changing selection | Each command reuses existing handlers and history |
++| Placement/selection | Done | Idle selection; no selected object and no empty-ground stamping | No pending edit committed | No history entry; selection can be re-entered by tapping |
++| Paint | Choose mode | Label and contextual controls change; preview policy is preserved | Selector dismissal changes nothing | Mode choice creates no history |
++| Area preview | Remove point / Cancel / Place | Existing preview updates, disappears or commits | Cancel clears pending area only | Existing preview-aware Undo and single commit retained |
++| Document options | Clear map | Existing explicit confirmation; pending preview blocks command | Cancel preserves exact document/history | Confirm is one transaction; Undo restores exact document |
++| Menu/adjustment | Escape | Dismiss only top editor layer | Does not cascade into canvas changes | No history change |
++| Invalid operation | Existing admission/validation rejects it | Actionable feedback remains in dock | Return to previous valid state | No partial commit |
++
++## Prioritised backlog and acceptance
++
++| ID / priority | Current → proposed | Principle / benefit | Complexity / risk | Acceptance / components |
++|---|---|---|---|---|
++| MW01 P0 | Separate bulky category rail → categories inside one bottom workspace | Spatial stability, recognition; canvas freed from left window | Medium / layout clipping | Three labelled 48+ targets always available; matching shelf margins; active group centred within context region; no overlap at 960×540, 1280×720 and wide landscape. `editor_layout.gd` |
++| MW02 P0 | Select/Place pair and eight simultaneous selection actions → pick/tap intent, Done, Add more, primary edits and one options strip | Consistency, error prevention, economy | Medium / selection regression | Occupied tap never duplicates; Done cannot stamp; Add more retains all settings; advanced commands reachable, undo exact. `object_properties.gd`, controller, layout, strip |
++| MW03 P1 | Three paint-mode tiles and duplicated point controls / misplaced Clear → one mode selector, contextual points, document Clear | Progressive disclosure, grouping | Low / preview lifecycle | All three modes work; cancellation exact; 48+ targets; Clear confirmation/Undo unchanged and unavailable during preview. Controller, strip |
++| MW04 P1 | Escape clears several intentions at once → dismiss open layer first | Reversibility, predictability | Low / keyboard routing | Options/library/adjustment close without deselecting or editing; subsequent Escape retains existing canvas cancellation. Controller, layout |
++| MW05 P2 | Unverified novice speed and phone ergonomics | Evidence over aesthetic claims | Player/device study | Observe first closed track, finding advanced actions, accidental stamps, thumb reach, cutouts and frame pacing; do not claim two-minute or AAA acceptance from scripted checks |
++
++## Validation and delivery
++
++Baseline native images are copied from the preceding strip delivery, with their provenance retained; new captures use an isolated offline App and task-specific storage. Prior kerb, translation and intermittent reused-fixture Mobile preview findings remain open unless separately reproduced and repaired. No phone validation has been performed.
++
++## Before / after task assessment
++
++Counts below refer to visible actions or deliberate scripted inputs, not measured completion time.
++
++| Task | Preceding UI | This revision | Trade-off |
++|---|---|---|---|
++| Choose category | Separate three-card window on the canvas | Three labelled tabs in the bottom workspace | Road tools may scroll on smaller than tested viewports |
++| Edit selected crate | Nine visible controls including Select, Place, Copy, Multi-select and Next object | Seven: asset/library, Add more, Done, size, angle, Delete, options | Copy / multi-select / overlap cycle take one extra options tap |
++| Finish object work safely | Select remains selected; deselect by empty tap or keyboard | One explicit Done action | No empty-ground stamp after Done; repeat placement still available through Add more |
++| Choose library family | Eight categories in a horizontal scrolling row | One category selector with labelled choices | Two taps to choose a family, with every available family in one list |
++| Choose barrier placement | Four simultaneous Single / Line / Curve / Road edge cards | One labelled placement selector | Two taps to choose; existing run geometry unchanged |
++| Paint with default brush | Four materials, three modes, size text, minus/tiny slider/plus and options | Four materials, one mode selector, size text, wider slider and options | Area/Line take two taps to choose; default free painting stays immediate |
++| Remove point / cancel Area | Visible footer actions repeated in a right menu | Footer actions only | No duplicate entry points |
++| Clear entire track | Brush options → Clear → confirm | Document options → Clear → confirm | Same three decisions, correct document grouping and existing admission |
++| Dismiss an editor layer | Escape could dismiss UI and discard selection in one action | First Escape dismisses only the open strip/library/adjustment | A second Escape intentionally reaches the canvas |
++| Test a valid track | One prominent Test action | Same one action | No new publication or local-creation restriction |
++
++## Implementation boundaries and retained risks
++
++The five runtime files are `core/features/editor.gd`, `editor/editor_layout.gd`, `editor/object_properties.gd`, `editor/object_browser.gd` and `editor/editor_icon_strip.gd`. Commands, authoring state and geometry remain in their existing owners; strip icons still invoke the original handlers. One material-selector factory supplies both context and advanced choices. No geometry, compiler, track serialization or publishing-service format changes are needed. The controller's preceding service refactor and concurrent project/car work are retained.
++
++The new native regression fixture is `tests/test_editor_workflows_2026_11_17.gd`; it reuses the existing real App fixture and touch transaction tests. `tests/test_surface_modes.gd` now drives the labelled mode selector and verifies wider-slider precision/bounds, retaining its original paint/serialization/Undo assertions.
++
++Initial native controls found one reparenting error (library Close was moved in the wrong container) and eight width failures on 960-wide landscapes. The fix derives tool space from the intended viewport width rather than an already-expanded container, reduces size-control chrome and discloses object categories/placement and Area material choices progressively. Initial logs, width screenshot and failed report are retained. The subsequent preliminary native run passed 800 checks before expanded final coverage. No assertion was relaxed to accept overflow.
++
++Expanded coverage then exposed three compact-row failures: an unfinished barrier run's hint survived Done and followed subsequent asset choices. The implementation now clears obsolete hint generations when the tool/placement intent changes, and Done explicitly discards unfinished run state. The original compact-height acceptance is retained; the final native suites pass 1,018 checks with no failures per desktop renderer.
++
++## Acceptance review
++
++| Requirement | Implementation status | Measured result / remaining limit |
++|---|---|---|
++| MW01 — one minimal workspace | Implemented | No separate category panel; matching header/footer margins; normal object/surface dock 64, library 132, road with guidance 91 logical units. Native checks at 1280×720, 960×540, 1560×720 and 960×432. Active actions centre in their contextual region while category positions retain the bottom baseline. |
++| MW02 — clear object intent | Implemented | Pick → placement; occupied tap → selection without duplication; Done → safe idle; Add more retains encoded settings. Copy exact Undo, cancellation, UI-release safety, drag-to-aim, rotation isolation and existing container/jump/span/custom-length transactions covered. |
++| MW03 — progressive paint/document controls | Implemented | All three modes retained; Area's material/point controls stay visible; wider 112-unit slider uses the existing 0.5m step and range. Clear moved to document options, blocked during previews, confirmed and exactly undoable. |
++| MW04 — one-layer dismissal | Implemented | Escape closes strip, library or property adjustment without losing selection or changing the document; subsequent canvas cancellation remains available. |
++| MW05 — player/device acceptance | Pending | No physical Android run, dp/cutout certification, TalkBack trial, performance measurement or observed two-minute novice result. |
++
++## Native visual evidence
++
++The baseline is the preceding Compatibility strip delivery, not a new Android capture.
++
++| State | Before | After (Compatibility) |
++|---|---|---|
++| Surface editing | [Separate rail and crowded brush controls](evidence/editor-workflows-2026-11-17/before/02-surfaces-960.png) | [One workspace and larger direct slider](evidence/editor-workflows-2026-11-17/gl_compatibility/02-surfaces-960x540.png) |
++| Library | [Scrolling category tabs](evidence/editor-workflows-2026-11-17/before/03-object-picker-960.png) | [Category selector and stable bottom navigation](evidence/editor-workflows-2026-11-17/gl_compatibility/03-library-960x540.png) |
++| Object selection | [Select/Place and all selection actions together](evidence/editor-workflows-2026-11-17/before/05-object-selected-960.png) | [Asset, Add more, Done, direct properties and secondary options](evidence/editor-workflows-2026-11-17/gl_compatibility/05-selection-960x540.png) |
++
++Additional views cover the [thin object strip](evidence/editor-workflows-2026-11-17/gl_compatibility/06-object-options-960x540.png), [Area preview](evidence/editor-workflows-2026-11-17/gl_compatibility/08-area-preview-960.png), [barrier placement](evidence/editor-workflows-2026-11-17/gl_compatibility/10-place-barrier-960.png), [road preview](evidence/editor-workflows-2026-11-17/gl_compatibility/11-road-preview-960.png), four landscape sizes and the desktop Mobile renderer. Review images preserve the actual game materials; they are not mockups.
++
++## Remaining work by severity
++
++- **P1:** Real Android and first-time-player review of thumb reach, labels, family/placement dropdown discovery and icon-strip scrolling. Determine whether removing primary Copy/Multi-select saves enough attention to justify the extra options tap. Observe mistakes and recovery, not just success time.
++- **P1 retained:** The previous reused-fixture Mobile road-visibility observation needs an independent render-transition investigation. This task's final fresh-fixture views contain the road, but that does not establish a repair of the earlier observation. The broader six kerb geometry failures and two localization-suite failures remain outside this menu slice.
++- **P2:** At widths below the tested range, unusually long translations and advanced road actions can require horizontal scrolling. Test on actual supported phones before claiming universal readability. New Add more translations have automated coverage, not professional linguistic approval.
++- **P2:** Measure first closed track and test/return with new and experienced players; the two-minute target and subjective enjoyment are not established by automated interaction counts.
++
++No geometry/persistence migration, owner-save/process operation, live service call, confirmed import/export, deployment or main-index staging/commit was performed. Wrapper standard retention ran; recent/protected build data remains above its target and was not force-deleted. The private checkpoint verifies exact forward/reverse restoration and preserves concurrent work.
++
++## Commands and actual results
++
++All engine commands use the pinned Godot 4.7.2 through the repository wrapper. The five main cases ran serially through `.tmp/editor-workflows-20261117/validate.ps1` to avoid competing wrapper/import operations.
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_workflows_2026_11_17.gd -Graphical -RenderingMethod gl_compatibility -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_workflows_2026_11_17.gd -Graphical -RenderingMethod mobile -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_surface_modes.gd -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_workflow.gd -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_shipping_parse.gd -CommandTimeoutSeconds 300
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_workflow_menus_2026_11_17.gd -Graphical -RenderingMethod gl_compatibility -CommandTimeoutSeconds 180
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_workflow_menus_2026_11_17.gd -Graphical -RenderingMethod mobile -CommandTimeoutSeconds 180
++python .tmp/editor-workflows-20261117/check_copy.py
++python scripts/test_localization.py
++python .tmp/editor-workflows-20261117/check_localization_controls.py
++python .tmp/editor-workflows-20261117/finalize.py
++python scripts/checkpoint_editor_workflows.py
++```
++
++| Check | Actual result |
++|---|---|
++| Real offline App / Compatibility | 1,018 checks, 0 failures |
++| Real offline App / desktop Mobile | 1,018 checks, 0 failures |
++| Surface modes, paint transactions and serialization | 53 checks, 0 failures |
++| Editor geometry, undo and practice/return workflow | 253 checks, 0 failures; two practice entries complete |
++| Production script parsing | 598 scripts, 0 failures |
++| Final labelled dropdowns / Compatibility and desktop Mobile | 89 checks, 0 failures each; ten additional native views per renderer |
++| New action in all twelve catalogues | 26 scoped checks, 0 failures |
++| Full localization suite | 15 tests, 2 failures: stale inventory and Node3D extraction; same failures in the read-only preceding-source control |
++
++The focused dropdown fixture separately captures library family, object placement/variant, paint mode and Area material lists at 960×540 and 960×432. Its exact result and native-image manifest are in [delivery.json](evidence/editor-workflows-2026-11-17/delivery.json). Logs and original rejected controls are under [validation](evidence/editor-workflows-2026-11-17/validation/). These checks do not certify full publication-service operation, all localization or Android hardware.
++
++The first focused dropdown run found Area's material popup using the default yellow style and failing viewport bounds twice. One final `EditorStyle.popup` integration applies the same opaque editor menu style as the other selectors. The focused follow-up passes 89 checks on each desktop renderer. This presentation follow-up occurs after the 1,018-check main suites; both main-suite and final source fences are retained explicitly. The main interaction commands, input handling and document state are unchanged by this final popup styling call. No bounds assertion was weakened.
++
++[Source checkpoint](evidence/editor-workflows-2026-11-17/source-checkpoint.json) records the task-only file hashes, exact forward/reverse patch checks, private commit and shared-index hash check. The [patch](evidence/editor-workflows-2026-11-17/source.patch) contains this slice only; pre-existing editor/controller/vehicle/backend edits remain outside it. [Delivery receipt](evidence/editor-workflows-2026-11-17/delivery.json) records the final source fence and [native images](evidence/editor-workflows-2026-11-17/native-images.json) record dimensions/hashes and provenance.
+diff --git a/docs/PHASE_0_PLAN.md b/docs/PHASE_0_PLAN.md
+index a0ffccd1fc2d5ac30411c2096899f2e061b3f725..84f43cb69cb5584d9bb9bf97b0a86aaeaf515982 100644
+--- a/docs/PHASE_0_PLAN.md
++++ b/docs/PHASE_0_PLAN.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-WORKFLOWS-20261117 -->
++## Minimal editor menu workflows (2026-11-17)
++MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](EDITOR_WORKFLOWS_2026_11_17.md).
++<!-- /EDITOR-WORKFLOWS-20261117 -->
++
+ <!-- EDITOR-STRIP-20261117 -->
+ ## Right editor windows replaced by thin icon strips (2026-11-17)
+ ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](EDITOR_STRIP_2026_11_17.md).
+diff --git a/docs/track_editor_ux_plan.md b/docs/track_editor_ux_plan.md
+index 1c9644e2b28fa1250a62f7ca57376d06a573dc7c..86d4583678a5e0e9e04aec27536d34d9c4555094 100644
+--- a/docs/track_editor_ux_plan.md
++++ b/docs/track_editor_ux_plan.md
+@@ -1,3 +1,8 @@
++<!-- EDITOR-WORKFLOWS-20261117 -->
++## Minimal editor menu workflows (2026-11-17)
++MW01-MW04 replace the separate category window with labelled bottom navigation and a centred context region. Pick/tap establishes object intent; Done safely ends selection/placement and unfinished runs, Add more reuses settings, and Copy/Multi-select/Next object use the thin strip. Labelled category/placement/paint selectors reduce simultaneous controls; Area keeps its actions visible, size uses a wider slider, and Clear belongs to document options. Escape dismisses one layer. Native1018/0 per desktop renderer, final dropdowns89/0 per desktop renderer, surfaces53/0, workflow253/0, parser598/0 and scoped copy26/0 pass. 88 native before/after views, stable source fence and reversible private checkpoint preserve concurrent work/index. Initial reparenting, width and stale-run-hint failures are retained; unchanged localization15/2 reproduces in preceding sources. Prior kerb/render-transition findings, owner appearance, physical Android and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action. Standard retention; no task pin. [Design, interactions, views, checks and limits](EDITOR_WORKFLOWS_2026_11_17.md).
++<!-- /EDITOR-WORKFLOWS-20261117 -->
++
+ <!-- EDITOR-STRIP-20261117 -->
+ ## Right editor windows replaced by thin icon strips (2026-11-17)
+ ER01-ER03 supersede expanded right windows: 306to64 logical units, 48-unit icons, no permanent form/headings, contextual material/shape choices and one open strip at a time. Existing handlers/state remain; duplicate Pan/Save controls stay in the header. Clear has confirmation, pending-preview admission and exact cancel/Undo checks. Native1010/0 per desktop renderer, surfaces53/0, workflow253/0 and parser598/0 pass; task source fence and reversible private checkpoint preserve concurrent work/index. Native/embedded popup coordinates and a moved task window are checked. Initial fixture/indent controls and an intermediate reused-fixture Mobile road-visibility observation are retained; no geometry/render-transition repair is claimed. Owner appearance, phone and player acceptance remain. No owner-save/process, live service, confirmed import/export or deployment action; standard retention, no task pin. [Changes, views, commands and limits](EDITOR_STRIP_2026_11_17.md).
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index 811eb8bf9ae410a93d4334448a01c4fcd635a928..88c8b25a4f05f8cdba2def1148628109da5fcad7 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -404,6 +404,9 @@ func run_editor() -> void:
+ 	var help_action: Button = EditorStyle.button("Help",run_editor_help)
+ 	help_action.name = "EditorHelp"
+ 	metadata.add_child(help_action)
++	var clear_action: Button = EditorStyle.button("Clear map",_confirm_clear_surface)
++	clear_action.name = "ClearTrack"
++	metadata.add_child(clear_action)
+ 	var detail: CheckButton = CheckButton.new()
+ 	detail.name = "EditorDetailedScenery"
+ 	detail.tooltip_text = biome_label.text
+@@ -468,8 +471,7 @@ func run_editor_fit_area() -> Rect2:
+ 	var dock: Control = mount.find_child("EditorToolDock",true,false)
+ 	var bar: Control = mount.find_child("EditorTopBar",true,false)
+ 	if dock != null and bar != null:
+-		var rail: Control = mount.find_child("EditorRailPanel",true,false)
+-		var left_edge: float = rail.get_global_rect().end.x+12
++		var left_edge: float = dock.get_global_rect().position.x
+ 		return Rect2(Vector2(left_edge,bar.get_global_rect().end.y+12)-view.position,Vector2(maxf(40,dock.get_global_rect().end.x-left_edge),maxf(40,dock.get_global_rect().position.y-bar.get_global_rect().end.y-24)))
+ 	return Rect2(Vector2(16,16),view.size-Vector2(32,32))
+ 
+@@ -495,6 +497,10 @@ func run_apply_editor_safe_area(overlay: Control) -> void:
+ 	overlay.offset_right = -maxf(0,(window.x-safe.end.x)*factor)
+ 	overlay.offset_bottom = -maxf(0,(window.y-safe.end.y)*factor)
+ 
++func run_clear_editor_hint() -> void:
++	editor_state.hint_generation += 1
++	editor_state.hint_active = false
++
+ func run_editor_hint(message: String) -> void:
+ 	if not is_instance_valid(editor_state.status): return
+ 	editor_state.status.text = message
+@@ -651,6 +657,7 @@ func run_resolve_editor_previews(after: Callable, message: String = "Confirm or
+ 	dialog.popup_centered_clamped(Vector2i(510,200))
+ 
+ func run_editor_category(value: String) -> void:
++	run_clear_editor_hint()
+ 	var previous: String = run_editor_tool()
+ 	if value == "objects" and previous == "objects":
+ 		LAYOUT.set_picker(self,true)
+@@ -772,14 +779,19 @@ func run_build_editor_tools() -> void:
+ 			if piece.kind == "bridge": editor_state.status.text = "Bridge: ramps at both ends · ground road passes beneath the middle"
+ 			if piece.kind == "spline": editor_state.status.text = "Drag the five numbered points · select a point to set its width · ✓ to place"
+ 	elif category == "paint":
+-		for pair: Array in [[1,"Grass"],[2,"Sand"],[3,"Water"]]:
++		if editor_state.canvas.paint_mode == "area":
++			var material: OptionButton = run_paint_material_choices()
++			material.name = "AreaMaterial"
++			material.custom_minimum_size = Vector2(108,56)
++			editor_state.context.add_child(material)
++		for pair: Array in ([] if editor_state.canvas.paint_mode == "area" else [[1,"Grass"],[2,"Sand"],[3,"Water"]]):
+ 			var surface_button: Button = run_context_button(preload("res://editor/surface_labels.gd").title(pair[0],biome),preload("res://editor/surface_labels.gd").glyph(pair[0],biome),func() -> void:
+ 				editor_state.canvas.navigation_override = false
+ 				editor_state.canvas.brush_surface = pair[0]
+ 				editor_state.canvas.mode = "paint"
+ 				run_build_editor_tools(),editor_state.canvas.mode == "paint" and editor_state.canvas.brush_surface == pair[0])
+ 			(surface_button as EditorButton).surface_index = pair[0]
+-		run_context_button("Puddle","terrain_puddle",run_choose_hazard.bind("puddle"))
++		if editor_state.canvas.paint_mode != "area": run_context_button("Puddle","terrain_puddle",run_choose_hazard.bind("puddle"))
+ 		run_build_paint_tools()
+ 		editor_state.status.text = "Choose a paint mode to continue." if editor_state.canvas.mode == "pan" else "Drag to paint freely" if editor_state.canvas.paint_mode == "free" else "Tap to add points / drag dots to reshape / confirm to place"
+ 	elif category == "objects":
+@@ -788,11 +800,16 @@ func run_build_editor_tools() -> void:
+ 			if editor_state.canvas.object_indices().size() > 1:
+ 				editor_state.status.text = GameText.message("%d objects selected ? drag one to move the group") % editor_state.canvas.object_indices().size()
+ 			if editor_state.canvas.multi_select and editor_state.canvas.object_indices().size() == 1: editor_state.status.text = "Multi-select: tap to add or remove; drag to move."
+-			run_context_button("Copy","copy",run_duplicate_object)
++			var copy: Button = run_context_button("Copy","copy",run_duplicate_object)
++			copy.name = "CopyObject"; copy.set_meta("workflow_secondary",true)
+ 			var multiple: Button = run_context_button("Multi-select","multi_select",editor_state.canvas.toggle_multi_select,editor_state.canvas.multi_select)
+ 			multiple.name = "MultiSelectObjects"
+-			run_context_button("Next object","cycle_objects",editor_state.canvas.cycle_objects)
++			multiple.set_meta("workflow_secondary",true)
++			var next: Button = run_context_button("Next object","cycle_objects",editor_state.canvas.cycle_objects)
++			next.name = "NextObject"; next.set_meta("workflow_secondary",true)
+ 			run_context_button("Delete","delete",run_delete_selection)
++			var options: Button = run_context_button("","options",func() -> void: editor_state.tools_panel.visible = not editor_state.tools_panel.visible)
++			options.name = "ObjectOptions"; options.tooltip_text = GameText.message("Copy")+" / "+GameText.message("Multi-select")+" / "+GameText.message("Next object")
+ 			if editor_state.canvas.issue_marker != Vector2.INF: run_context_button("Move start","race",editor_state.canvas.choose_start_line)
+ 			run_context_button("Palette","more",func() -> void:
+ 				editor_state.canvas.multi_select = false
+@@ -815,6 +832,10 @@ func run_build_editor_tools() -> void:
+ 	for child: Control in editor_state.context.get_children(): context_width += child.get_combined_minimum_size().x+6
+ 	(editor_state.context.get_parent() as ScrollContainer).custom_minimum_size.x = clampf(context_width,320,maxf(320,editor_state.canvas.size.x-260))
+ 	run_update_editor_save_state()
++	var clear_action: Button = mount.find_child("ClearTrack",true,false)
++	if clear_action != null:
++		clear_action.disabled = run_has_pending_editor_work()
++		clear_action.tooltip_text = "Preview pending" if clear_action.disabled else "Clear map"
+ 	editor_state.canvas.refresh()
+ 	LAYOUT.refresh(self,category)
+ 
+@@ -1004,7 +1025,8 @@ func run_edit_object_control(property: String, value: Variant) -> void:
+ 	var selected: bool = editor_state.canvas.mode == "objects" and editor_state.canvas.selected_object >= 0
+ 	match property:
+ 		"mode":
+-			if (value == "objects" and editor_state.canvas.mode == "objects") or (value == "place" and editor_state.canvas.mode in ["place","run"]):
++			run_clear_editor_hint()
++			if (value == "objects" and editor_state.canvas.mode == "objects" and not selected) or (value == "place" and editor_state.canvas.mode in ["place","run"]):
+ 				run_build_editor_tools()
+ 				return
+ 			if value == "place" and selected:
+@@ -1020,7 +1042,7 @@ func run_edit_object_control(property: String, value: Variant) -> void:
+ 				editor_state.object_browser.placement = "single"
+ 				editor_state.object_browser.stamp_scale = editor_state.canvas.stamp_scale
+ 				editor_state.object_browser.stamp_container_color = editor_state.canvas.stamp_container_color
+-			editor_state.canvas.cancel_gesture(false)
++			editor_state.canvas.cancel_gesture(value == "objects")
+ 			editor_state.canvas.multi_select = false
+ 			editor_state.canvas.selected_object = -1
+ 			editor_state.canvas.mode = "objects" if value == "objects" else "place" if editor_state.object_browser.placement == "single" else "run"
+@@ -1469,7 +1491,7 @@ func run_build_paint_tools() -> void:
+ 	protect.name = "BrushProtectRoad"
+ 	protect.set_meta("strip_selected",editor_state.canvas.protect_road)
+ 	editor_state.inspector.add_child(protect)
+-	if editor_state.canvas.paint_mode != "free":
++	if editor_state.canvas.paint_mode == "line":
+ 		var remove: Button = EditorStyle.button("Remove last point",func() -> void:
+ 			if not editor_state.canvas.paint_points.is_empty(): editor_state.canvas.paint_points.pop_back()
+ 			editor_state.canvas.queue_redraw()
+@@ -1483,18 +1505,11 @@ func run_build_paint_tools() -> void:
+ 		cancel.name = "BrushCancel"
+ 		editor_state.inspector.add_child(cancel)
+ 	editor_state.inspector.add_child(MenuStyle.label("Surfaces",16))
+-	var materials = OptionButton.new()
+-	materials.name = "BrushMaterial"
+-	materials.custom_minimum_size.y = 54
+-	for surface: int in range(1,8):
+-		var label: String = preload("res://editor/surface_labels.gd").title(surface,str(editor_state.document.theme))
+-		materials.add_item(GameText.message(label)+(" / "+GameText.message("Erase") if surface == 1 else ""))
+-	materials.selected = editor_state.canvas.brush_surface-1
+-	materials.item_selected.connect(func(index: int) -> void:
+-		editor_state.canvas.brush_surface = index+1
+-		editor_state.canvas.mode = "paint"
+-		run_build_editor_tools())
+-	editor_state.inspector.add_child(materials)
++	if editor_state.canvas.paint_mode != "area":
++		var materials: OptionButton = run_paint_material_choices()
++		materials.name = "BrushMaterial"
++		materials.custom_minimum_size.y = 54
++		editor_state.inspector.add_child(materials)
+ 	var actions = HBoxContainer.new()
+ 	editor_state.inspector.add_child(actions)
+ 	for entry: Array in [["paint","Paint"],["pan","Pan"]]:
+@@ -1517,13 +1532,20 @@ func run_build_paint_tools() -> void:
+ 	var help = MenuStyle.label("Tap to add points; drag dots to reshape. Confirm to place. Free painting commits on release.",16,true)
+ 	if editor_state.document.base_track != "": help.text += " Remix paints ground only."
+ 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+-	var clear: Button = EditorStyle.button("Clear map",_confirm_clear_surface)
+-	clear.name = "BrushClear"
+-	clear.disabled = run_has_pending_editor_work()
+-	clear.tooltip_text = "Preview pending" if clear.disabled else "Clear map"
+-	editor_state.inspector.add_child(clear)
+ 	editor_state.inspector.add_child(help)
+ 
++func run_paint_material_choices() -> OptionButton:
++	var material := OptionButton.new()
++	for surface: int in range(1,8):
++		var label: String = preload("res://editor/surface_labels.gd").title(surface,str(editor_state.document.theme))
++		material.add_item(GameText.message(label)+(" / "+GameText.message("Erase") if surface == 1 else ""))
++	material.selected = clampi(editor_state.canvas.brush_surface-1,0,6)
++	material.item_selected.connect(func(index: int) -> void:
++		editor_state.canvas.brush_surface = index+1
++		editor_state.canvas.mode = "paint"
++		run_build_editor_tools())
++	return material
++
+ func _confirm_clear_surface() -> void:
+ 	if run_has_pending_editor_work(): return
+ 	var dialog := ConfirmationDialog.new()
+@@ -1558,6 +1580,9 @@ func run_unhandled_key_input(event: InputEvent) -> void:
+ 	var focus: Control = get_viewport().gui_get_focus_owner()
+ 	if focus is LineEdit or focus is TextEdit: return
+ 	var key: Key = event.physical_keycode if event.physical_keycode != 0 else event.keycode
++	if key == KEY_ESCAPE and LAYOUT.dismiss_layer(self):
++		get_viewport().set_input_as_handled()
++		return
+ 	if editor_state.canvas.active_pointer != -99 and key in [KEY_DELETE,KEY_BACKSPACE,KEY_ENTER,KEY_KP_ENTER,KEY_Q,KEY_E]:
+ 		editor_state.canvas.cancel_gesture(false)
+ 		run_build_editor_tools()
+@@ -2268,6 +2293,7 @@ func run_close_object_population(applied: bool) -> void:
+ 		editor_state.world.show_track(editor_state.canvas.native_preview)
+ 
+ func run_object_placement(value: String) -> void:
++	run_clear_editor_hint()
+ 	editor_state.canvas.cancel_gesture()
+ 	editor_state.canvas.navigation_override = false
+ 	editor_state.canvas.multi_select = false
+@@ -2292,7 +2318,7 @@ func run_choose_hazard(kind: String) -> void:
+ 	editor_state.canvas.selected_object=-1
+ 	editor_state.canvas.mode="place"
+ 	run_build_editor_tools()
+-	editor_state.status.text=CreatorObjects.description(kind)+" / tap to place; Objects > Select to adjust"
++	editor_state.status.text=GameText.message("Tap an object to move, rotate or delete")
+ 
+ 
+ func run_rename_track() -> void:
+@@ -2372,19 +2398,17 @@ func run_build_surface_toolbar() -> void:
+ 	heading.add_theme_color_override("font_color",Color("97dce1"))
+ 	modes.add_child(heading)
+ 	heading.hide()
+-	var segments = HBoxContainer.new()
+-	segments.name = "SurfacePlacementModes"
+-	segments.add_theme_constant_override("separation",0)
+-	modes.add_child(segments)
++	var selector := OptionButton.new()
++	selector.name = "SurfacePlacementModes"
++	selector.custom_minimum_size = Vector2(88,56)
++	selector.tooltip_text = "Paint mode"
++	EditorStyle.apply(selector)
++	modes.add_child(selector)
+ 	for entry: Array in [["free","Free","paint_brush"],["area","Area","paint_area"],["line","Line","paint_line"]]:
+ 		var value: String = entry[0]
+-		var chosen: bool = editor_state.canvas.mode == "paint" and editor_state.canvas.paint_mode == value
+-		var button: Button = EditorButton.make(entry[1],entry[2],func() -> void:
+-			run_choose_paint_mode(value),chosen)
+-		button.name = "PaintMode_"+value
+-		button.custom_minimum_size = Vector2(56,56)
+-		EditorStyle.card(button,chosen)
+-		segments.add_child(button)
++		selector.add_item(GameText.message(entry[1]))
++		if editor_state.canvas.paint_mode == value: selector.select(selector.item_count-1)
++	selector.item_selected.connect(func(index: int) -> void: run_choose_paint_mode(["free","area","line"][index]))
+ 	if editor_state.canvas.paint_mode == "area":
+ 		run_surface_point_controls()
+ 		return
+@@ -2410,7 +2434,7 @@ func run_build_surface_toolbar() -> void:
+ 	slider.max_value = 40.0
+ 	slider.step = 0.5
+ 	slider.value = editor_state.canvas.brush_width
+-	slider.custom_minimum_size = Vector2(48,48)
++	slider.custom_minimum_size = Vector2(112,48)
+ 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ 	var rail = StyleBoxFlat.new()
+ 	rail.bg_color = Color("304b54")
+@@ -2427,17 +2451,7 @@ func run_build_surface_toolbar() -> void:
+ 		size_label.text = GameText.message("Size")+"\n"+(GameText.message("%.1f m") % value)
+ 		size_label.tooltip_text = GameText.message("Brush size  %.1f m") % value
+ 		editor_state.canvas.queue_redraw())
+-	var smaller: Button = EditorStyle.button("-",func() -> void: slider.value -= 0.5)
+-	smaller.name = "BrushSmaller"
+-	smaller.custom_minimum_size = Vector2(48,48)
+-	EditorStyle.quiet(smaller)
+-	controls.add_child(smaller)
+ 	controls.add_child(slider)
+-	var bigger: Button = EditorStyle.button("+",func() -> void: slider.value += 0.5)
+-	bigger.name = "BrushBigger"
+-	bigger.custom_minimum_size = Vector2(48,48)
+-	EditorStyle.quiet(bigger)
+-	controls.add_child(bigger)
+ 	var options: Button = EditorButton.make("","options",func() -> void: editor_state.tools_panel.visible = not editor_state.tools_panel.visible)
+ 	options.name = "SurfaceOptions"
+ 	options.custom_minimum_size = Vector2(48,48)
+diff --git a/game/editor/editor_icon_strip.gd b/game/editor/editor_icon_strip.gd
+index 24bdfdb09ac459102ddd81f0db8c49ecc7284587..b2a9bf75783d5eb94a00d5f658512d95022878d2 100644
+--- a/game/editor/editor_icon_strip.gd
++++ b/game/editor/editor_icon_strip.gd
+@@ -111,7 +111,7 @@ static func refresh(panel: PanelContainer) -> void:
+ 	for child: Node in actions.get_children(): actions.remove_child(child); child.queue_free()
+ 	var sources: Array[BaseButton] = []
+ 	_collect(panel.get_meta("strip_source"),sources)
+-	var icons: Dictionary = {"NewTrack":"plus","LoadTrack":"load","SaveTrack":"save","PublishTrack":"publish","ShareTrack":"share","EditorHelp":"help","EditorDetailedScenery":"scenery","EditorRaceLighting":"biome","BrushProtectRoad":"protect","BrushMaterial":"surface","BrushShape":"brush_round","BrushRemovePoint":"undo","BrushCancel":"cancel_preview","BrushClear":"trash"}
++	var icons: Dictionary = {"NewTrack":"plus","LoadTrack":"load","SaveTrack":"save","PublishTrack":"publish","ShareTrack":"share","EditorHelp":"help","EditorDetailedScenery":"scenery","EditorRaceLighting":"biome","ClearTrack":"trash","BrushProtectRoad":"protect","BrushMaterial":"surface","BrushShape":"brush_round","BrushRemovePoint":"undo","BrushCancel":"cancel_preview","CopyObject":"copy","MultiSelectObjects":"multi_select","NextObject":"cycle_objects"}
+ 	for source: BaseButton in sources:
+ 		# Camera and Save already have prominent header actions.
+ 		if source.name in ["SaveTrack","BrushPaint","BrushPan"]: continue
+diff --git a/game/editor/editor_layout.gd b/game/editor/editor_layout.gd
+index e035f139b4b92b7447ff472a8fbd9b68f17df308..9340d0283aec13d153c427120b3b6b27e04501e9 100644
+--- a/game/editor/editor_layout.gd
++++ b/game/editor/editor_layout.gd
+@@ -124,15 +124,43 @@ static func install(editor: Node, overlay: Control) -> void:
+ 		set_picker(editor,not bool(overlay.get_meta("object_picker_open",false))))
+ 	browse.name = "EditorBrowseObjects"
+ 	browse.custom_minimum_size = Vector2(116,48)
++	browse.clip_text = true
++	browse.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+ 	EditorStyle.quiet(browse)
+ 	heading.add_child(browse)
+ 	editor.editor_state.save_button.reparent(heading); _reset(editor.editor_state.save_button)
++	var workspace := HBoxContainer.new()
++	workspace.name = "EditorWorkspace"
++	workspace.add_theme_constant_override("separation",12)
++	column.add_child(workspace)
++	var navigation := HBoxContainer.new()
++	navigation.name = "EditorToolNavigation"
++	navigation.size_flags_vertical = Control.SIZE_SHRINK_END
++	navigation.add_theme_constant_override("separation",2)
++	workspace.add_child(navigation)
++	for key: String in editor.editor_state.mode_buttons:
++		var old: Button = editor.editor_state.mode_buttons[key]
++		var tab: Button = EditorStyle.button(old.text,editor.run_editor_category.bind(key))
++		tab.name = old.name
++		tab.toggle_mode = true
++		tab.custom_minimum_size = Vector2(70,56)
++		tab.add_theme_font_size_override("font_size",16)
++		navigation.add_child(tab)
++		editor.editor_state.mode_buttons[key] = tab
++	var old_rail: Control = overlay.get_node("EditorRailPanel")
++	old_rail.get_parent().remove_child(old_rail); old_rail.queue_free()
++	var tool_column := VBoxContainer.new()
++	tool_column.name = "EditorToolContent"
++	tool_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
++	tool_column.add_theme_constant_override("separation",4)
++	workspace.add_child(tool_column)
++	tool_column.resized.connect(arrange.bind(editor))
+ 	var body := HBoxContainer.new()
+ 	body.name = "EditorDockBody"
+ 	body.add_theme_constant_override("separation",12)
+ 	body.alignment = BoxContainer.ALIGNMENT_CENTER
+ 	body.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+-	column.add_child(body)
++	tool_column.add_child(body)
+ 	var old_palette: Control = editor.editor_state.palette
+ 	var palette := HBoxContainer.new()
+ 	palette.name = "EditorPalette"
+@@ -163,16 +191,12 @@ static func install(editor: Node, overlay: Control) -> void:
+ 	editor.editor_state.object_controls_panel.reparent(body); _reset(editor.editor_state.object_controls_panel)
+ 	editor.editor_state.object_controls_panel.size_flags_horizontal = Control.SIZE_FILL
+ 	editor.editor_state.object_controls_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+-	editor.editor_state.object_browser.reparent(column); _reset(editor.editor_state.object_browser)
++	editor.editor_state.object_browser.reparent(tool_column); _reset(editor.editor_state.object_browser)
+ 	editor.editor_state.object_browser.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+ 	editor.editor_state.object_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ 	# Loading is a compact status in the same dock, never a centre-screen card.
+ 	editor.editor_state.loading.reparent(heading); _reset(editor.editor_state.loading)
+ 	editor.editor_state.loading.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+-	for key: String in editor.editor_state.mode_buttons:
+-		var button: EditorButton = editor.editor_state.mode_buttons[key]
+-		button.glyph = {"road":"road_nav","paint":"surface","objects":"objects_nav"}[key]
+-		EditorStyle.card(button)
+ 	for panel: Control in [header,dock]: panel.minimum_size_changed.connect(arrange.bind(editor))
+ 	overlay.resized.connect(arrange.bind(editor))
+ 	set_picker(editor,false,false)
+@@ -200,7 +224,9 @@ static func refresh(editor: Node, category: String) -> void:
+ 	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+ 	var picker: bool = category == "objects" and bool(overlay.get_meta("object_picker_open",false))
+ 	editor.editor_state.object_browser.visible = picker
+-	editor.editor_state.object_controls_panel.visible = category == "objects" and not picker
++	var selected: bool = editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.selected_object >= 0
++	var placing: bool = editor.editor_state.canvas.mode in ["place","run"]
++	editor.editor_state.object_controls_panel.visible = category == "objects" and not picker and (selected or placing)
+ 	editor.editor_state.palette.visible = category != "objects" or (not picker and editor.editor_state.canvas.selected_object >= 0)
+ 	editor.editor_state.surface_toolbar.visible = category == "paint"
+ 	var browse: Button = dock.find_child("EditorBrowseObjects",true,false)
+@@ -209,6 +235,10 @@ static func refresh(editor: Node, category: String) -> void:
+ 	if adjusting: editor.editor_state.palette.hide()
+ 	browse.text = GameText.message("Close") if picker else GameText.message("Objects")+" ▾"
+ 	browse.custom_minimum_size.x = 64 if picker else 116
++	if category == "objects" and not picker:
++		var kind: String = str(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object].kind) if selected else editor.editor_state.canvas.stamp_kind
++		browse.text = GameText.message(CreatorCatalog.label(kind))+" ▾" if selected or placing else GameText.message("Objects")+" +"
++		browse.tooltip_text = GameText.message("Objects")
+ 	var body: Control = dock.find_child("EditorDockBody",true,false)
+ 	var browse_parent: Control = editor.editor_state.object_browser.find_child("ObjectBrowserNavigation",true,false) if picker else body
+ 	if browse.get_parent() != browse_parent:
+@@ -224,25 +254,27 @@ static func refresh(editor: Node, category: String) -> void:
+ 		title.add_theme_font_size_override("font_size",16)
+ 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ 		body.move_child(title,0)
+-	title.visible = category == "objects" and not picker and not adjusting
++	title.hide() # The asset/library button identifies the object once.
+ 	title.text = GameText.message({"road":"Road","paint":"Surfaces","objects":"Objects"}[category])
+ 	if category == "objects" and not picker:
+-		var selected: bool = editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.selected_object >= 0
+ 		var kind: String = str(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object].kind) if selected else editor.editor_state.canvas.stamp_kind
+ 		title.text = GameText.message(CreatorCatalog.label(kind))
+ 		if selected and editor.editor_state.canvas.object_indices().size() > 1: title.text = GameText.message("Objects")
+ 	if category == "objects":
++		if browse.get_parent() == body: body.move_child(browse,0)
+ 		editor.editor_state.object_controls_panel.get_parent().move_child(editor.editor_state.object_controls_panel,1)
+ 		for button: Button in editor.editor_state.context.get_children():
+ 			if button.text == "Palette": button.hide()
++			elif button.get_meta("workflow_secondary",false): button.reparent(editor.editor_state.inspector)
+ 			else:
+-				button.custom_minimum_size = Vector2(76,56)
++				button.custom_minimum_size = Vector2(64 if not button.caption.is_empty() else 48,56)
+ 				(button as EditorButton).compact = true
+ 				EditorStyle.card(button)
+ 	elif category == "paint":
+ 		for button: Button in editor.editor_state.context.get_children():
+ 			button.custom_minimum_size = Vector2(maxf(76,EditorStyle.FONT.get_string_size(GameText.message(button.text),HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+20),56)
+ 			EditorStyle.card(button,button.button_pressed)
++			if button is OptionButton: EditorStyle.popup(button.get_popup())
+ 	_compact_controls(editor.editor_state.object_controls_panel)
+ 	_compact_controls(editor.editor_state.surface_toolbar)
+ 	if category == "road": _compact_controls(editor.editor_state.palette)
+@@ -251,6 +283,8 @@ static func refresh(editor: Node, category: String) -> void:
+ 	if commands != null and commands.get_child_count() > 0 and not editor.editor_state.map_panel.has_meta("strip_source"): EditorStyle.menu_tree(commands.get_child(0))
+ 	Strip.refresh(editor.editor_state.tools_panel)
+ 	Strip.refresh(editor.editor_state.map_panel)
++	for key: String in editor.editor_state.mode_buttons:
++		EditorStyle.quiet(editor.editor_state.mode_buttons[key],key == category)
+ 	EditorStyle.popup((editor.editor_state.object_browser.find_child("ObjectSnap",true,false) as OptionButton).get_popup())
+ 	editor.editor_state.status.tooltip_text = editor.editor_state.status.text
+ 	arrange.call_deferred(editor)
+@@ -271,7 +305,11 @@ static func arrange(editor: Node) -> void:
+ 		var middle: float = (header.offset_bottom+dock.position.y)*0.5
+ 		rail.position.y = middle-rail.size.y*0.5
+ 	var body: Control = dock.find_child("EditorDockBody",true,false)
+-	var available: float = maxf(200,dock.size.x-16)
++	var tool_content: Control = dock.find_child("EditorToolContent",true,false)
++	# Use the intended viewport width, never an overflowing container's size.
++	var workspace: HBoxContainer = dock.find_child("EditorWorkspace",true,false)
++	var tool_navigation: Control = dock.find_child("EditorToolNavigation",true,false)
++	var available: float = maxf(200,overlay.size.x-32-dock.get_theme_stylebox("panel").get_minimum_size().x-tool_navigation.get_combined_minimum_size().x-workspace.get_theme_constant("separation"))
+ 	var palette_width: float = editor.editor_state.context.get_combined_minimum_size().x if editor.editor_state.palette.visible else 0.0
+ 	var fixed: float = 0
+ 	var count: int = 0
+@@ -291,12 +329,6 @@ static func arrange(editor: Node) -> void:
+ 		editor.editor_state.palette.size_flags_horizontal = Control.SIZE_FILL
+ 	var navigation: HBoxContainer = editor.editor_state.object_browser.find_child("ObjectBrowserNavigation",true,false)
+ 	navigation.alignment = BoxContainer.ALIGNMENT_CENTER
+-	var tabs: ScrollContainer = editor.editor_state.object_browser.categories.get_parent()
+-	var utilities: float = 0
+-	for child: Control in navigation.get_children():
+-		if child != tabs and child.visible: utilities += child.get_combined_minimum_size().x+navigation.get_theme_constant("separation")
+-	tabs.custom_minimum_size.x = minf(editor.editor_state.object_browser.categories.get_combined_minimum_size().x,maxf(140,available-utilities))
+-	tabs.size_flags_horizontal = Control.SIZE_FILL
+ 	editor.editor_state.object_browser.tiles.alignment = BoxContainer.ALIGNMENT_CENTER
+ 	var brush_scroll: ScrollContainer = editor.editor_state.tools_panel.find_child("EditorMenuScroll",true,false)
+ 	fit_menu_panel(overlay,editor.editor_state.tools_panel,brush_scroll,editor.editor_state.inspector)
+@@ -308,6 +340,22 @@ static func arrange(editor: Node) -> void:
+ 	body.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+ 	editor.editor_state.canvas.queue_redraw()
+ 
++static func dismiss_layer(editor: Node) -> bool:
++	# Dismiss one layer; do not also cancel the selection underneath it.
++	for panel: Control in [editor.editor_state.tools_panel,editor.editor_state.map_panel]:
++		if panel.visible:
++			panel.hide()
++			return true
++	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
++	if overlay != null and bool(overlay.get_meta("object_picker_open",false)):
++		set_picker(editor,false)
++		return true
++	if editor.editor_state.object_property != "":
++		editor.editor_state.object_property = ""
++		editor.run_build_editor_tools()
++		return true
++	return false
++
+ static func update_document_name(editor: Node) -> void:
+ 	if not is_instance_valid(editor.mount): return
+ 	var title: Label = editor.mount.find_child("TrackName",true,false)
+diff --git a/game/editor/object_browser.gd b/game/editor/object_browser.gd
+index c33df181ba4a70a79cec796842bb14ae18c22e9f..b7760f6264cce3f294f8ef99034e725b1a29aaf0 100644
+--- a/game/editor/object_browser.gd
++++ b/game/editor/object_browser.gd
+@@ -22,14 +22,14 @@ var recent: Array[String] = []
+ var tiles: HBoxContainer
+ var details: HBoxContainer
+ var options: Properties
+-var categories: HBoxContainer
++var categories: OptionButton
+ var page: int = 0
+ var previous: Button
+ var next: Button
+ var page_size: int = 6
+ var _tile_key: Array = []
+ var _detail_key: Array = []
+-var _styled_category: String = ""
++var _category_key: Array = []
+ var rotation_button: Button
+ var stamp_rotation: float = 0.0
+ var snap_step: float = 1.0:
+@@ -47,12 +47,15 @@ func _ready() -> void:
+ 	top.name = "ObjectBrowserNavigation"
+ 	column.add_theme_constant_override("separation",4)
+ 	column.add_child(top)
+-	categories = _scroll_row(top)
+-	for value: String in ["All","Recent"]+CreatorCatalog.CATEGORIES:
+-		var button: Button = _button(value,func() -> void:
+-			category = value; page = 0; _tiles())
+-		button.name = "Category_"+value
+-		categories.add_child(button)
++	categories = OptionButton.new()
++	categories.name = "ObjectCategory"
++	categories.custom_minimum_size = Vector2(140,48)
++	categories.fit_to_longest_item = false
++	categories.tooltip_text = GameText.message("Objects")
++	EditorStyle.apply(categories); EditorStyle.popup(categories.get_popup())
++	top.add_child(categories)
++	categories.item_selected.connect(func(index: int) -> void:
++		category = str(categories.get_item_metadata(index)); page = 0; _tiles())
+ 	var snapping := OptionButton.new()
+ 	snapping.name = "ObjectSnap"
+ 	snapping.fit_to_longest_item = false
+@@ -140,10 +143,16 @@ func choose(kind: String) -> void:
+ func _tiles() -> void:
+ 	if tiles == null or not is_visible_in_tree(): return
+ 	if category not in ["All","Recent"] and CreatorCatalog.filtered(category,"",[],biome).is_empty(): category = "All"; page = 0
+-	for button: Button in categories.get_children(): button.visible = button.text in ["All","Recent"] or not CreatorCatalog.filtered(button.text,"",[],biome).is_empty()
+-	if _styled_category != category:
+-		_styled_category = category
+-		for button: Button in categories.get_children(): EditorStyle.card(button,button.text==category)
++	var category_key: Array = [biome,TranslationServer.get_locale()]
++	if _category_key != category_key:
++		_category_key = category_key
++		categories.clear()
++		for value: String in ["All","Recent"]+CreatorCatalog.CATEGORIES:
++			if value not in ["All","Recent"] and CreatorCatalog.filtered(value,"",[],biome).is_empty(): continue
++			categories.add_item(GameText.message(value))
++			categories.set_item_metadata(categories.item_count-1,value)
++	for index: int in range(categories.item_count):
++		if categories.get_item_metadata(index) == category: categories.select(index)
+ 	var entries: Array = CreatorCatalog.filtered(category,"",recent,biome)
+ 	page = clampi(page,0,maxi(0,(entries.size()-1)/page_size))
+ 	previous.visible=true; previous.disabled=page<=0
+diff --git a/game/editor/object_properties.gd b/game/editor/object_properties.gd
+index 096967faa7039075598dab74a065448ec4447f70..069a7fbcfc0b45c01e4b8b23ea52e5f3ce0c36f6 100644
+--- a/game/editor/object_properties.gd
++++ b/game/editor/object_properties.gd
+@@ -22,12 +22,12 @@ func show_state(values: Dictionary, is_selected: bool, property: String) -> void
+ 	alignment = BoxContainer.ALIGNMENT_BEGIN
+ 	add_theme_constant_override("separation",6)
+ 	if state.has("mode") and editing == "":
+-		var select: Button = _action("Select","multi_select",func() -> void: _edit("mode","objects"),"ObjectSelectMode",state.mode == "objects")
+-		var place: Button = _action("Place","place_single",func() -> void: _edit("mode","place"),"ObjectPlaceMode",state.mode != "objects")
+-		select.custom_minimum_size.x = 62
+-		place.custom_minimum_size.x = 62
+-		place.disabled = selected and bool(state.get("multiple",false))
+-		place.tooltip_text = "Place" if not selected else "Copy"
++		if not selected and state.mode == "objects": return
++		if selected and not bool(state.get("multiple",false)):
++			var more: Button = _action("Add more","place_single",func() -> void: _edit("mode","place"),"ObjectPlaceMode")
++			more.custom_minimum_size.x = 82
++		var done: Button = _action("Done","confirm",func() -> void: _edit("mode","objects"),"ObjectSelectMode")
++		done.custom_minimum_size.x = 64
+ 	if editing in ["scale","rotation","span"]: _adjustment()
+ 	else: _overview()
+ 
+@@ -36,6 +36,7 @@ func _action(caption: String, glyph: String, action: Callable, node_name: String
+ 	var button: Button = EditorButton.make(caption,glyph,func() -> void:
+ 		if revision == _revision: action.call(),chosen)
+ 	button.name = node_name
++	button.custom_minimum_size = Vector2(64,56)
+ 	button.focus_mode = Control.FOCUS_ALL
+ 	EditorStyle.quiet(button,chosen)
+ 	add_child(button)
+@@ -72,9 +73,18 @@ func _overview() -> void:
+ 	orientation.disabled = automatic
+ 	orientation.tooltip_text = "Orientation follows the run automatically." if automatic else "Orientation"
+ 	if not selected and kind in CreatorCatalog.LINES:
++		var placement := OptionButton.new()
++		placement.name = "ObjectPlacement"
++		placement.custom_minimum_size = Vector2(108,56)
++		placement.tooltip_text = GameText.message("Place")
++		EditorStyle.apply(placement)
+ 		for pair: Array in [["single","Single","place_single"],["line","Line","place_line"],["curve","Curve","place_curve"],["road edge","Road edge","place_edge"]]:
+-			var value: String = pair[0]
+-			_action(pair[1],pair[2],func() -> void: _edit("placement",value),"Placement_"+value.replace(" ","_"),state.get("placement","single") == value)
++			placement.add_item(GameText.message(pair[1]))
++			if state.get("placement","single") == pair[0]: placement.select(placement.item_count-1)
++		var revision: int = _revision
++		placement.item_selected.connect(func(index: int) -> void:
++			if revision == _revision: _edit("placement",["single","line","curve","road edge"][index]))
++		add_child(placement)
+ 	if selected and kind == "speed_bump" and not multiple:
+ 		_action("Fit road","snap",func() -> void: fit_requested.emit(),"FitRoadWidth")
+ 	if kind == "container" and not multiple:
+diff --git a/game/localization/de.po b/game/localization/de.po
+index 8ba37f87596c9bb1739d33465c4a29fcbd4eeca3..6a7bceec6d79a8f23ae868abf9b76b25b52cb1a0 100644
+--- a/game/localization/de.po
++++ b/game/localization/de.po
+@@ -11843,3 +11843,7 @@ msgstr "Bestätige oder verwirf die ausstehenden Vorschauen, bevor du frühere 
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Neue Strecke"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Weitere"
+diff --git a/game/localization/en.po b/game/localization/en.po
+index 3ae9b5d6d9b35ac9309a128658604b54df958be1..214233969ca746784d953e1053ee24166d9076d9 100644
+--- a/game/localization/en.po
++++ b/game/localization/en.po
+@@ -11957,3 +11957,7 @@ msgstr "Confirm or discard the pending previews before undoing earlier edits."
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "New track"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Add more"
+diff --git a/game/localization/es.po b/game/localization/es.po
+index 8675b621e119b7fc26ba8e4e4938988fec739c97..b362d17bc252f23698204ecf5e9c0e48592098c8 100644
+--- a/game/localization/es.po
++++ b/game/localization/es.po
+@@ -11843,3 +11843,7 @@ msgstr "Confirma o descarta las vistas previas pendientes antes de deshacer camb
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Circuito nuevo"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Colocar más"
+diff --git a/game/localization/fi.po b/game/localization/fi.po
+index cc17abd24cf7cf703a35808d53e44a9dd1c43b8d..4823e7e9e4e60090228b663090ac7b1f04f9a8c8 100644
+--- a/game/localization/fi.po
++++ b/game/localization/fi.po
+@@ -11843,3 +11843,7 @@ msgstr "Vahvista tai hylkää odottavat esikatselut ennen aiempien muokkausten k
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Uusi rata"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Lisää"
+diff --git a/game/localization/fr.po b/game/localization/fr.po
+index b050b36b2537ff2a819d9f9136b6c19e6378082b..9b4ade77853b450b9e391a945d8e2b6706485300 100644
+--- a/game/localization/fr.po
++++ b/game/localization/fr.po
+@@ -11843,3 +11843,7 @@ msgstr "Confirmez ou annulez les aperçus en attente avant d'annuler les modific
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Nouveau circuit"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Ajouter"
+diff --git a/game/localization/it.po b/game/localization/it.po
+index f640f04e8e81916aa47e12d42fa4846ebb50aa5e..1a873c901133b22b36ad627111467bf5bfb40354 100644
+--- a/game/localization/it.po
++++ b/game/localization/it.po
+@@ -11843,3 +11843,7 @@ msgstr "Conferma o scarta le anteprime in sospeso prima di annullare le modifich
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Nuovo circuito"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Aggiungi"
+diff --git a/game/localization/ja.po b/game/localization/ja.po
+index f5d2d982ebca8fc4ccd86cd271688ad8844c033f..2e733219b7d2c3292f44627002d7af6400c21fd0 100644
+--- a/game/localization/ja.po
++++ b/game/localization/ja.po
+@@ -11812,3 +11812,7 @@ msgstr "以前の編集を元に戻す前に、保留中のプレビューを確
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "新しいコース"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "追加配置"
+diff --git a/game/localization/ko.po b/game/localization/ko.po
+index 1c956a4446f22277d422b4ee691b1dfa1be2b7e6..ab43cf9713b74072795268a746c80132330aa595 100644
+--- a/game/localization/ko.po
++++ b/game/localization/ko.po
+@@ -11812,3 +11812,7 @@ msgstr "이전 편집을 취소하기 전에 대기 중인 미리보기를 확
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "새 트랙"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "추가 배치"
+diff --git a/game/localization/messages.pot b/game/localization/messages.pot
+index fc7dae1817acbb09428b4556ddcd761cc5b7053e..95862f98c08a28806f149c58e253b2748a3f471b 100644
+--- a/game/localization/messages.pot
++++ b/game/localization/messages.pot
+@@ -11622,3 +11622,7 @@ msgstr ""
+ #: game/editor/editor_layout.gd
+ msgid "New track"
+ msgstr ""
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr ""
+diff --git a/game/localization/nb.po b/game/localization/nb.po
+index a9c7270ab87ecc82494f4535b2abb6eb9dd4dd54..b3e10ea2b2c4795b233f7ddab1604502d6403343 100644
+--- a/game/localization/nb.po
++++ b/game/localization/nb.po
+@@ -11843,3 +11843,7 @@ msgstr "Bekreft eller forkast ventende forhåndsvisninger før du angrer tidlige
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Ny bane"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Plasser flere"
+diff --git a/game/localization/nl.po b/game/localization/nl.po
+index 57a037e3bd8cd09053019cd9cee575253c10354e..f3992920b3d222e1fbed25de03fbf6e0300e232c 100644
+--- a/game/localization/nl.po
++++ b/game/localization/nl.po
+@@ -11843,3 +11843,7 @@ msgstr "Bevestig of verwijder de openstaande voorbeelden voordat je eerdere wijz
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Nieuw circuit"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Meer plaatsen"
+diff --git a/game/localization/pt_BR.po b/game/localization/pt_BR.po
+index a607f4ecfb96e700af6b6da42539999a7d6c8c1a..9d52fb122376bd9b28a57194d1af4bb37d157080 100644
+--- a/game/localization/pt_BR.po
++++ b/game/localization/pt_BR.po
+@@ -11843,3 +11843,7 @@ msgstr "Confirme ou descarte as prévias pendentes antes de desfazer alteraçõe
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Nova pista"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Colocar mais"
+diff --git a/game/localization/sv.po b/game/localization/sv.po
+index 39d4217a80751ec68580715ffaebb9325f986b56..74291197ea865b96d78870b7a7f269ec38d9b936 100644
+--- a/game/localization/sv.po
++++ b/game/localization/sv.po
+@@ -11843,3 +11843,7 @@ msgstr "Bekräfta eller kasta väntande förhandsvisningar innan du ångrar tidi
+ #. editor-space-2026-11-17
+ msgid "New track"
+ msgstr "Ny bana"
++
++#: editor/object_properties.gd
++msgid "Add more"
++msgstr "Placera fler"
+diff --git a/game/tests/test_editor_workflow_menus_2026_11_17.gd b/game/tests/test_editor_workflow_menus_2026_11_17.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0d6eeed3541ab7ec1e0df153364fce0ae5df04a
+--- /dev/null
++++ b/game/tests/test_editor_workflow_menus_2026_11_17.gd
+@@ -0,0 +1,38 @@
++extends "res://tests/test_editor_workflows_2026_11_17.gd"
++## Focused native review of the newly disclosed, labelled choices.
++func fixture() -> void:
++	await super.fixture()
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-workflows-2026-11-17/menus-"+RenderingServer.get_current_rendering_method())
++	DirAccess.make_dir_recursive_absolute(out)
++
++func review_choice(name: String, minimum_items: int, label: String) -> void:
++	var choice: OptionButton = app.root_ui.find_child(name,true,false)
++	check(choice != null and choice.is_visible_in_tree() and choice.item_count >= minimum_items,"labelled choices available: "+name)
++	if choice == null: return
++	choice.show_popup(); await frames(5)
++	var popup: PopupMenu = choice.get_popup()
++	var popup_rect := Rect2(Vector2(popup.position),Vector2(popup.size))
++	check(popup.visible and root.get_visible_rect().encloses(popup_rect),"choice popup stays inside landscape: "+name+" "+str(popup_rect)+" in "+str(root.get_visible_rect()))
++	check(popup.get_theme_color("font_color").a == 1,"choice labels remain opaque: "+name)
++	for index: int in range(popup.item_count): check(not popup.get_item_text(index).is_empty(),"choice has a label: "+name)
++	await shot(label+"-"+str(root.size.y)); popup.hide(); await frames(3)
++
++func workflow_reviews() -> void:
++	for dimensions: Vector2i in [Vector2i(960,540),Vector2i(960,432)]:
++		root.size = dimensions; root.content_scale_size = dimensions
++		await fixture(); app._editor_category("objects"); await frames(6)
++		await review_choice("ObjectCategory",4,"01-library-categories")
++		app.object_browser.choose("barrier"); await frames(6)
++		await review_choice("ObjectPlacement",4,"02-object-placement")
++		app.object_browser.choose("rock"); await frames(6)
++		await review_choice("ObjectVariant",2,"03-object-variants")
++		app._editor_category("paint"); await frames(6)
++		await review_choice("SurfacePlacementModes",3,"04-paint-modes")
++		app._editor_module.run_choose_paint_mode("area"); await frames(6)
++		await review_choice("AreaMaterial",7,"05-area-materials")
++
++func command_reviews() -> void:
++	pass
++
++func object_flow() -> void:
++	pass
+diff --git a/game/tests/test_editor_workflows_2026_11_17.gd b/game/tests/test_editor_workflows_2026_11_17.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..8538ca0f6bb1d24e7aab06025ba853cf1856745a
+--- /dev/null
++++ b/game/tests/test_editor_workflows_2026_11_17.gd
+@@ -0,0 +1,150 @@
++extends "res://tests/test_editor_cohesion_2026_11_16.gd"
++## Actual offline App, native mouse navigation and canvas touch transactions.
++var measurements: Array = []
++
++func bounds() -> void:
++	super.bounds()
++	var dock: Control = app.root_ui.find_child("EditorToolDock",true,false)
++	var header: Control = app.root_ui.find_child("EditorTopBar",true,false)
++	var nav: Control = app.root_ui.find_child("EditorToolNavigation",true,false)
++	var content: Control = app.root_ui.find_child("EditorToolContent",true,false)
++	check(app.root_ui.find_child("EditorRailPanel",true,false) == null,"no separate category window occupies the canvas")
++	check(header.position.x == dock.position.x and header.size.x == dock.size.x,"shelves share full-width margins")
++	check(header.size.y <= 56,"header stays compressed")
++	check(dock.get_global_rect().encloses(nav.get_global_rect()) and dock.get_global_rect().encloses(content.get_global_rect()),"navigation and context fit inside one dock")
++	check(nav.get_global_rect().end.x+8 <= content.get_global_rect().position.x,"category navigation never overlaps tools")
++	for tab: Control in nav.get_children():
++		check(tab.size.x >= 48 and tab.size.y >= 48 and not tab.text.is_empty(),"category has a readable label and full touch target")
++	if not app.object_browser.visible:
++		var body: Control = dock.find_child("EditorDockBody",true,false)
++		check(absf(body.get_global_rect().get_center().x-content.get_global_rect().get_center().x) <= 1,"active actions centre in their context region")
++		for child: Control in body.get_children():
++			if child.is_visible_in_tree(): check(content.get_global_rect().encloses(child.get_global_rect()),"context stays within its region: "+str(child.name))
++		if app.canvas.mode == "paint":
++			check(dock.size.y <= 88,"default paint controls stay one compact row")
++			for child: Control in app.editor_context.get_children():
++				check((app.editor_context.get_parent() as Control).get_global_rect().encloses(child.get_global_rect()),"material is visible without horizontal hunting: "+child.text)
++		if app.canvas.mode in ["objects","place"]: check(dock.size.y <= 80,"object actions stay one compact row")
++		if app.object_controls_panel.is_visible_in_tree():
++			var property_scroll: Control = app.object_controls.get_parent()
++			for child: Control in app.object_controls.get_children():
++				if child.is_visible_in_tree(): check(property_scroll.get_global_rect().encloses(child.get_global_rect()),"primary object control is visible without scrolling: "+str(child.name))
++	else: check(dock.size.y <= 144,"temporary library uses two compact rows")
++	measurements.append({"size":str(root.size),"mode":app.canvas.mode,"library":app.object_browser.visible,"dock_height":dock.size.y,"context_width":content.size.x})
++
++func workflow_reviews() -> void:
++	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,540),Vector2i(1560,720),Vector2i(960,432)]:
++		root.size = dimensions; root.content_scale_size = dimensions
++		await fixture(); bounds(); await shot("01-road-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await click_named("EditorSurface"); await frames(8); bounds()
++		await shot("02-surfaces-"+str(dimensions.x)+"x"+str(dimensions.y))
++		var modes: OptionButton = app.root_ui.find_child("SurfacePlacementModes",true,false)
++		check(modes.item_count == 3 and modes.get_item_text(modes.selected) == GameText.message("Free"),"one labelled selector exposes all paint modes")
++		var nav: Control = app.root_ui.find_child("EditorToolNavigation",true,false)
++		var nav_bottom: float = nav.get_global_rect().end.y
++		await click_named("EditorObjects"); await frames(8); bounds()
++		check(app.object_browser.categories.item_count >= 4 and app.object_browser.categories.size.y >= 48,"one labelled category selector exposes available object families")
++		check(absf(nav.get_global_rect().end.y-nav_bottom) <= 1,"category navigation stays on the same bottom baseline when library expands")
++		await shot("03-library-"+str(dimensions.x)+"x"+str(dimensions.y))
++		app.object_browser.choose("crate"); await frames(8); bounds()
++		check(not app.object_browser.visible and app.root_ui.find_child("ObjectPlaceMode",true,false) == null,"asset choice enters placement without a competing mode pair")
++		await shot("04-place-"+str(dimensions.x)+"x"+str(dimensions.y))
++		var unchanged: Dictionary = app.document.duplicate(true)
++		tap(app.canvas,app.canvas.to_screen(Vector2.ZERO)); await frames(8); bounds()
++		check(app.canvas.mode == "objects" and app.canvas.selected_object == 0 and app.document == unchanged,"occupied tap selects without duplicating")
++		check(app.editor_context.get_child_count() <= 4,"selection exposes only primary actions")
++		await shot("05-selection-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await click_named("ObjectOptions"); await frames(5)
++		check(app.editor_tools_panel.size.x <= 64,"advanced object commands stay a thin icon strip")
++		for command: String in ["CopyObject","MultiSelectObjects","NextObject"]:
++			var icon: Control = app.root_ui.find_child("Strip_"+command,true,false)
++			check(icon != null and icon.is_visible_in_tree() and icon.size.y >= 48 and not icon.tooltip_text.is_empty(),"advanced object action remains reachable: "+command)
++		await shot("06-object-options-"+str(dimensions.x)+"x"+str(dimensions.y))
++		await key(KEY_ESCAPE)
++		check(not app.editor_tools_panel.visible and app.canvas.selected_object == 0 and app.document == unchanged,"Escape closes options without cancelling selection")
++		await click_named("ObjectOrientation"); await frames(5); await key(KEY_ESCAPE)
++		check(app.editor_object_property == "" and app.canvas.selected_object == 0 and app.document == unchanged,"Escape returns from adjustment without deselecting")
++		await click_named("EditorBrowseObjects"); await frames(5); await key(KEY_ESCAPE)
++		check(not app.object_browser.visible and app.canvas.selected_object == 0 and app.document == unchanged,"Escape closes the library without changing selection")
++		await click_named("ObjectSelectMode"); await frames(5)
++		check(app.canvas.mode == "objects" and app.canvas.selected_object == -1,"Done returns to idle selection")
++		tap(app.canvas,app.canvas.to_screen(Vector2(-10,6))); await frames(5)
++		check(app.document == unchanged,"idle selection cannot stamp empty ground")
++		bounds()
++
++func command_reviews() -> void:
++	root.size = Vector2i(960,540); root.content_scale_size = root.size
++	await fixture(); app._editor_category("objects"); app.object_browser.choose("crate"); await frames(5)
++	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO)); await frames(5)
++	var original: Dictionary = app.document.duplicate(true)
++	await click_named("ObjectOptions"); await click_named("Strip_CopyObject"); await settle()
++	check(app.document.objects.size() == original.objects.size()+1,"secondary Copy still creates exactly one object")
++	app._undo(); await settle(); check(app.document == original,"Copy is exactly reversible")
++	await fixture(); app._editor_category("paint"); await frames(5)
++	var modes: OptionButton = app.root_ui.find_child("SurfacePlacementModes",true,false)
++	modes.show_popup(); await frames(5); await shot("07-paint-mode-choices-960"); modes.get_popup().hide()
++	modes.select(1); modes.item_selected.emit(1); await frames(6)
++	check(app.canvas.paint_mode == "area" and app.root_ui.find_child("AreaConfirm",true,false) != null,"Area selection exposes point controls")
++	app.canvas.paint_points = [[0.0,0.0],[10.0,0.0],[5.0,10.0]]; app._build_editor_tools(); await frames(6)
++	bounds()
++	await shot("08-area-preview-960")
++	app.editor_map_panel.show(); await frames(5)
++	check(app.root_ui.find_child("Strip_ClearTrack",true,false).disabled,"whole-map Clear is unavailable during a preview")
++	app.editor_map_panel.hide(); await click_named("AreaCancel"); await frames(5)
++	check(app.canvas.paint_points.is_empty(),"Area Cancel clears only pending points")
++	check(app.root_ui.find_child("Strip_BrushClear",true,false) == null and app.root_ui.find_child("Strip_BrushRemovePoint",true,false) == null,"brush strip does not duplicate document or visible Area commands")
++	modes = app.root_ui.find_child("SurfacePlacementModes",true,false)
++	modes.select(2); modes.item_selected.emit(2); await frames(5)
++	check(app.canvas.paint_mode == "line","Line remains available")
++	app.canvas.cancel_gesture(); app._build_editor_tools(); await frames(5)
++	app.editor_map_panel.show(); await frames(6); await shot("09-document-options-960")
++	var unchanged: Dictionary = app.document.duplicate(true)
++	var history: int = app.history.size()
++	await click_named("Strip_ClearTrack"); await frames(5)
++	var dialog: ConfirmationDialog = app.root_ui.find_child("ClearMapConfirmation",true,false)
++	check(dialog != null and app.document == unchanged,"document Clear requires explicit confirmation")
++	dialog.canceled.emit(); await frames(5)
++	check(app.document == unchanged and app.history.size() == history,"Clear cancellation is exact")
++	app.editor_map_panel.show(); await click_named("Strip_ClearTrack"); await frames(5)
++	dialog = app.root_ui.find_child("ClearMapConfirmation",true,false); dialog.confirmed.emit(); await settle()
++	check(app.document.pieces.is_empty() and app.document.objects.is_empty() and app.history.size() == history+1,"confirmed Clear is one transaction")
++	app._undo(); await settle(); check(app.document == unchanged,"Undo restores the exact whole track")
++	await fixture(); app._editor_category("objects"); await frames(5)
++	for kind: String in ["barrier","container","speed_bump","jump"]:
++		app.object_browser.choose(kind); await frames(8); bounds()
++		await shot("10-place-"+kind+"-960")
++		if kind == "barrier":
++			var placement: OptionButton = app.root_ui.find_child("ObjectPlacement",true,false)
++			check(placement != null and placement.item_count == 4,"one labelled placement control retains Single, Line, Curve and Road edge")
++			placement.select(1); placement.item_selected.emit(1); await frames(5)
++			check(app.canvas.mode == "run" and app.canvas.run_shape == "line","placement choices still enter existing run construction")
++			tap(app.canvas,app.canvas.to_screen(Vector2(-10,6))); await frames(4)
++			await click_named("ObjectSelectMode"); await frames(4)
++			check(app.canvas.mode == "objects" and app.canvas.run_start == Vector2.INF and app.canvas.run_preview.is_empty(),"Done explicitly cancels an unfinished object run")
++			check(not app.editor_hint_active,"Done clears instructions for the run that just ended")
++	app._editor_category("road"); app.canvas.choose_piece("curve"); await frames(8); bounds()
++	await shot("11-road-preview-960")
++	await key(KEY_ESCAPE); await frames(5)
++	check(app.canvas.ghost.is_empty(),"canvas Escape still cancels a road preview after layers are closed")
++
++func run() -> void:
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-workflows-2026-11-17/"+RenderingServer.get_current_rendering_method())
++	DirAccess.make_dir_recursive_absolute(out)
++	OS.set_environment("BMT_API_URL",""); OS.set_environment("BMT_DEV_AUTH_KEY","")
++	root.size = Vector2i(1280,720); root.content_scale_size = root.size; root.gui_embed_subwindows = true
++	app = load("res://core/app.tscn").instantiate()
++	var storage: String = ProjectSettings.globalize_path("res://../build/editor-workflows-2026-11-17/"+str(OS.get_process_id()))
++	app.library = TrackLibrary.new(storage.path_join("tracks")); app.records = LocalRecords.new(storage.path_join("records.json")); app.cloud_root_override = storage.path_join("cloud")
++	root.add_child(app)
++	var deadline: int = Time.get_ticks_msec()+90000
++	while not app.startup_complete and Time.get_ticks_msec()<deadline: await process_frame
++	check(app.startup_complete,"isolated offline App starts")
++	if app.startup_complete:
++		await workflow_reviews(); await command_reviews(); await object_flow()
++	await settle(); app.queue_free(); await frames(8)
++	if is_instance_valid(GameSoundtrack.instance()): GameSoundtrack.instance().queue_free()
++	await frames(3); await create_timer(0.3).timeout
++	var file := FileAccess.open(out.path_join("report.json"),FileAccess.WRITE)
++	file.store_string(JSON.stringify({"checks":fixture_checks,"failures":fixture_failures,"renderer":RenderingServer.get_current_rendering_method(),"measurements":measurements},"\t")); file.close()
++	print("EDITOR_WORKFLOWS ",fixture_checks," checks / ",fixture_failures," failures")
++	quit(0 if fixture_failures == 0 else 1)
+diff --git a/game/tests/test_surface_modes.gd b/game/tests/test_surface_modes.gd
+index 05ff9dd837817295e8cc366433c6ababfc279acf..3868fb13ff5fa0185a9c9470b7334ea5b66612e5 100644
+--- a/game/tests/test_surface_modes.gd
++++ b/game/tests/test_surface_modes.gd
+@@ -49,19 +49,18 @@ func run() -> void:
+ 	var header: Control = app.root_ui.find_child("EditorIdentityAndHistory",true,false)
+ 	check(toolbar.get_global_rect().position.y >= header.get_global_rect().end.y and not toolbar.get_global_rect().intersects(header.get_global_rect()),"paint modes occupy their own row without covering identity or history")
+ 	for choice: String in ["free","area","line"]:
+-		var mode_button: Button = app.get("root_ui").find_child("PaintMode_"+choice,true,false)
+-		check(mode_button != null,"segmented mode exists: "+choice)
+-		mode_button.pressed.emit()
+-		check(canvas.paint_mode == choice,"segmented button selects "+choice)
++		var mode_selector: OptionButton = app.get("root_ui").find_child("SurfacePlacementModes",true,false)
++		var index: int = ["free","area","line"].find(choice)
++		check(mode_selector != null and mode_selector.item_count == 3 and not mode_selector.get_item_text(index).is_empty(),"labelled mode exists: "+choice)
++		mode_selector.select(index)
++		mode_selector.item_selected.emit(index)
++		check(canvas.paint_mode == choice,"mode selector selects "+choice)
+ 	var brush_slider: HSlider = app.get("root_ui").find_child("BrushSizeSlider",true,false)
+ 	brush_slider.value = 7.5
+ 	check(is_equal_approx(canvas.brush_width,7.5),"slider changes actual brush width")
+-	var bigger: Button = app.get("root_ui").find_child("BrushBigger",true,false)
+-	bigger.pressed.emit()
+-	check(is_equal_approx(canvas.brush_width,8.0),"plus adjusts size by half a metre")
+-	brush_slider.value = 40
+-	bigger.pressed.emit()
+-	check(is_equal_approx(canvas.brush_width,40.0),"brush control respects maximum width")
++	check(brush_slider.step == 0.5 and brush_slider.custom_minimum_size.x >= 112,"direct size slider retains half-metre precision and a larger drag region")
++	brush_slider.value = 50
++	check(is_equal_approx(canvas.brush_width,40.0),"brush slider respects maximum width")
+ 	brush_slider.value = 10.0
+ 	canvas.paint_mode = "line"
+ 	canvas.brush_surface = 2
+diff --git a/scripts/checkpoint_editor_workflows.py b/scripts/checkpoint_editor_workflows.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..800899c7bf568b48578c91aaec1a82f58157289c
+--- /dev/null
++++ b/scripts/checkpoint_editor_workflows.py
+@@ -0,0 +1,78 @@
++"""Byte-exact private MW01-MW04 source checkpoint; no shared index writes."""
++from pathlib import Path
++import hashlib
++import json
++import re
++import subprocess
++
++ROOT = Path(__file__).resolve().parents[1]
++WORK = ROOT / ".tmp/editor-workflows-20261117"
++OUT = ROOT / "docs/evidence/editor-workflows-2026-11-17"
++MARKER = "EDITOR-WORKFLOWS-20261117"
++TRACKERS = ["AGENTS.md", "DEVELOPMENT_STATUS.md", "docs/PHASE_0_PLAN.md", "docs/track_editor_ux_plan.md"]
++digest = lambda data: hashlib.sha256(data).hexdigest()
++before, after = {}, {}
++for original in (WORK / "before").rglob("*"):
++    if not original.is_file():
++        continue
++    name = original.relative_to(WORK / "before").as_posix()
++    data = (ROOT / name).read_bytes()
++    if data != original.read_bytes():
++        before[name], after[name] = original.read_bytes(), data
++for name in TRACKERS:
++    after[name] = (ROOT / name).read_bytes()
++    pattern = (r"<!-- " + MARKER + r" -->\r?\n.*?<!-- /" + MARKER + r" -->\r?\n(?:\r?\n)?").encode()
++    before[name], count = re.subn(pattern, b"", after[name], flags=re.S)
++    assert count == 1, name
++for name in ["game/tests/test_editor_workflows_2026_11_17.gd", "game/tests/test_editor_workflow_menus_2026_11_17.gd", "docs/EDITOR_WORKFLOWS_2026_11_17.md", "scripts/checkpoint_editor_workflows.py"]:
++    after[name] = (ROOT / name).read_bytes()
++for uid in ["game/tests/test_editor_workflows_2026_11_17.gd.uid", "game/tests/test_editor_workflow_menus_2026_11_17.gd.uid"]:
++    if (ROOT / uid).exists():
++        after[uid] = (ROOT / uid).read_bytes()
++
++private = (WORK / "source-checkpoint-delivery").resolve()
++assert private.is_relative_to(WORK.resolve()) and not private.exists()
++private.mkdir(parents=True)
++index = digest((ROOT / ".git/index").read_bytes())
++
++def git(*args):
++    result = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol", *args], cwd=private, capture_output=True)
++    assert result.returncode == 0, result.stderr.decode(errors="replace")
++    return result.stdout
++
++def write(files):
++    for name, data in files.items():
++        path = private / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(data)
++
++git("init", "--quiet")
++git("config", "user.name", "Local source checkpoint")
++git("config", "user.email", "checkpoint@invalid.local")
++write(before)
++git("add", "--all")
++git("commit", "--quiet", "-m", "Before minimal editor menu workflows")
++write(after)
++git("add", "--all")
++patch = git("diff", "--cached", "--binary", "--full-index", "HEAD")
++(OUT / "source.patch").write_bytes(patch)
++git("apply", "--check", "--reverse", str(OUT / "source.patch"))
++git("apply", "--reverse", "--whitespace=error", str(OUT / "source.patch"))
++for name in after:
++    path = private / name
++    assert path.read_bytes() == before[name] if name in before else not path.exists(), name
++git("apply", "--whitespace=error", str(OUT / "source.patch"))
++for name, data in after.items():
++    assert (private / name).read_bytes() == data, name
++git("diff", "--cached", "--check")
++git("commit", "--quiet", "-m", "MW01-MW04 minimal workspace, object intent and progressive menus")
++assert digest((ROOT / ".git/index").read_bytes()) == index
++receipt = {
++    "files": {name: {"before_sha256": digest(before[name]) if name in before else None, "sha256": digest(data)} for name, data in sorted(after.items())},
++    "forward_byte_exact": True, "reverse_byte_exact": True,
++    "shared_index_unchanged_during_checkpoint": True,
++    "private_commit": git("rev-parse", "HEAD").decode().strip(), "patch_sha256": digest(patch),
++    "scope": "MW01-MW04: one workspace, deliberate object intent/Done, progressive library/placement/paint menus and one-layer dismissal; preceding refactor, geometry, saves and concurrent work preserved."
++}
++(OUT / "source-checkpoint.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
++print(json.dumps({key: value for key, value in receipt.items() if key != "files"}, indent=2))

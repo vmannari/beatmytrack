@@ -15,10 +15,12 @@ from bmt_backend.db import get_session
 from bmt_backend.identity_models import Identity, Player
 from bmt_backend.middleware import ParsedJSONRoute
 from bmt_backend.queueing import admit, check_capacity
+from bmt_backend.runs import PublishedRunAdmission
 from bmt_backend.security import current_player
 from bmt_backend.storage import canonical_json
 from bmt_backend.track_models import (
     IdempotencyRecord,
+    Run,
     Track,
     TrackValidation,
     TrackVersion,
@@ -55,7 +57,7 @@ class UploadTrack(BaseModel):
 
 
 def _legacy_authoring(request: Request) -> None:
-    if request.app.state.settings.local_drafts_only:
+    if not request.app.state.historical_authoring:
         raise HTTPException(410, "LOCAL_DRAFTS_ONLY: keep drafts on this device; use an explicit verified publication request")
 
 
@@ -377,10 +379,36 @@ def draft_head(authoring_id: str, request: Request, session: DB, player: Auth,
             "acknowledged_upload_version_id": operation.response.get("version_id") if operation else None}
 
 
+class HistoricalRunAdmission(PublishedRunAdmission):
+    def check(self, version, purpose):
+        if version is None or (version.state == "published" and purpose != "creator_test"):
+            return super().check(version, purpose)
+        if version.state == "validating":
+            raise HTTPException(409, "TRACK_VALIDATION_PENDING")
+        if version.state == "invalid" or not version.manifest:
+            raise HTTPException(422, "INVALID_DOCUMENT")
+
+    def manifest(self, version, payload, track, player):
+        if payload.purpose == "creator_test" and track.owner_id != player.id:
+            raise HTTPException(403, "Only the creator can test this draft")
+        pinned = super().manifest(version, payload, track, player)
+        return {**pinned, "purpose": "creator_test", "laps": 1} if payload.purpose == "creator_test" else pinned
+
+    def accepted(self, session, ticket, board, replay_hash):
+        existing = super().accepted(session, ticket, board, replay_hash)
+        if existing is not None or board.manifest.get("purpose") != "creator_test" or ticket.expires_at <= now():
+            return existing
+        return session.scalar(select(Run).where(Run.player_id == ticket.player_id, Run.board_id == board.id,
+            Run.replay_hash == replay_hash).order_by(Run.created_at, Run.id).limit(1))
+
+
 def install(app):
     """Historical inventory fixture only; never installed by create_app."""
     if app.state.settings.environment != "test":
         raise ValueError("Historical authoring fixtures require a disposable test service")
+    app.state.historical_authoring = True
+    app.dependency_overrides[PublishedRunAdmission] = lambda: (
+        HistoricalRunAdmission() if app.state.historical_authoring else PublishedRunAdmission())
     previous = len(app.router.routes)
     app.include_router(router, prefix="/v1")
     app.router.routes[:] = app.router.routes[previous:] + app.router.routes[:previous]

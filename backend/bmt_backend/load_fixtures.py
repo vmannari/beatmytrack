@@ -9,11 +9,11 @@ from pathlib import Path
 
 from sqlalchemy import insert
 
+from .board_reads import board_manifest
 from .contracts import current_manifest
 from .identity_models import Player, SessionFamily, SessionToken
 from .rivalry import active_contract, week_window
 from .rivalry_models import RivalryBest, RivalryGroup, RivalryMember
-from .runs import board_manifest
 from .security import digest as token_digest
 from .track_models import (
     Board,

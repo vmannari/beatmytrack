@@ -8,10 +8,10 @@ from sqlalchemy import func, select, text
 
 from .admin import Access, Window
 from .admin_ranges import calendar_range
+from .board_reads import PINNED_FIELDS
 from .identity_models import Player
 from .middleware import ParsedJSONRoute
 from .resume_models import ResumeRace, ResumeReceipt
-from .runs import PINNED_FIELDS
 from .track_models import Board, PersonalBest, Run, RunTicket, TrackVersion, digest, now
 
 router = APIRouter(route_class=ParsedJSONRoute, tags=["administration"])

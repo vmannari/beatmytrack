@@ -411,7 +411,7 @@ def test_all_track_history_has_200_distinct_drivers_per_track(tmp_path):
 
 
 def test_best_lap_histogram_includes_all_test_drivers_and_respects_record_reset(drivers):
-    from bmt_backend.runs import board_manifest
+    from bmt_backend.board_reads import board_manifest
     from bmt_backend.track_models import OperationState, Run, RunTicket, TrackVersion, digest
     version_id = group(drivers)["tracks"][0]["entry"]["version_id"]
     with drivers.factory() as session:
@@ -501,7 +501,7 @@ def test_best_lap_histogram_includes_all_test_drivers_and_respects_record_reset(
 
 
 def test_test_histogram_uses_verified_test_counts_and_stays_private(drivers):
-    from bmt_backend.runs import board_manifest
+    from bmt_backend.board_reads import board_manifest
     from bmt_backend.track_models import BoardTimeCount, TrackVersion, digest
     version_id = group(drivers)["tracks"][0]["entry"]["version_id"]
     with drivers.factory() as session:

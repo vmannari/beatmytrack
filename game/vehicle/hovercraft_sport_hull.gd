@@ -98,20 +98,30 @@ static func canopy_point(t: float,across: float) -> Vector3:
 	var height: float = 0.40*pow(volume,0.85)*maxf(0.0,cos(angle))
 	return Vector3(x,deck_y(x,z)+height,z)
 
+static func _canopy_skin(v: float, across: float) -> Vector3:
+	var point: Vector3 = canopy_point(v, across)
+	var shoulder: float = 1.0 - smoothstep(0.93, 1.0, absf(across))
+	var tips: float = smoothstep(0.0, 0.05, v) * (1.0 - smoothstep(0.95, 1.0, v))
+	# Seat the foot and pointed ends in the deck. The glass keeps its crown.
+	point.y += -0.008 + 0.013 * shoulder * tips
+	return point
+
+static func _canopy_panel(parent: Node3D, label: String, start: float, end: float, columns: int, material: Material, simple: bool) -> void:
+	Surface.surface(parent, label, columns if simple else columns * 2, 20 if simple else 40,
+		func(u: float, v: float) -> Vector3: return _canopy_skin(v, lerpf(start, end, u)),
+		func(u: float, _v: float) -> Vector3: return Vector3(lerpf(start, end, u), 0.8, 0),
+		material, simple)
+
 static func _cockpit(parent: Node3D,paint: Material,accent: Material,seam: Material,glass: Material,simple: bool) -> void:
 	var frame := CompactFinish.alloy(Color("414f54"))
 	frame.roughness = 0.56
 	frame.metallic = 0.38
-	# Painted base and fitted dark gasket wrap a single low, raked canopy.
-	Surface.surface(parent,"SportCockpitBase",16 if simple else 32,20 if simple else 40,
-		func(u: float,v: float) -> Vector3: return canopy_point(v,u*2.0-1.0),
-		func(u: float,_v: float) -> Vector3: return Vector3(u*2.0-1.0,0.8,0),paint,simple)
-	for layer: int in range(2):
-		Surface.surface(parent,"SportCanopy%d"%layer,16 if simple else 32,20 if simple else 40,
-			func(u: float,v: float) -> Vector3:
-				var across: float = lerpf(-0.93+layer*0.018,0.93-layer*0.018,u)
-				return canopy_point(v,across)+Vector3(0,0.003+layer*0.002,0),
-			func(u: float,_v: float) -> Vector3: return Vector3(u*2.0-1.0,0.8,0),seam if layer == 0 else glass,simple)
+	# Material breaks follow common vertices along the glazing, gasket and sill.
+	_canopy_panel(parent, "SportCanopySillLeft", -1.0, -0.94, 4, paint, simple)
+	_canopy_panel(parent, "SportCanopyGasketLeft", -0.94, -0.912, 2, seam, simple)
+	_canopy_panel(parent, "SportCanopy1", -0.912, 0.912, 16, glass, simple)
+	_canopy_panel(parent, "SportCanopyGasketRight", 0.912, 0.94, 2, seam, simple)
+	_canopy_panel(parent, "SportCanopySillRight", 0.94, 1.0, 4, paint, simple)
 	# A restrained painted spine gives roof stickers a physical, top-facing panel.
 	Surface.surface(parent,"SportCanopySpine",8 if simple else 16,12 if simple else 24,
 		func(u: float,v: float) -> Vector3:
@@ -119,9 +129,9 @@ static func _cockpit(parent: Node3D,paint: Material,accent: Material,seam: Mater
 			return canopy_point(lerpf(0.46,0.93,v),lerpf(-width,width,u))+Vector3(0,0.008,0),
 		func(_u: float,_v: float) -> Vector3: return Vector3.UP,accent,simple)
 	Surface.tube(parent,"SportCanopyFrame",func(u: float) -> Vector3:
-		return canopy_point(lerpf(0.04,0.96,u),-0.94)+Vector3(0,0.006,0),0.005,20 if simple else 40,frame,simple)
+		return _canopy_skin(lerpf(0.04,0.96,u),-0.94)+Vector3.UP*0.0015,0.005,20 if simple else 40,frame,simple)
 	Surface.tube(parent,"SportCanopyFrameRight",func(u: float) -> Vector3:
-		return canopy_point(lerpf(0.04,0.96,u),0.94)+Vector3(0,0.006,0),0.005,20 if simple else 40,frame,simple)
+		return _canopy_skin(lerpf(0.04,0.96,u),0.94)+Vector3.UP*0.0015,0.005,20 if simple else 40,frame,simple)
 
 static func _headlamp_curve(side: float,u: float) -> Vector3:
 	var z: float = lerpf(-1.92,-1.41,u)

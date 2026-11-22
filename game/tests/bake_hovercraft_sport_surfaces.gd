@@ -6,7 +6,7 @@ func run() -> void:
 	preload("res://ui/garage_car_cache.gd").enabled = false
 	Surface.use_baked = false
 	Surface.meshes.clear()
-	for simple: bool in [false,true]:
+	for simple: bool in [true]:
 		var car := CarVisual.new()
 		car.vehicle_id = "hovercraft"
 		car.simple_model = simple

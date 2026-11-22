@@ -8,11 +8,11 @@ from sqlalchemy import select, tuple_
 
 from .admin import Access
 from .admin_models import AdminAudit
+from .board_reads import BoardDB
 from .community import blocked_ids
 from .cursors import decode_cursor, encode_cursor
 from .identity_models import Player
 from .middleware import ParsedJSONRoute
-from .runs import BoardDB
 from .track_models import digest, now
 from .tracks import DB, Auth
 from .world_ranking_car_models import CarStanding, CarWeek
@@ -32,6 +32,7 @@ from .world_ranking_models import (
 from .world_ranking_rules import CAR, POLICY, WEEK, breakdown, season_start
 
 router = APIRouter(route_class=ParsedJSONRoute, tags=["world ranking"])
+NEARBY_SIZE = 9
 
 
 def _snapshot(db, requested=None):
@@ -156,8 +157,8 @@ def board(request: Request, session: BoardDB, player: Auth,
         offset = parsed.get("key", 0)
         if around and own:
             index = next((i for i, r in enumerate(rendered) if r["player_id"] == player.id), 0)
-            offset = max(0, index-4)
-        payload["items"] = rendered[offset:offset+(9 if around else 50)]
+            offset = max(0, min(index - NEARBY_SIZE // 2, len(rendered) - NEARBY_SIZE))
+        payload["items"] = rendered[offset:offset+(NEARBY_SIZE if around else 50)]
         if not around and offset+50 < len(rendered):
             payload["next_cursor"] = encode_cursor({"snapshot": snapshot.id, "scope": scope,
                 "country": country, "viewer": player.id, "rank": 0, "key": offset+50, **cursor_car})
@@ -165,9 +166,14 @@ def board(request: Request, session: BoardDB, player: Auth,
         ordering = tuple_(ranking, model.player_key)
         if around and own and getattr(own, field) is not None:
             anchor = (getattr(own, field), key)
-            before = list(session.execute(query.where(ordering < anchor).order_by(ranking.desc(), model.player_key.desc()).limit(4)))
-            after = list(session.execute(query.where(ordering >= anchor).order_by(ranking, model.player_key).limit(5)))
-            rows = [*reversed(before), *after]
+            before = list(session.execute(query.where(ordering < anchor).order_by(
+                ranking.desc(), model.player_key.desc()).limit(NEARBY_SIZE - 1)))
+            after_size = NEARBY_SIZE - min(len(before), NEARBY_SIZE // 2)
+            after = list(session.execute(query.where(ordering >= anchor).order_by(
+                ranking, model.player_key).limit(after_size)))
+            rows = [*reversed(before[:NEARBY_SIZE - len(after)]), *after]
+        elif around:
+            rows = list(session.execute(query.order_by(ranking, model.player_key).limit(NEARBY_SIZE)))
         else:
             if parsed:
                 query = query.where(ordering > (parsed["rank"], parsed["key"]))

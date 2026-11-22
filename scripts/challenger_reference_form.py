@@ -165,7 +165,7 @@ def rebuild(exports,lattice,simple,side):
     hp,hf,hn=panel._read(hood);bp,bf,_=panel._read(body)
     # Corner normals align with indexed triangle corners, not unique vertices.
     field=ReferenceForm(hp[hf].reshape(-1,3),hn,bp,bf,side)
-    optics=manufactured_optics()
+    optics=manufactured_optics(simple)
     for obj in exports:
         kind=obj.name.replace('__','_')
         if kind=='body_contour' or kind.startswith('hood_'):continue
@@ -236,7 +236,7 @@ def replace_optics(values,kind,optics):
     return values
 
 
-def manufactured_optics():
+def manufactured_optics(simple):
     """One rounded carrier and one near-upright plane for all four lamps."""
     import challenger_detail_geometry as detail
     result={}
@@ -247,21 +247,49 @@ def manufactured_optics():
         if n is None:ns=np.repeat(unit(cross),3,axis=0)
         else:ns=np.asarray(n)[f].reshape(-1,3)
         result.setdefault(kind,[]).append(np.c_[p[f].reshape(-1,3),ns].reshape(-1,3,6))
-    path=detail.rounded(0,.736,1.654,.202,.063,12)
-    p,f=detail.disk(path,lambda x,y:float(face_z(x)+.006),spacing=.05)
-    emit('body_dark',p,f)
+    def backing(cy, width, height, radius, depth):
+        # The carrier only curves across X. Span its flat vertical section
+        # once and retain the outline stations around both rounded ends.
+        half = width/2
+        corner = half-radius + radius*np.sin(np.linspace(0, np.pi/2, 10))
+        x = np.unique(np.round(np.r_[-corner, np.linspace(-half+radius, half-radius,
+                         int(np.ceil((width-2*radius)/.048))+1), corner], 12))
+        dx = np.maximum(abs(x) - (half-radius), 0)
+        extent = height/2-radius + np.sqrt(np.maximum(0, radius*radius-dx*dx))
+        lower = np.c_[x, cy-extent, face_z(x)+depth]
+        upper = np.c_[x, cy+extent, face_z(x)+depth]
+        points = np.vstack((lower, upper))
+        ids = np.arange(len(x)-1)
+        faces = np.vstack((np.c_[ids,ids+len(x),ids+1],
+                           np.c_[ids+1,ids+len(x),ids+len(x)+1]))
+        normal = unit(np.c_[.120*x**5/.84**6, np.zeros(len(x)), -np.ones(len(x))])
+        emit('body_dark', points, faces, np.tile(normal,(2,1)))
+    backing(.736,1.654,.202,.063,.006)
     surround=[]
     for width,height,radius,depth in [(1.695,.248,.087,-.021),(1.675,.228,.078,-.022),(1.654,.210,.069,-.016),(1.638,.194,.061,-.007)]:
         path=detail.rounded(0,.736,width,height,radius,12)
         surround.append(np.c_[path[:,0],path[:,1],face_z(path[:,0])+depth])
     p,f=detail.ring(surround)
     emit('body_paint',p,[tuple(reversed(t)) for t in f])
-    theta=np.linspace(0,2*np.pi,48,endpoint=False)
     for sign in [-1,1]:
         for cx in [sign*.568,sign*.737]:
             def turned(kind,profile):
-                loops=[np.c_[cx+r*np.cos(theta),.736+r*np.sin(theta),np.full(len(theta),float(face_z(cx))+depth)] for r,depth in profile]
-                p,f=detail.ring(loops);emit(kind,p,[tuple(reversed(t)) for t in f])
+                # Each machined band has a constant profile slope. Revolve
+                # its normal with the ring, keeping the crease between bands.
+                segments = 24 if kind.startswith('head_') else 16
+                theta = np.linspace(0, 2*np.pi, segments if simple else 32, endpoint=False)
+                radial = np.c_[np.cos(theta), np.sin(theta)]
+                for (r0, z0), (r1, z1) in zip(profile, profile[1:]):
+                    loops = [np.c_[[cx, .736] + r*radial,
+                                   np.full(len(theta), float(face_z(cx))+z)]
+                             for r, z in [(r0, z0), (r1, z1)]]
+                    points, faces = detail.ring(loops)
+                    faces = np.asarray(faces)[:, ::-1]
+                    normals = unit(np.c_[(z1-z0)*radial, np.full(len(theta), r0-r1)])
+                    guide = np.cross(points[faces[0,1]]-points[faces[0,0]], points[faces[0,2]]-points[faces[0,0]])
+                    if guide @ normals[0] < 0:
+                        normals = -normals
+                    emit(kind, points, faces, np.tile(normals, (2, 1)))
             turned('body_dark',[(.067,.006),(.067,-.002),(.060,-.005),(.052,.004),(.002,.012)])
             turned('body_chrome',[(.060,-.005),(.061,-.007),(.057,-.009),(.053,-.006)])
             turned('body_led',[(.053,-.007),(.053,-.009),(.050,-.009),(.050,-.006)])
@@ -275,9 +303,8 @@ def manufactured_optics():
         loops.append(np.c_[path[:,0],path[:,1],face_z(path[:,0])+depth])
     p,f=detail.ring(loops);emit('body_dark',p,[tuple(reversed(t)) for t in f])
     for cy,width,height,radius,depth in [(.736,.969,.119,.023,-.001),(.424,1.23,.115,.035,.082)]:
-        path=detail.rounded(0,cy,width,height,radius,8)
-        p,f=detail.disk(path,lambda x,y:float(face_z(x)+depth+.012),spacing=.06);emit('body_dark',p,f)
-        cell=.021;row=0
+        backing(cy,width,height,radius,depth+.012)
+        cell=.0235 if simple else .021;row=0
         def inside(x,y):
             dx=max(abs(x)-(width/2-radius),0);dy=max(abs(y-cy)-(height/2-radius),0)
             return dx*dx+dy*dy<radius*radius and abs(x)<width/2 and abs(y-cy)<height/2

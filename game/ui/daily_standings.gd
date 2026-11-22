@@ -1,7 +1,9 @@
 extends AcceptDialog
+const StandingsRequest = preload("res://backend/daily_standings_request.gd")
 ## Verified daily board. Every reply is fenced by day, revision, car and account.
 signal vehicle_selected(index: int)
 signal day_changed
+signal contract_changed
 var client: Node
 var cloud: Node
 var version: String
@@ -247,14 +249,25 @@ func load_page() -> void:
 	if flying_laps: path = path.replace("/standings?","/lap-standings?")
 	if _candidate > 0.0: path += "&lap_ticks=%d" % clampi(roundi(_candidate*120.0),1,216000)
 	if not _cursors[_page].is_empty(): path += "&cursor="+_cursors[_page].uri_encode()
-	var response: Dictionary = await client.request_api(path,HTTPClient.METHOD_GET,{},"",true) if client.signed_in() else await client.request_public(path,get_instance_id())
+	var current := func() -> bool: return is_inside_tree() and serial == _serial and scope == _scope() and not _expired
+	var response := await StandingsRequest.read(client,path,get_instance_id(),current)
 	if not is_inside_tree() or serial != _serial or scope != _scope() or _expired: return
 	busy = false
-	if int(response.get("status",0)) == 409:
+	var data: Dictionary = response.get("data",{}) if response.get("data") is Dictionary else {}
+	var reason := StandingsRequest.reason(response)
+	if reason == "TRACK_OF_DAY_CHANGED":
 		_expire()
 		return
-	var data: Dictionary = response.get("data",{}) if response.get("data") is Dictionary else {}
-	if not response.get("ok",false) or not _valid(data):
+	if reason == "NO_FLYING_LAP_TIMES":
+		_population = 0
+		_status.text = "No flying laps yet."
+		_footer.show()
+		_previous.hide()
+		_next.hide()
+	elif reason == "DAILY_LIMITS_CONTRACT_CHANGED":
+		_status.text = "Could not load today's standings. Try again."
+		contract_changed.emit()
+	elif not response.get("ok",false) or not _valid(data):
 		_status.text = "Could not load today's standings. Try again."
 	else:
 		_tick_rate = int(data.tick_rate)

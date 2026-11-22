@@ -27,6 +27,8 @@ func run() -> void:
 	music.show_menu()
 	check(music.menu_player.stream != null and music.menu_player.stream.resource_path == owner.asset,"enabled owner starts the exact saved recording")
 	check(not ResourceLoader.has_cached(original.asset) and not ResourceLoader.has_cached(guest.asset),"starting owner never opens the previous default or guest recording")
+	for path: String in ["res://vehicle/vehicle_simulation.gd","res://soundtrack/driving_score_progress.gd","res://soundtrack/score_pace_reference.gd"]:
+		check(not ResourceLoader.has_cached(path),"menu playback leaves race dependency unloaded " + path.get_file())
 	if DisplayServer.get_name() != "headless":
 		check(music.menu_player.has_stream_playback(),"native owner decoder starts")
 		await create_timer(0.05).timeout

@@ -70,7 +70,7 @@ def load_snapshot(session, version_id, vehicle_id, include_artificial, *, metada
 
 
 def refresh_one(app, *, clock=None, active_only=False):
-    from .runs import board_manifest, comparison_populations
+    from .board_reads import board_manifest, comparison_populations
     clock = now() if clock is None else clock
     token = new_id()
     with app.state.session_factory() as session:

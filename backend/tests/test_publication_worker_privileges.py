@@ -63,8 +63,7 @@ def test_new_track_publishes_without_worker_identity_reads(database, tmp_path, p
         with pytest.raises(DBAPIError) as denied, peers["api"].begin() as db:
             db.execute(text("SELECT bmt_is_official_publisher(:id)"), {"id": player_id})
         assert denied.value.orig.sqlstate == "42501"
-        settings = Settings(environment="development" if simulation else "test", local_drafts_only=True,
-                            object_dir=str(tmp_path), purchase_simulation_enabled=simulation,
+        settings = Settings(environment="development" if simulation else "test", object_dir=str(tmp_path), purchase_simulation_enabled=simulation,
                             dev_auth_enabled=simulation, dev_auth_key="p" * 40 if simulation else "")
         api = create_app(settings, verifier=FakeVerifier(), engine=peers["api"])
         worker = create_app(replace(settings, workload_role="worker"), verifier=FakeVerifier(), engine=peers["worker"])

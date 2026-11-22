@@ -235,7 +235,7 @@ func _ready() -> void:
 	_actions_slot = Control.new()
 	main.add_child(_actions_slot)
 	_new_menu_panels()
-	_show_section("cars")
+	_show_section("cars",false)
 	visibility_changed.connect(_visibility_changed)
 	if economy != null:
 		_coin_balance = MenuStyle.label("",18)
@@ -707,7 +707,6 @@ func _create_showroom() -> void:
 	preloaded_showroom=null
 	if progressive_entry: showroom.can_begin_studio=opening_can_begin
 	if progressive_entry: showroom.achievement_service=achievements
-	if progressive_entry: showroom.studio_prepared.connect(_studio_prepared)
 	if progressive_entry: showroom.studio_interactive.connect(_studio_prepared)
 	showroom.name = "GarageShowroom"
 	showroom.vehicle_id = vehicle_id
@@ -745,13 +744,6 @@ func _build_view_controls() -> void:
 	wash_tools.position = Vector2(24,124)
 	wash_tools.add_theme_constant_override("separation",10)
 	preview.add_child(wash_tools)
-	var wash_group := ButtonGroup.new()
-	for tool: String in ["mitt", "hose"]:
-		var choice: Button = WashTool.make(tool,_select_wash_tool.bind(tool))
-		choice.button_group = wash_group
-		choice.sync_selection(showroom.wash_tool == tool)
-		wash_tools.add_child(choice)
-	wash_tools.add_child(WashTool.make("super",_super_wash))
 	preview.resized.connect(_layout_wash_tools)
 	_wash_status_panel.resized.connect(_layout_wash_tools)
 	_wash_status_panel.position = Vector2(24,72)
@@ -793,8 +785,19 @@ func _layout_wash_tools() -> void:
 	dock.position = Vector2(_wash_status_panel.position.x,_wash_status_panel.position.y+_wash_status_panel.size.y+8)
 
 func _update_wash_status() -> void:
+	var wash_tools: HBoxContainer = preview.get_node("GarageWashTools")
 	_wash_status_panel.visible = section == "care"
-	preview.get_node("GarageWashTools").visible = section == "care"
+	wash_tools.visible = section == "care"
+	if wash_tools.visible and wash_tools.get_child_count() == 0:
+		# The three tool photographs are only displayed in Wash.
+		var group := ButtonGroup.new()
+		for tool: String in ["mitt","hose"]:
+			var choice: Button = WashTool.make(tool,_select_wash_tool.bind(tool))
+			choice.button_group = group
+			choice.sync_selection(showroom.wash_tool == tool)
+			wash_tools.add_child(choice)
+		wash_tools.add_child(WashTool.make("super",_super_wash))
+		_layout_wash_tools()
 	if section not in ["customise","tuning","care"]: return
 	var effect: VehicleWeathering = showroom.weathering
 	var state: Array = [showroom.car.get_instance_id(),showroom.customisation,effect.bounds,effect.wash_image.get_instance_id(),effect.slow_wash_image.get_instance_id(),effect.wash_mask_uploads,effect.dirt_amount,effect.snow_amount,effect.slow_dirt_amount,effect.slow_snow_amount]
@@ -922,7 +925,7 @@ func _layout_gallery() -> void:
 	if not is_instance_valid(cards) or gallery_slot.size.x <= 0: return
 	var first: int = roundi(float(gallery.scroll_horizontal) / tile_stride)
 	gallery.call("_stop_snap")
-	_carousel_height = roundf(clampf(get_viewport_rect().size.y*0.16,96.0,144.0))
+	_carousel_height = StudioStyle.carousel_height(get_viewport_rect().size.y)
 	gallery_slot.custom_minimum_size.y = _carousel_height
 	gallery_content.custom_minimum_size.y = _carousel_height
 	var slots: int = clampi(floori((gallery_slot.size.x + 12.0) / 200.0), 1, 5)
@@ -1117,7 +1120,7 @@ func _studio_prepared() -> void:
 		_opening_section=""
 		_show_section(destination)
 
-func _show_section(next: String) -> void:
+func _show_section(next: String, refresh_carousel: bool = true) -> void:
 	_finish_car_preview()
 	_section_request += 1
 	var request: int = _section_request
@@ -1157,9 +1160,10 @@ func _show_section(next: String) -> void:
 	for child: Node in _workshop_tabs.get_children():
 		_workshop_tabs.remove_child(child)
 		child.queue_free()
-	for entry: Array in [["customise","Appearance"],["tuning","Parts"],["care","Wash"]]:
-		var tab: Button = _workshop_overlay_button(str(entry[0]),str(entry[1]),next == entry[0])
-		_workshop_tabs.add_child(tab)
+	if _workshop_tabs.visible:
+		for entry: Array in [["customise","Appearance"],["tuning","Parts"],["care","Wash"]]:
+			var tab: Button = _workshop_overlay_button(str(entry[0]),str(entry[1]),next == entry[0])
+			_workshop_tabs.add_child(tab)
 	_update_wash_status()
 	# The newspaper takes the desk. Keep the live car attached and dormant so
 	# leaving News restores the same car, camera, condition and reflection rig.
@@ -1198,7 +1202,7 @@ func _show_section(next: String) -> void:
 	tools_panel.visible = section not in ["cars", "care", "trophies"] and not _customisation_locked
 	_build_rail()
 	if section == "cars":
-		_refresh_thumbnails()
+		if refresh_carousel: _refresh_thumbnails()
 		select_button = MenuStyle.button("", _confirm_car, true)
 		GameText.bind_upper(select_button,"Select vehicle")
 		select_button.name = "GarageSelectCar"

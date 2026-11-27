@@ -1,5 +1,21 @@
 # Car handling experiments — 2026-10-30
 
+## Current and refined handling for Kart, Volt and Hover — 2026-11-22
+
+HR01 adds **Current handling** and **Refined handling** for these three cars in Free Race, creator track practice and Garage Test Drive. In Free Race the upper-right selector appears after the countdown. Changing the selection restarts the run. HR02 keeps refined driving in practice and gives each refined tune its own version. Daily, Weekly Rivalry, Challenges and tutorial races retain their issued handling. Returning to Current restores the stock configuration. Re-enter an online Free Race to obtain a fresh ticket after trying a refinement.
+
+| Car | Refinement | Measured comparison |
+| --- | --- | --- |
+| Kart | Scale grass drag to about 64% with one or two wheels on grass and return to full drag with four. | Starting at 70 km/h with two wheels on the verge, speed after a quarter second rises from 46.18 to 55.31 km/h. Dry asphalt, full grass and dirt produced exact stock motion in the paired checks. |
+| Volt | Reduce lift-off regeneration from 20 to 12 m/s² and blend toward full service braking as the pedal is pressed. | From 70 km/h, speed loss in a quarter second rises from 10.98 km/h on lift-off to 11.76 at quarter brake and 14.10 at full brake. Full service braking and stopped reverse behavior pass their checks. |
+| Hover | Increase damping under thrust from 0.90 to 1.05. | A 25° slide at 72 km/h settles below 5° under 65% throttle in 1.283 seconds, down from 1.392. Coasting and brake-only motion match stock. |
+
+HR03 verifies both choices at 960 × 432 and 1280 × 720. The popup uses an opaque panel and larger touch targets. [Kart selector](evidence/handling-refinements-2026-11-22/kart-selector.png) · [Volt selector](evidence/handling-refinements-2026-11-22/volt-selector.png) · [Hover practice](evidence/handling-refinements-2026-11-22/hover-practice.png)
+
+Using Godot 4.7.2 `ed1daf0bf` and isolated local profiles, `--headless --path game --script res://tests/test_handling_refinement_dynamics.gd` passed 1,504 checks. The selector, integration, App result, driving and handling suites passed 25, 45, 5, 72 and 88 checks. An independent comparison against the preceding solver and stock snapshots passed 32,406 checks across all six cars. `--path game --rendering-method <gl_compatibility|mobile> --audio-driver Dummy --script res://tests/capture_handling_test_race.gd` passed 63 checks on each renderer. Compatibility reported objects and resources still in use at test shutdown. Player feel and physical Android testing remain open. [Verification receipt](evidence/handling-refinements-2026-11-22/verification.json)
+
+## October experiments
+
 HT01: Keep the accepted Compact handling intact. HT02: Offer five distinct handling experiments for each of the five other active cars. HT03: Make them quick to compare from the race view. HT04: Keep experimental results and creator validation out of canonical records.
 
 ## Research and design

@@ -1,0 +1,942 @@
+From 319bfb9795b2381ee7ca1f075626c31420a5fa87 Mon Sep 17 00:00:00 2001
+From: Local source checkpoint <checkpoint@invalid.local>
+Date: Sun, 22 Nov 2026 17:49:05 +0200
+Subject: [PATCH] Improve road continuation, brush previews and metric canvas
+ guides
+
+---
+ game/core/features/editor.gd                  |   8 +-
+ game/editor/canvas_scale.gd                   |  44 +++
+ game/editor/canvas_scale.gd.uid               |   1 +
+ game/editor/editor_canvas.gd                  | 245 ++++++++++++++---
+ game/editor/surface_paint.gd                  |  24 ++
+ game/tests/test_editor_brush_footprint.gd     |  39 +++
+ game/tests/test_editor_brush_footprint.gd.uid |   1 +
+ game/tests/test_editor_canvas_tools.gd        | 252 ++++++++++++++++++
+ game/tests/test_editor_canvas_tools.gd.uid    |   1 +
+ game/tests/test_editor_road_picker.gd         |  49 ++++
+ 10 files changed, 630 insertions(+), 34 deletions(-)
+ create mode 100644 game/editor/canvas_scale.gd
+ create mode 100644 game/editor/canvas_scale.gd.uid
+ create mode 100644 game/tests/test_editor_brush_footprint.gd
+ create mode 100644 game/tests/test_editor_brush_footprint.gd.uid
+ create mode 100644 game/tests/test_editor_canvas_tools.gd
+ create mode 100644 game/tests/test_editor_canvas_tools.gd.uid
+
+diff --git a/game/core/features/editor.gd b/game/core/features/editor.gd
+index 67bf81136c99d90572bdc35216480d581432002d..872ee9f949dbb4e82def6bf9423f4561a26ab803 100644
+--- a/game/core/features/editor.gd
++++ b/game/core/features/editor.gd
+@@ -815,12 +815,14 @@ func run_build_editor_tools() -> void:
+ 				run_build_editor_tools(),editor_state.canvas.snap_enabled)
+ 			run_context_button("Cancel" if not editor_state.canvas.ghost.is_empty() else "Delete","delete",run_delete_piece)
+ 			if editor_state.canvas.ghost.is_empty():
+-				if focused_end >= 0 and canvas.connection_candidate(focused_end).is_empty():
+-					var endpoint := Vector2i(canvas.selected_piece,focused_end)
++				var extension_end: int = focused_end if focused_end >= 0 else canvas.selected_extension_end()
++				var can_repair: bool = focused_end >= 0 and not canvas.connection_candidate(focused_end).is_empty()
++				if extension_end >= 0 and not can_repair:
++					var endpoint := Vector2i(canvas.selected_piece,extension_end)
+ 					var extend: Button = run_context_button("Add more","plus",run_open_road_picker.bind(endpoint,mount.get_node("EditorOverlay")))
+ 					extend.name = "ExtendFocusedRoad"
+ 					extend.disabled = canvas.navigation_override
+-				else:
++				if focused_end < 0 or can_repair:
+ 					run_context_button("Connect","snap",canvas.connect_nearby.bind(focused_end))
+ 				run_context_button("Layer","surface",editor_state.canvas.cycle_piece)
+ 			editor_state.status.text = "Drag inside to move · end dots resize and turn · ✓ to place" if not editor_state.canvas.ghost.is_empty() else "Drag inside to move · drag end dots to reshape · Layer selects overlapping roads"
+diff --git a/game/editor/canvas_scale.gd b/game/editor/canvas_scale.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1df3f491039bec5f589977049f05295dc88c938
+--- /dev/null
++++ b/game/editor/canvas_scale.gd
+@@ -0,0 +1,44 @@
++extends RefCounted
++## The ruler and the major grid lines share one distance in world metres.
++
++const TARGET_LENGTH: float = 88.0
++const RULE_INK := Color("edf4f4")
++static var _ruler_panel: StyleBoxFlat
++
++static func interval_metres(pixels_per_metre: float) -> float:
++	var target: float = TARGET_LENGTH / pixels_per_metre
++	var decade: float = pow(10.0, floorf(log(target) / log(10.0)))
++	var fraction: float = target / decade
++	# Geometric midpoints choose the nearest 1, 2, 5 or 10 on a zoom scale.
++	if fraction < sqrt(2.0): return decade
++	if fraction < sqrt(10.0): return 2.0 * decade
++	if fraction < sqrt(50.0): return 5.0 * decade
++	return 10.0 * decade
++
++static func draw_grid(canvas: Control, origin: Vector2, major_step: Vector2, ink: Color) -> void:
++	var divisions: int = 5 if major_step.y >= 100.0 else 2
++	var step: Vector2 = major_step / float(divisions)
++	var major := Color(ink, 0.17)
++	var minor := Color(ink, 0.065)
++	for column: int in range(ceili(-origin.x / step.x), floori((canvas.size.x - origin.x) / step.x) + 1):
++		var x: float = roundf(origin.x + column * step.x)
++		canvas.draw_line(Vector2(x, 0), Vector2(x, canvas.size.y), major if column % divisions == 0 else minor)
++	for row: int in range(ceili(-origin.y / step.y), floori((canvas.size.y - origin.y) / step.y) + 1):
++		var y: float = roundf(origin.y + row * step.y)
++		canvas.draw_line(Vector2(0, y), Vector2(canvas.size.x, y), major if row % divisions == 0 else minor)
++
++static func draw_ruler(canvas: Control, area: Rect2, metres: float, length: float) -> void:
++	const PADDING: float = 9.0
++	var extent := Vector2(length + 2.0 * PADDING, 33.0)
++	if area.size.x < extent.x or area.size.y < extent.y: return
++	var rect := Rect2((area.end - extent).floor(), extent)
++	if _ruler_panel == null:
++		_ruler_panel = MenuStyle.box(Color(EditorStyle.SHELL, 0.88))
++	canvas.draw_style_box(_ruler_panel, rect)
++	var start := rect.position + Vector2(PADDING, 25)
++	var end := start + Vector2(length, 0)
++	canvas.draw_line(start, end, RULE_INK, 2.0)
++	for tick: Vector2 in [start, end]:
++		canvas.draw_line(tick - Vector2(0, 5), tick + Vector2(0, 1), RULE_INK, 2.0)
++	var label: String = ("%d m" % roundi(metres)) if metres >= 1.0 else String.num(metres, 3) + " m"
++	canvas.draw_string(EditorStyle.FONT, rect.position + Vector2(0, 16), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 14, RULE_INK)
+diff --git a/game/editor/canvas_scale.gd.uid b/game/editor/canvas_scale.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..d031e22c7d71704887f05abc4e60b26e2c70ab58
+--- /dev/null
++++ b/game/editor/canvas_scale.gd.uid
+@@ -0,0 +1 @@
++uid://c71sud6x1ov3k
+diff --git a/game/editor/editor_canvas.gd b/game/editor/editor_canvas.gd
+index c49cecf3b3ca41fc912f5c0a6c00a38ee71c9349..4aa9ce06ff36b9513df2247899b2e5e141a3bd4d 100644
+--- a/game/editor/editor_canvas.gd
++++ b/game/editor/editor_canvas.gd
+@@ -12,6 +12,8 @@ signal native_changed(track: NativeTrack)
+ signal road_picker_requested(endpoint: Vector2i)
+ 
+ const PLANNING_PITCH: float = 70.0
++const GROUND_Y_SCALE: float = sin(deg_to_rad(PLANNING_PITCH))
++const ScaleGuide = preload("res://editor/canvas_scale.gd")
+ const OBJECT_DRAG_THRESHOLD: float = 6.0
+ const ROAD_END_TAP_MS: int = 400
+ const ROAD_END_HIT_RADIUS: float = 24.0
+@@ -20,6 +22,9 @@ const ADMISSION = preload("res://editor/authoring_admission.gd")
+ const NO_ROAD_END := Vector2i(-1,-1)
+ 
+ var _pressed_road_end: Vector2i = NO_ROAD_END
++var _chosen_road_end: Vector2i = NO_ROAD_END
++var _extension_buttons: Dictionary = {}
++var _pressed_extension: Vector2i = NO_ROAD_END
+ var _road_end_pressed_at: int = 0
+ var _last_road_end: Vector2i = NO_ROAD_END
+ var _last_road_end_tap: int = 0
+@@ -106,7 +111,14 @@ var issue_marker := Vector2.INF
+ var issue_text: String = ""
+ var brush_surface: int = 2
+ var brush_width: float = 10.0
+-var brush_shape: String = "round"
++var brush_shape: String = "round":
++	set(value):
++		brush_shape = value
++		queue_redraw()
++var _brush_pointer := Vector2.INF
++var _brush_overlay: Node2D
++var _stroke_group: CanvasGroup
++var _stroke_fill: Node2D
+ var paint_points: Array = []
+ var paint_mode: String = "free"
+ var pending_paint_accept: bool = false
+@@ -160,6 +172,21 @@ func _ready() -> void:
+ 	clip_contents = true
+ 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+ 	mouse_filter = Control.MOUSE_FILTER_STOP
++	_stroke_group = CanvasGroup.new()
++	_stroke_group.name = "PaintStroke"
++	_stroke_group.show_behind_parent = true
++	_stroke_group.self_modulate = Color(1,1,1,0.50)
++	_stroke_group.hide()
++	add_child(_stroke_group)
++	_stroke_fill = Node2D.new()
++	_stroke_group.add_child(_stroke_fill)
++	_stroke_fill.draw.connect(_draw_brush_stroke)
++	_brush_overlay = Node2D.new()
++	_brush_overlay.name = "BrushCursor"
++	add_child(_brush_overlay)
++	_brush_overlay.draw.connect(_draw_brush_cursor)
++	mouse_exited.connect(_clear_brush_cursor)
++	get_window().focus_exited.connect(_clear_brush_cursor)
+ 	resized.connect(func() -> void:
+ 		if not fitted: fit()
+ 		queue_redraw())
+@@ -168,11 +195,11 @@ func scale_factor() -> float:
+ 	return maxf(0.01, minf(size.x / 110.0, size.y / 90.0)) * zoom
+ 
+ func to_screen(point: Vector2) -> Vector2:
+-	return size * 0.5 + pan + Vector2(point.x, -point.y*sin(deg_to_rad(PLANNING_PITCH))) * scale_factor()
++	return size * 0.5 + pan + Vector2(point.x, -point.y*GROUND_Y_SCALE) * scale_factor()
+ 
+ func to_world(point: Vector2) -> Vector2:
+ 	var local: Vector2 = (point - size * 0.5 - pan) / scale_factor()
+-	return Vector2(local.x, -local.y/sin(deg_to_rad(PLANNING_PITCH)))
++	return Vector2(local.x, -local.y/GROUND_Y_SCALE)
+ 
+ func fit() -> void:
+ 	_reset_road_end_taps()
+@@ -200,7 +227,7 @@ func fit() -> void:
+ 		if fit_area.is_valid():
+ 			var available: Rect2 = fit_area.call()
+ 			if available.size.x >= 40 and available.size.y >= 40:
+-				var projected_height: float = (bounds.size.y+24)*sin(deg_to_rad(PLANNING_PITCH))
++				var projected_height: float = (bounds.size.y+24)*GROUND_Y_SCALE
+ 				zoom = clampf(minf(available.size.x/(bounds.size.x+24),available.size.y/projected_height)/base,0.05,16.0)
+ 				pan += available.get_center()-to_screen(bounds.get_center())
+ 			else:
+@@ -258,6 +285,7 @@ func toggle_multi_select() -> void:
+ 
+ func cancel_gesture(discard_previews: bool = true) -> void:
+ 	_reset_road_end_taps()
++	_clear_brush_cursor()
+ 	# Passive UI/navigation cancels the pointer transaction while keeping
+ 	# completed previews. Explicit Cancel/Discard still clears those previews.
+ 	var had_pointer: bool = active_pointer != -99
+@@ -302,6 +330,10 @@ func _gui_input(event: InputEvent) -> void:
+ 	if event is InputEventMouse and event.device == -1:
+ 		accept_event()
+ 		return
++	if event is InputEventMouse and mode == "paint" and paint_mode != "area":
++		if _brush_pointer != event.position:
++			_brush_pointer = event.position
++			if is_instance_valid(_brush_overlay): _brush_overlay.queue_redraw()
+ 	if event is InputEventMouseButton:
+ 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed: zoom_by(1.15,event.position)
+ 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed: zoom_by(1.0 / 1.15,event.position)
+@@ -323,6 +355,8 @@ func _gui_input(event: InputEvent) -> void:
+ 	elif event is InputEventMouseMotion and active_pointer < 0 and active_pointer != -99:
+ 		_move(event.position)
+ 	elif event is InputEventScreenTouch:
++		_clear_brush_cursor()
++		if mode == "paint": queue_redraw()
+ 		if event.pressed and not event.canceled:
+ 			touches[event.index] = event.position
+ 			if touches.size() == 1: _begin(event.position, event.index)
+@@ -446,6 +480,11 @@ func _begin(point: Vector2, pointer: int) -> void:
+ 	if _navigation_only:
+ 		panning = true; dragging = false
+ 		return
++	if _can_extend_road():
++		for endpoint: Vector2i in _extension_buttons:
++			if endpoint.x == selected_piece and Rect2(_extension_buttons[endpoint]).has_point(point) and not road_continuation(endpoint).is_empty():
++				_pressed_extension = endpoint
++				return
+ 	_run_edge_hint = false
+ 	bump_end_drag = -1
+ 	if mode == "objects" and selected_object >= 0 and object_indices().size() == 1 and selected_object < document.objects.size() and document.objects[selected_object].kind == "speed_bump":
+@@ -548,6 +587,10 @@ func _begin(point: Vector2, pointer: int) -> void:
+ 	queue_redraw()
+ 
+ func _move(point: Vector2) -> void:
++	if _pressed_extension != NO_ROAD_END:
++		if press_position.distance_to(point) < ROAD_END_TAP_SLOP: return
++		_reset_road_end_taps()
++		panning = true
+ 	if _pressed_road_end != NO_ROAD_END and press_position.distance_to(point) >= ROAD_END_TAP_SLOP:
+ 		_reset_road_end_taps()
+ 	if _navigation_only:
+@@ -820,23 +863,77 @@ func _end(pointer: int) -> void:
+ func _notification(what: int) -> void:
+ 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]: cancel_gesture(false)
+ 
++func _clear_brush_cursor() -> void:
++	if _brush_pointer == Vector2.INF: return
++	_brush_pointer = Vector2.INF
++	if is_instance_valid(_brush_overlay): _brush_overlay.queue_redraw()
++
++func brush_cursor_world() -> Vector2:
++	if _brush_pointer == Vector2.INF or mode != "paint" or paint_mode == "area": return Vector2.INF
++	if preparing or navigation_override or desktop_pan or panning or not touches.is_empty(): return Vector2.INF
++	if not Rect2(Vector2.ZERO,size).has_point(_brush_pointer) or paint_accept_rect().has_point(_brush_pointer): return Vector2.INF
++	var point: Array = _paint_position(_brush_pointer)
++	return Vector2(point[0],point[1])
++
++func _draw_brush_cursor() -> void:
++	if document.is_empty(): return
++	var center: Vector2 = brush_cursor_world()
++	var touch_painting: bool = mode == "paint" and paint_mode == "free" and active_pointer >= 0 and touches.size() == 1 and not _navigation_only and not paint_points.is_empty()
++	if touch_painting:
++		var tip: Array = paint_points[-1]
++		center = Vector2(tip[0],tip[1])
++	if center == Vector2.INF: return
++	var color: Color = TrackTheme.palette(str(document.theme))[brush_surface]
++	# Keep the outline readable on snow and asphalt and keep its width in pixels.
++	var radius: float = brush_width*scale_factor()*0.5
++	_brush_overlay.draw_set_transform(to_screen(center),0,Vector2(1.0,GROUND_Y_SCALE))
++	var shadow := Color("102128")
++	var border := Color("eef8f8")
++	var bounds := Rect2(-Vector2.ONE*radius,Vector2.ONE*radius*2.0)
++	if brush_shape == "square":
++		if not touch_painting: _brush_overlay.draw_rect(bounds,Color(color,0.20))
++		_brush_overlay.draw_rect(bounds,shadow,false,3.5,true)
++		_brush_overlay.draw_rect(bounds,border,false,1.5,true)
++	else:
++		if not touch_painting: _brush_overlay.draw_circle(Vector2.ZERO,radius,Color(color,0.20),true,-1,true)
++		_brush_overlay.draw_circle(Vector2.ZERO,radius,shadow,false,3.5,true)
++		_brush_overlay.draw_circle(Vector2.ZERO,radius,border,false,1.5,true)
++
++func _draw_brush_stroke() -> void:
++	if paint_points.is_empty() or paint_mode == "area" or document.is_empty(): return
++	var path: PackedVector2Array = SurfacePaint.contour(paint_points,paint_mode)
++	var scale_x: float = scale_factor()
++	_stroke_fill.draw_set_transform(to_screen(Vector2.ZERO),0,Vector2(scale_x,-scale_x*GROUND_Y_SCALE))
++	var radius: float = brush_width*0.5
++	# CanvasGroup applies transparency once, after all overlapping samples draw.
++	var fill: Color = TrackTheme.palette(str(document.theme))[brush_surface].lightened(0.15)
++	if brush_shape == "square":
++		for i: int in path.size():
++			_stroke_fill.draw_colored_polygon(SurfacePaint.square_segment(path[maxi(0,i-1)],path[i],radius),fill)
++	else:
++		for i: int in path.size():
++			if i > 0 and path[i] != path[i-1]:
++				_stroke_fill.draw_line(path[i-1],path[i],fill,brush_width,true)
++			_stroke_fill.draw_circle(path[i],radius,fill,true,-1,true)
++
+ func _draw() -> void:
++	_extension_buttons.clear()
++	_brush_overlay.queue_redraw()
++	_stroke_group.visible = not document.is_empty() and not paint_points.is_empty() and paint_mode != "area"
++	if _stroke_group.visible: _stroke_fill.queue_redraw()
+ 	if document.is_empty() or size.x < 10 or size.y < 10: return
+ 	var palette: Array[Color] = TrackTheme.palette(str(document.theme))
+ 	if native_preview != null and document.base_track == "" and (document.layout.is_empty() or not document.pieces.is_empty()):
+ 		var extent: Vector2 = native_preview.half_extent-Vector2.ONE*native_preview.cell_size
+ 		var corners: Array[Vector2] = [to_screen(Vector2(-extent.x,extent.y)),to_screen(extent),to_screen(Vector2(extent.x,-extent.y)),to_screen(-extent)]
+ 		for i: int in range(4): draw_dashed_line(corners[i],corners[(i+1)%4],Color(0.85,0.92,0.85,0.28),1.0,8.0,true)
+-	var grid_metres: float = 0.5 if scale_factor() > 40 else 1.0 if scale_factor() > 14 else 5.0 if scale_factor() > 6 else 10.0
+-	var spacing: float = grid_metres * scale_factor()
+-	var origin: Vector2 = to_screen(Vector2.ZERO)
+-	if mode=="road":
+-		for x: float in range(ceili(size.x / spacing) + 1):
+-			var xx: float = fposmod(origin.x, spacing) + x * spacing
+-			draw_line(Vector2(xx,0),Vector2(xx,size.y),Color(1,1,1,0.035))
+-		for y: float in range(ceili(size.y / spacing) + 1):
+-			var yy: float = fposmod(origin.y, spacing) + y * spacing
+-			draw_line(Vector2(0,yy),Vector2(size.x,yy),Color(1,1,1,0.035))
++	var interval: float = ScaleGuide.interval_metres(scale_factor())
++	var length: float = interval * scale_factor()
++	if mode == "road":
++		var origin: Vector2 = to_screen(Vector2.ZERO)
++		var grid_step := Vector2(length, length * GROUND_Y_SCALE)
++		var grid_ink: Color = EditorStyle.SHELL if palette[1].get_luminance() > 0.52 else EditorStyle.INK
++		ScaleGuide.draw_grid(self, origin, grid_step, grid_ink)
+ 	for piece: Dictionary in pending_road_pieces(): _draw_piece(piece,false,false)
+ 	var selected_indices: Array[int] = object_indices()
+ 	for i: int in range(document.get("objects",[]).size()):
+@@ -854,15 +951,13 @@ func _draw() -> void:
+ 	if not paint_points.is_empty():
+ 		var color: Color = palette[brush_surface]
+ 		color.a = 0.7
+-		var path: PackedVector2Array = SurfacePaint.contour(paint_points,paint_mode)
+-		var screen_path := PackedVector2Array()
+-		for p: Vector2 in path: screen_path.append(to_screen(p))
+-		if paint_mode == "area" and screen_path.size() >= 3:
+-			if not Geometry2D.triangulate_polygon(screen_path).is_empty(): draw_colored_polygon(screen_path,color)
+-			screen_path.append(screen_path[0])
+-		if screen_path.size() > 1: draw_polyline(screen_path,color,2.0 if paint_mode == "area" else brush_width*scale_factor(),true)
+-		if paint_mode != "area":
+-			for p: Vector2 in screen_path: draw_circle(p,brush_width*scale_factor()*0.5,color)
++		if paint_mode == "area":
++			var screen_path := PackedVector2Array()
++			for p: Vector2 in SurfacePaint.contour(paint_points,paint_mode): screen_path.append(to_screen(p))
++			if screen_path.size() >= 3:
++				if not Geometry2D.triangulate_polygon(screen_path).is_empty(): draw_colored_polygon(screen_path,color)
++				screen_path.append(screen_path[0])
++			if screen_path.size() > 1: draw_polyline(screen_path,color,2.0,true)
+ 		if paint_mode != "free":
+ 			for p: Array in paint_points:
+ 				var at: Vector2 = to_screen(Vector2(p[0],p[1]))
+@@ -874,10 +969,17 @@ func _draw() -> void:
+ 			var center: Vector2 = accept.get_center()
+ 			draw_polyline(PackedVector2Array([center+Vector2(-12,0),center+Vector2(-3,9),center+Vector2(14,-10)]),Color("142331"),4,true)
+ 	if mode == "road" and not road_picker_open:
++		var open_ends: Dictionary = {}
+ 		for join: Dictionary in prepared_joins():
+-			draw_circle(to_screen(join.position),5,Color("e2efec"),false,2,true)
++			var center: Vector2 = to_screen(join.position)
++			if join.message != "Open road end" or not _can_extend_road():
++				draw_circle(center,5,Color("e2efec"),false,2,true)
++				continue
++			if join.index == selected_piece:
++				open_ends[join.endpoint] = join.position
++			else: _draw_road_plus(center,8,false)
+ 		for i: int in range(document.get("pieces",[]).size()):
+-			if i == selected_piece: _draw_piece(document.pieces[i],false)
++			if i == selected_piece: _draw_piece(document.pieces[i],false,true,open_ends)
+ 		if not ghost.is_empty(): _draw_piece(ghost,true)
+ 	if document.has("start_line") and mode in ["road","start_line"] and not editing_spline(): _draw_start_line()
+ 	if run_start != Vector2.INF: draw_circle(to_screen(run_start),10,Color("16c2cf"),false,3,true)
+@@ -907,11 +1009,8 @@ func _draw() -> void:
+ 			box.set_corner_radius_all(6)
+ 			draw_style_box(box,callout)
+ 			draw_string(ThemeDB.fallback_font,callout.position+Vector2(10,23),label,HORIZONTAL_ALIGNMENT_LEFT,callout.size.x-20,16,Color("ffadb5"))
+-	var ruler: float = 10.0 if scale_factor() < 15 else 2.0
+-	var base := Vector2(size.x-32,size.y-26)
+-	if fit_area.is_valid(): base = Rect2(fit_area.call()).end-Vector2(16,8)
+-	draw_line(base-Vector2(ruler*scale_factor(),0),base,Color("e5ece8"),2,true)
+-	draw_string(ThemeDB.fallback_font,base-Vector2(42,9),"%.1f m" % ruler,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("e5ece8"))
++	var ruler_area: Rect2 = fit_area.call() if fit_area.is_valid() else Rect2(Vector2.ZERO, size).grow(-16)
++	ScaleGuide.draw_ruler(self, ruler_area, interval, length)
+ 
+ func _issue_caption_rect(label: String) -> Rect2:
+ 	var available := Rect2(Vector2.ZERO,size)
+@@ -924,10 +1023,26 @@ func _issue_caption_rect(label: String) -> Rect2:
+ func _reset_road_end_taps() -> void:
+ 	_pressed_road_end = NO_ROAD_END
+ 	_last_road_end = NO_ROAD_END
++	_pressed_extension = NO_ROAD_END
+ 
+ func _can_extend_road() -> bool:
+ 	return mode == "road" and ghost.is_empty() and not preparing and not navigation_override and not _navigation_only
+ 
++func selected_extension_end() -> int:
++	if selected_piece < 0 or mode != "road" or not ghost.is_empty(): return -1
++	var open_ends: Dictionary = {}
++	for join: Dictionary in prepared_joins():
++		if join.index == selected_piece and join.message == "Open road end": open_ends[join.endpoint] = join.position
++	return _preferred_extension(open_ends)
++
++func _preferred_extension(open_ends: Dictionary) -> int:
++	if issue_text == "Open road end":
++		for end: int in open_ends:
++			if issue_marker.is_equal_approx(open_ends[end]): return end
++	if _chosen_road_end.x == selected_piece and open_ends.has(_chosen_road_end.y): return _chosen_road_end.y
++	# A body selection continues forwards when both ends are open.
++	return 1 if open_ends.has(1) else 0 if open_ends.has(0) else -1
++
+ func _road_end_at(point: Vector2) -> Vector2i:
+ 	if not _can_extend_road() or document.pieces.is_empty(): return NO_ROAD_END
+ 	var nearest: float = ROAD_END_HIT_RADIUS
+@@ -942,6 +1057,14 @@ func _road_end_at(point: Vector2) -> Vector2i:
+ 
+ func _finish_road_end_tap(point: Vector2, pointer: int) -> bool:
+ 	if pointer != active_pointer: return false
++	if _pressed_extension != NO_ROAD_END:
++		var chosen: Vector2i = _pressed_extension
++		_pressed_extension = NO_ROAD_END
++		if chosen.x == selected_piece and Rect2(_extension_buttons.get(chosen,Rect2())).has_point(point) and press_position.distance_to(point) < ROAD_END_TAP_SLOP:
++			cancel_gesture(false)
++			road_picker_requested.emit(chosen)
++			return true
++		return false
+ 	var now: int = Time.get_ticks_msec()
+ 	var endpoint: Vector2i = _pressed_road_end
+ 	_pressed_road_end = NO_ROAD_END
+@@ -956,6 +1079,10 @@ func _finish_road_end_tap(point: Vector2, pointer: int) -> bool:
+ 	_last_road_end = endpoint
+ 	_last_road_end_tap = now
+ 	_last_road_end_point = point
++	if selected_piece == endpoint.x and _chosen_road_end != endpoint:
++		_chosen_road_end = endpoint
++		selection_changed.emit()
++		queue_redraw()
+ 	return false
+ 
+ func road_continuation(endpoint: Vector2i) -> Dictionary:
+@@ -1077,6 +1204,7 @@ func _begin_road(point: Vector2) -> void:
+ 		dragging = true
+ 	else:
+ 		selected_piece = candidates[0] if not candidates.is_empty() else -1
++		_chosen_road_end = _pressed_road_end
+ 		if selected_piece >= 0:
+ 			var piece: Dictionary = document.pieces[selected_piece]
+ 			if piece.kind == "spline" and _begin_spline(piece,point): return
+@@ -1276,7 +1404,7 @@ func _spline_preview(piece: Dictionary) -> Dictionary:
+ 	if bytes <= CANVAS_CACHE_BUDGET: _spline_preview_cache.append(entry)
+ 	return entry
+ 
+-func _draw_piece(piece: Dictionary, is_ghost: bool, controls: bool = true) -> void:
++func _draw_piece(piece: Dictionary, is_ghost: bool, controls: bool = true, open_ends: Dictionary = {}) -> void:
+ 	var geometry: Dictionary = _prepared("controls",[piece],RoadPieces.section_geometry.bind([piece],0))
+ 	var points: PackedVector2Array = geometry.points
+ 	var widths: PackedFloat32Array = geometry.widths
+@@ -1354,6 +1482,61 @@ func _draw_piece(piece: Dictionary, is_ghost: bool, controls: bool = true) -> vo
+ 	draw_style_box(MenuStyle.box(Color("f3c644"),14),accept_rect)
+ 	var c: Vector2 = accept_rect.get_center()
+ 	draw_polyline(PackedVector2Array([c+Vector2(-12,0),c+Vector2(-3,9),c+Vector2(14,-10)]),Color("142331"),4,true)
++	if not open_ends.is_empty(): _draw_extension_buttons(piece,open_ends,accept_rect,layout,captions)
++
++func _draw_road_plus(center: Vector2, radius: float, preferred: bool) -> void:
++	var reach: float = radius*0.48
++	draw_circle(center,radius,EditorStyle.SHELL,true,-1,true)
++	draw_circle(center,radius-1,EditorStyle.ACCENT if preferred else EditorStyle.INK,false,2,true)
++	draw_line(center-Vector2(reach,0),center+Vector2(reach,0),EditorStyle.INK,2,true)
++	draw_line(center-Vector2(0,reach),center+Vector2(0,reach),EditorStyle.INK,2,true)
++
++func _draw_extension_buttons(piece: Dictionary, open_ends: Dictionary, accept: Rect2, handles: Dictionary, captions: Dictionary) -> void:
++	var available := Rect2(Vector2.ZERO,size)
++	if fit_area.is_valid(): available = available.intersection(fit_area.call())
++	var blocked: Array[Rect2] = [accept]
++	for caption: Rect2 in captions.values(): blocked.append(caption)
++	var handles_to_avoid: Array = handles.values()
++	for end: int in range(2): handles_to_avoid.append(to_screen(RoadPieces._pose(piece,end).position))
++	if piece.kind == "spline":
++		for node: Vector2 in SplineRoad.points(piece): handles_to_avoid.append(to_screen(node))
++		handles_to_avoid.append(spline_width_handle(piece))
++	if document.has("start_line") and not editing_spline():
++		var start: Dictionary = start_controls()
++		handles_to_avoid.append(start.flip)
++		blocked.append(Rect2(Vector2(start.left),Vector2.ZERO).expand(start.right).grow(18))
++	if issue_marker != Vector2.INF and not issue_text.is_empty(): blocked.append(_issue_caption_rect(GameText.message(issue_text)))
++	for handle: Vector2 in handles_to_avoid: blocked.append(Rect2(handle-Vector2(28,28),Vector2(56,56)))
++	var preferred: int = _preferred_extension(open_ends)
++	for end: int in open_ends:
++		var anchor: Vector2 = to_screen(open_ends[end])
++		if not available.has_point(anchor): continue
++		var pose: Dictionary = RoadPieces._pose(piece,end)
++		var outward: Vector2 = -Vector2.from_angle(deg_to_rad(float(pose.heading)))
++		var direction: Vector2 = (to_screen(open_ends[end]+outward)-anchor).normalized()
++		var button: Rect2 = _place_extension_button(anchor,direction,available,blocked)
++		if not button.has_area(): continue
++		blocked.append(button)
++		_extension_buttons[Vector2i(selected_piece,end)] = button
++		var center: Vector2 = button.get_center()
++		var edge: Vector2 = (center-anchor).normalized()
++		draw_line(anchor+edge*16,center-edge*15,EditorStyle.SHELL,3,true)
++		draw_line(anchor+edge*16,center-edge*15,EditorStyle.INK,1,true)
++		_draw_road_plus(center,16,end == preferred)
++
++func _place_extension_button(anchor: Vector2, outward: Vector2, available: Rect2, blocked: Array[Rect2]) -> Rect2:
++	for distance: float in [64.0,92.0,124.0]:
++		for angle: float in [0.0,45.0,-45.0,90.0,-90.0,135.0,-135.0,180.0]:
++			var center: Vector2 = anchor+outward.rotated(deg_to_rad(angle))*distance
++			var button := Rect2(center-Vector2(24,24),Vector2(48,48))
++			if not available.encloses(button): continue
++			var clear: bool = true
++			for other: Rect2 in blocked:
++				if button.intersects(other):
++					clear = false
++					break
++			if clear: return button
++	return Rect2()
+ 
+ func _draw_geometry_glyph(center: Vector2, key: String, axis: Vector2, active: bool) -> void:
+ 	var ink := Color("142331")
+diff --git a/game/editor/surface_paint.gd b/game/editor/surface_paint.gd
+index e4948ea1ed0a8ae8410c7512b48f128399ede38d..6a5775d01a15555f127e502e021031341757611d 100644
+--- a/game/editor/surface_paint.gd
++++ b/game/editor/surface_paint.gd
+@@ -24,6 +24,30 @@ static func prepared(stroke: Dictionary) -> Dictionary:
+ 	for p: Vector2 in contour(stroke.points,str(stroke.get("mode","free"))): result.points.append([p.x,p.y])
+ 	return result
+ 
++## The rasterizer measures X/Y distance from the nearest point on the segment.
++## Its square end caps meet the side band at the perpendicular through each end.
++static func square_segment(start: Vector2, end: Vector2, radius: float) -> PackedVector2Array:
++	if start.is_equal_approx(end):
++		return PackedVector2Array([start+Vector2(-radius,-radius),start+Vector2(radius,-radius),
++				start+Vector2(radius,radius),start+Vector2(-radius,radius)])
++	var axis: Vector2 = (end-start).normalized()
++	var normal := Vector2(-axis.y,axis.x)
++	var side: Vector2 = normal * (radius/maxf(absf(normal.x),absf(normal.y)))
++	var cap := PackedVector2Array([side])
++	var upper := Vector2.ZERO
++	var lower := Vector2.ZERO
++	for corner: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
++		if corner.dot(axis) >= -0.00001: continue
++		if corner.dot(normal) >= 0.0: upper = corner*radius
++		else: lower = corner*radius
++	if upper != Vector2.ZERO: cap.append(upper)
++	if lower != Vector2.ZERO: cap.append(lower)
++	cap.append(-side)
++	var polygon := PackedVector2Array()
++	for offset: Vector2 in cap: polygon.append(start+offset)
++	for offset: Vector2 in cap: polygon.append(end-offset)
++	return polygon
++
+ static func cell_bounds(polygon: PackedVector2Array, extent: Vector2, cell_size: float, grid: Vector2i) -> Rect2i:
+ 	var low: Vector2 = polygon[0]
+ 	var high: Vector2 = low
+diff --git a/game/tests/test_editor_brush_footprint.gd b/game/tests/test_editor_brush_footprint.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..333d56d84e49c126728b957768abdf1c5a02f233
+--- /dev/null
++++ b/game/tests/test_editor_brush_footprint.gd
+@@ -0,0 +1,39 @@
++extends SceneTree
++## Compare the preview's square bands and end caps against actual painted cells.
++
++func _initialize() -> void:
++	var paths: Array = [
++		[[0,0]], [[0,0],[0,0]], [[-6,1],[6,1]], [[2,-6],[2,6]],
++		[[-6,-6],[5,5]], [[-6,5],[5,-6]], [[-6,-1],[6,4]],
++		[[6,4],[-6,-1]], [[-2,6],[3,-6]], [[-6,5],[1,-4],[4,6],[-6,-4]]
++	]
++	var mismatches: int = 0
++	var checked: int = 0
++	var grid := Vector2i(88,88)
++	var cell_size: float = 0.25
++	var extent := Vector2(11.013,11.027)
++	for mode: String in ["free","line"]:
++		for points: Array in paths:
++			var stroke := {"points":points,"mode":mode,"shape":"square","width":3.33,
++					"surface":2,"protect_road":false}
++			var path: PackedVector2Array = SurfacePaint.contour(points,mode)
++			var polys: Array[PackedVector2Array] = []
++			for i: int in path.size():
++				polys.append(SurfacePaint.square_segment(path[maxi(0,i-1)],path[i],stroke.width*0.5))
++			var cells := PackedInt32Array()
++			cells.resize(grid.x*grid.y)
++			var mask := PackedInt32Array()
++			mask.resize(cells.size())
++			TrackCompiler._paint([stroke],cells,grid,extent,cell_size,mask)
++			for y: int in grid.y:
++				for x: int in grid.x:
++					var at := Vector2((x+0.5)*cell_size-extent.x,extent.y-(y+0.5)*cell_size)
++					var covered: bool = false
++					for polygon: PackedVector2Array in polys:
++						if Geometry2D.is_point_in_polygon(at,polygon):
++							covered = true
++							break
++					if covered != (cells[y*grid.x+x] == stroke.surface): mismatches += 1
++					checked += 1
++	print("BRUSH_FOOTPRINT cells=",checked," mismatches=",mismatches)
++	quit(0 if mismatches == 0 else 1)
+diff --git a/game/tests/test_editor_brush_footprint.gd.uid b/game/tests/test_editor_brush_footprint.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..6548da66a148bb79fc7637ded6d845a47c4c480d
+--- /dev/null
++++ b/game/tests/test_editor_brush_footprint.gd.uid
+@@ -0,0 +1 @@
++uid://bciyolu5du6is
+diff --git a/game/tests/test_editor_canvas_tools.gd b/game/tests/test_editor_canvas_tools.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..a8efca6138bab77b131c8cd0954371533038eebd
+--- /dev/null
++++ b/game/tests/test_editor_canvas_tools.gd
+@@ -0,0 +1,252 @@
++extends "res://tests/review_editor_interactions_2026_11_14.gd"
++## Native canvas guides, mouse brush previews and touch authoring in an offline App.
++
++const ScaleGuide = preload("res://editor/canvas_scale.gd")
++
++func _initialize() -> void:
++	var renderer: String = RenderingServer.get_current_rendering_method()
++	if DisplayServer.get_name() == "headless": renderer = "headless"
++	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-canvas-tools/" + renderer)
++	super._initialize()
++
++func direct_probes() -> void:
++	for scale_index: int in range(81):
++		var scale: float = 0.2 * pow(1.09, scale_index)
++		var metres: float = ScaleGuide.interval_metres(scale)
++		var mantissa: float = metres / pow(10.0, floorf(log(metres) / log(10.0) + 0.00001))
++		check(is_equal_approx(mantissa, 1.0) or is_equal_approx(mantissa, 2.0) or is_equal_approx(mantissa, 5.0), "ruler uses a round metric distance")
++		check(metres * scale >= 55.0 and metres * scale <= 140.0, "ruler remains legible across zoom levels")
++
++func app_probes() -> void:
++	app = load("res://core/app.tscn").instantiate()
++	var storage: String = ProjectSettings.globalize_path("res://../build/editor-canvas-tools/" + str(OS.get_process_id()))
++	app.library = TrackLibrary.new(storage.path_join("tracks"))
++	app.records = LocalRecords.new(storage.path_join("records.json"))
++	app.cloud_root_override = storage.path_join("cloud")
++	root.add_child(app)
++	while not app.startup_complete: await process_frame
++	var doc: Dictionary = TrackDocument.create_blank()
++	doc.id = "canvas_tools"
++	doc.name = "Pine Bend"
++	doc["automatic_scenery"] = false
++	var entry: Dictionary = RoadPieces.create("straight", Vector2(-38, -15), 12.0, 10.0)
++	entry.length = 40.0
++	var end: Dictionary = RoadPieces.end_pose(entry)
++	var bend: Dictionary = RoadPieces.create("curve", end.position, end.heading, entry.width)
++	bend.radius = 22.0
++	doc.pieces = [entry, bend]
++	check(TrackDocument.validate(doc, false).is_empty(), "fixture is a valid editable track")
++	app.document = doc
++	await app._show_screen("create")
++	await settle()
++	for dimensions: Vector2i in [Vector2i(1280, 720), Vector2i(960, 432)]:
++		root.size = dimensions
++		root.content_scale_size = dimensions
++		await frames()
++		await click_named("EditorRoad")
++		await key(KEY_F)
++		await verify_grid()
++		await shot("01-grid-%dx%d" % [dimensions.x, dimensions.y])
++		var initial: Dictionary = app.document.duplicate(true)
++		await key(KEY_PLUS)
++		var c: EditorCanvas = app.canvas
++		var anchor: Vector2 = c.to_screen(Vector2.ZERO)
++		mouse_button(anchor, MOUSE_BUTTON_RIGHT, true)
++		mouse_motion(anchor + Vector2(23, 17), MOUSE_BUTTON_MASK_RIGHT)
++		mouse_button(anchor + Vector2(23, 17), MOUSE_BUTTON_RIGHT, false)
++		await frames()
++		check(c.to_screen(Vector2.ZERO).is_equal_approx(anchor + Vector2(23, 17)), "right-drag pans the grid origin by the pointer movement")
++		await verify_grid()
++		check(app.document == initial and app.history.is_empty(), "view changes leave the track and undo history intact")
++		await key(KEY_F)
++		await verify_road_button(dimensions)
++		await verify_brush(dimensions)
++	await settle()
++	app.queue_free()
++	await frames(6)
++	if is_instance_valid(GameSoundtrack.instance()): GameSoundtrack.instance().queue_free()
++	await create_timer(0.3).timeout
++
++func mouse_button(point: Vector2, button: MouseButton, down: bool) -> void:
++	var event := InputEventMouseButton.new()
++	event.position = point
++	event.global_position = point
++	event.button_index = button
++	event.pressed = down
++	root.push_input(event, true)
++
++func mouse_motion(point: Vector2, buttons: int = 0) -> void:
++	var event := InputEventMouseMotion.new()
++	event.position = point
++	event.global_position = point
++	event.button_mask = buttons
++	root.push_input(event, true)
++
++func verify_grid() -> void:
++	if DisplayServer.get_name() == "headless": return
++	var c: EditorCanvas = app.canvas
++	var metres: float = ScaleGuide.interval_metres(c.scale_factor())
++	var origin: Vector2 = c.to_screen(Vector2.ZERO)
++	var pitch_step: Vector2 = (c.to_screen(Vector2(metres, metres)) - origin).abs()
++	var area: Rect2 = c.fit_area.call()
++	var overlay: Image = root.get_texture().get_image()
++	c.hide()
++	await frames()
++	var terrain: Image = root.get_texture().get_image()
++	c.show()
++	await frames()
++	# Sample each axis between perpendicular grid lines. A road selection or
++	# the horizontal ruler cannot account for multiple world-aligned samples.
++	for axis: int in range(2):
++		var matches: int = 0
++		var samples: int = 0
++		for step: int in range(-10, 11):
++			var p: Vector2 = origin + pitch_step * Vector2(0.26, 0.26)
++			p[axis] = origin[axis] + step * pitch_step[axis]
++			if not area.grow(-16).has_point(p): continue
++			samples += 1
++			if pixel_difference(terrain, overlay, p) > 0.012: matches += 1
++		check(samples >= 2 and matches == samples, "visible major grid lines follow projected world axis " + str(axis))
++	# The bottom-right scale has a light continuous horizontal measurement bar.
++	var longest: int = 0
++	for y: int in range(floori(area.end.y) - 36, floori(area.end.y)):
++		var length: int = 0
++		for x: int in range(floori(area.end.x) - 170, floori(area.end.x)):
++			var ink: Color = overlay.get_pixel(x, y)
++			if minf(ink.r, minf(ink.g, ink.b)) > 0.72:
++				length += 1
++				longest = maxi(longest, length)
++			else:
++				length = 0
++	check(absf(longest - pitch_step.x) <= 4, "rendered scale bar matches the labelled world distance within the usable canvas")
++
++func pixel_difference(before: Image, after: Image, point: Vector2) -> float:
++	var highest: float = 0
++	var centre := Vector2i(point.round())
++	for y: int in range(centre.y - 2, centre.y + 3):
++		for x: int in range(centre.x - 2, centre.x + 3):
++			var delta: Color = before.get_pixel(x, y) - after.get_pixel(x, y)
++			highest = maxf(highest, maxf(absf(delta.r), maxf(absf(delta.g), absf(delta.b))))
++	return highest
++
++func verify_road_button(dimensions: Vector2i) -> void:
++	var c: EditorCanvas = app.canvas
++	var initial: Dictionary = app.document.duplicate(true)
++	var first: Dictionary = initial.pieces[0]
++	var point: Vector2 = Vector2(first.position[0], first.position[1])
++	await click(c.to_screen(point))
++	var extend: Button = app.root_ui.find_child("ExtendFocusedRoad", true, false)
++	check(extend != null and extend.is_visible_in_tree(), "single selection exposes the road continuation action")
++	if extend == null: return
++	check(root.get_visible_rect().encloses(extend.get_global_rect()) and extend.size.y >= 48, "road continuation fits the shelf and its touch target")
++	await shot("02-select-road-%dx%d" % [dimensions.x, dimensions.y])
++	await click_named("ExtendFocusedRoad")
++	var picker: Control = app.root_ui.find_child("RoadPicker", true, false)
++	check(picker != null and picker.is_visible_in_tree(), "continuation opens the piece choices")
++	await key(KEY_ESCAPE)
++	check(app.root_ui.find_child("RoadPicker", true, false) == null and c.ghost.is_empty() and app.document == initial and app.history.is_empty(), "Escape returns from the road picker without changing the document")
++
++func verify_brush(dimensions: Vector2i) -> void:
++	await click_named("EditorSurface")
++	var c: EditorCanvas = app.canvas
++	var initial: Dictionary = app.document.duplicate(true)
++	var modes: OptionButton = app.root_ui.find_child("SurfacePlacementModes", true, false)
++	modes.select(0)
++	modes.item_selected.emit(0)
++	await frames()
++	var shape: OptionButton = app.root_ui.find_child("BrushShape", true, false)
++	shape.select(0)
++	shape.item_selected.emit(0)
++	var width: HSlider = app.root_ui.find_child("BrushSizeSlider", true, false)
++	width.value = 14
++	var world := Vector2(-11, 12)
++	var point: Vector2 = c.to_screen(world)
++	var radius: float = width.value * 0.5
++	var idle: Image
++	if DisplayServer.get_name() != "headless": idle = root.get_texture().get_image()
++	mouse_motion(point)
++	await frames()
++	check(c.brush_cursor_world().is_equal_approx(world), "hover describes the snapped point where the brush will paint")
++	if idle != null:
++		var hover: Image = root.get_texture().get_image()
++		for direction: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
++			check(pixel_difference(idle, hover, c.to_screen(world + direction * radius)) > 0.10, "round brush ink follows its projected radius")
++	await shot("03-round-brush-%dx%d" % [dimensions.x, dimensions.y])
++	var rail: Control = app.root_ui.find_child("EditorSurface", true, false)
++	mouse_motion(rail.get_global_rect().get_center())
++	await frames()
++	check(c.brush_cursor_world() == Vector2.INF, "moving over chrome clears the canvas cursor")
++	await click_named("SurfaceOptions")
++	await click_named("Strip_BrushShape")
++	var choices: PopupMenu = app.root_ui.find_child("StripChoices", true, false)
++	if choices != null: choices.id_pressed.emit(1)
++	await frames()
++	check(choices != null and c.brush_shape == "square", "surface options select a square brush")
++	await key(KEY_ESCAPE)
++	mouse_motion(point)
++	await frames()
++	if idle != null:
++		var square: Image = root.get_texture().get_image()
++		check(pixel_difference(idle, square, c.to_screen(world + Vector2.ONE * radius)) > 0.1, "square brush includes its projected corner")
++	check(app.document == initial and app.history.is_empty(), "previewing both brushes authors nothing")
++	var finish: Vector2 = c.to_screen(world + Vector2(16, -5))
++	touch(c, point, true)
++	drag(c, finish)
++	await frames()
++	check(c.brush_cursor_world() == Vector2.INF and c.paint_points.size() >= 2 and app.document == initial, "touch previews the stroke while lifting the mouse cursor")
++	await shot("04-touch-stroke-%dx%d" % [dimensions.x, dimensions.y])
++	if idle != null: await verify_stroke_transparency(c, idle, finish)
++	touch(c, finish, false)
++	await settle()
++	check(app.document.paint.size() == initial.paint.size() + 1 and app.history.size() == 1, "releasing the brush records a single undoable stroke")
++	if app.document.paint.size() > initial.paint.size():
++		var stroke: Dictionary = app.document.paint.back()
++		check(stroke.shape == "square" and stroke.width == 14.0 and stroke.points.front() == [world.x, world.y], "stored shape, width and start agree with the preview")
++	app._undo()
++	await settle()
++	check(app.document == initial and app.history.is_empty(), "undo restores the exact document after painting")
++	await click_named("EditorMoveView")
++	mouse_motion(point)
++	await frames()
++	check(c.navigation_override and c.brush_cursor_world() == Vector2.INF, "camera navigation suppresses the brush")
++	await click_named("EditorMoveView")
++
++func verify_stroke_transparency(c: EditorCanvas, idle: Image, start: Vector2) -> void:
++	var end: Vector2 = c.to_screen(Vector2(-13, -25))
++	drag(c, end)
++	await frames()
++	var once: Image = root.get_texture().get_image()
++	if root.size == Vector2i(1280, 720): await shot("05-stroke-across-road")
++	drag(c, start)
++	drag(c, end)
++	await frames()
++	var retraced: Image = root.get_texture().get_image()
++	# Both patches lie on the stroke centreline, well inside one material and
++	# clear of the square tip. The asphalt here has much subtler grain than grass.
++	for sample: Vector2 in [Vector2(3, 3.5), Vector2(-3.5, -8)]:
++		var at := Vector2i(c.to_screen(sample).round())
++		var sum_before: float = 0
++		var sum_painted: float = 0
++		var sum_squared: float = 0
++		var sum_product: float = 0
++		var colour_shift: float = 0
++		var pixels: int = 0
++		for y: int in range(at.y - 7, at.y + 8):
++			for x: int in range(at.x - 7, at.x + 8):
++				var ground: Color = idle.get_pixel(x, y)
++				var tinted: Color = once.get_pixel(x, y)
++				var before: float = ground.get_luminance()
++				var painted: float = tinted.get_luminance()
++				sum_before += before
++				sum_painted += painted
++				sum_squared += before * before
++				sum_product += before * painted
++				colour_shift += maxf(absf(ground.r - tinted.r), maxf(absf(ground.g - tinted.g), absf(ground.b - tinted.b)))
++				pixels += 1
++		var variance: float = sum_squared - sum_before * sum_before / pixels
++		var covariance: float = sum_product - sum_before * sum_painted / pixels
++		var surface := "grass" if sample.y > 0 else "asphalt"
++		check(colour_shift / pixels > 0.035, "pending square stroke visibly tints " + surface)
++		check(variance > 0.00001 and covariance > 0.12 * variance, "underlying texture remains visible through the stroke on " + surface)
++		check(pixel_difference(once, retraced, at) <= 2.0 / 255.0, "retracing the same stroke preserves its opacity on " + surface)
++	drag(c, start)
+diff --git a/game/tests/test_editor_canvas_tools.gd.uid b/game/tests/test_editor_canvas_tools.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..1575bdfe93c6ee145ba8c7eceb0ae3f197b54a0c
+--- /dev/null
++++ b/game/tests/test_editor_canvas_tools.gd.uid
+@@ -0,0 +1 @@
++uid://csoud6766b56c
+diff --git a/game/tests/test_editor_road_picker.gd b/game/tests/test_editor_road_picker.gd
+index dee37e69ee702c65886dd152c8246c77f1308706..76c2aef0410d21bf9049101ad85053c0f7902c0d 100644
+--- a/game/tests/test_editor_road_picker.gd
++++ b/game/tests/test_editor_road_picker.gd
+@@ -14,6 +14,8 @@ func fixture() -> void:
+ 	await app._show_screen("create"); await settle()
+ 	app.canvas.fit(); await frames(5)
+ 	out = ProjectSettings.globalize_path("res://../docs/evidence/editor-road-picker/"+RenderingServer.get_current_rendering_method())
++	for argument: String in OS.get_cmdline_user_args():
++		if argument.begins_with("--review-out="): out = argument.trim_prefix("--review-out=")
+ 	DirAccess.make_dir_recursive_absolute(out)
+ 
+ func picker() -> Control:
+@@ -104,6 +106,8 @@ func workflow_reviews() -> void:
+ 		check(app.document.pieces.size() == initial.pieces.size()+1 and app.history.size() == 1,"confirmation appends exactly one road and one undo entry")
+ 		double_click(at); await frames(3)
+ 		check(picker() == null,"connected ends cannot open a branching picker")
++		mouse_tap(start); await frames(3)
++		check(app.canvas.selected_piece == 0 and app.canvas.selected_extension_end() == 0,"a partially connected section continues from its sole open end")
+ 		app._undo(); await settle()
+ 		check(app.document == initial,"undo restores both original pieces exactly")
+ 		double_click(start); await frames(3)
+@@ -114,6 +118,51 @@ func workflow_reviews() -> void:
+ 		check(not ghost.is_empty() and is_equal_approx(float(ghost.heading),198.0) and float(ghost.width) == 14.0,"start-end extension reverses direction and uses the wide end")
+ 		await key(KEY_ESCAPE)
+ 		check(app.canvas.ghost.is_empty() and app.document == initial,"cancelling a continuation leaves the authored track exact")
++		# Select the road body and continue it through the visible footer action.
++		mouse_tap(start.lerp(at,0.5)); await frames(3)
++		var extend: Button = app.root_ui.find_child("ExtendFocusedRoad",true,false)
++		check(extend != null and app.canvas.selected_extension_end() == 1,"selecting an isolated road offers its forward end in the dock")
++		if extend == null: continue
++		check(extend.size.y >= 48 and root.get_visible_rect().encloses(extend.get_global_rect()),"Add more stays reachable at this landscape size")
++		await click_named("ExtendFocusedRoad"); await frames(3)
++		check(picker() != null,"one click on Add more opens the existing picker")
++		if picker() == null: continue
++		await click_named("RoadPicker_straight"); await frames(3)
++		ghost = app.canvas.ghost
++		check(not ghost.is_empty() and Vector2(ghost.position[0],ghost.position[1]).is_equal_approx(end.position),"the default continuation uses the forward end")
++		await key(KEY_ESCAPE)
++		mouse_tap(at); mouse_tap(start); await frames(3)
++		check(picker() == null and app.canvas.selected_extension_end() == 0,"tapping the opposite end changes the target without opening a menu")
++		await click_named("ExtendFocusedRoad"); await frames(3)
++		check(picker() != null,"the alternate end is reachable with the same footer action")
++		if picker() == null: continue
++		await click_named("RoadPicker_straight"); await frames(3)
++		ghost = app.canvas.ghost
++		check(not ghost.is_empty() and Vector2(ghost.position[0],ghost.position[1]).is_equal_approx(Vector2(first.position[0],first.position[1])) and float(ghost.width) == 14.0,"the chosen start endpoint supplies its exact pose and width")
++		check(app.document == initial and app.history.is_empty(),"choosing either end through the dock leaves the draft and Undo untouched")
++		await key(KEY_ESCAPE)
++		for endpoint: int in range(2):
++			mouse_tap(start.lerp(at,0.5)); await frames(4)
++			var plus: Rect2 = app.canvas._extension_buttons.get(Vector2i(0,endpoint),Rect2())
++			check(plus.size == Vector2(48,48) and Rect2(app.canvas.fit_area.call()).encloses(plus),"selected end "+str(endpoint)+" has a full visible target")
++			if not plus.has_area(): continue
++			check(not plus.intersects(app.canvas.piece_accept_rect(first)),"extension target clears the check mark")
++			for handle: Vector2 in app.canvas.geometry_controls(first).values():
++				check(not plus.grow(24).has_point(handle),"extension target clears adjustment handles")
++			if endpoint == 0:
++				await shot("03-selected-ends-"+str(dimensions.x)+"x"+str(dimensions.y))
++				tap(app.canvas,plus.get_center())
++			else:
++				mouse_tap(app.canvas.get_global_transform()*plus.get_center())
++			await frames(3)
++			check(picker() != null,"one tap on the selected plus opens its picker")
++			if picker() == null: continue
++			await click_named("RoadPicker_curve"); await frames(3)
++			ghost = app.canvas.ghost
++			var pose: Dictionary = RoadPieces._pose(first,endpoint)
++			check(not ghost.is_empty() and Vector2(ghost.position[0],ghost.position[1]).is_equal_approx(pose.position) and float(ghost.width) == RoadPieces.endpoint_width(first,endpoint),"selected plus continues from the exact tapped end")
++			check(app.document == initial and app.history.is_empty(),"direct continuation previews without editing the draft")
++			await key(KEY_ESCAPE)
+ 
+ func command_reviews() -> void:
+ 	pass

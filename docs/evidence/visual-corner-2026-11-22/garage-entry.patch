@@ -1,0 +1,94 @@
+diff --git a/game/core/app.gd b/game/core/app.gd
+index 612d624d5..2b895ae19 100644
+--- a/game/core/app.gd
++++ b/game/core/app.gd
+@@ -750,6 +750,7 @@ func _ready() -> void:
+ 	if not capture_path.is_empty(): _capture()
+ 
+ func _show_screen(next: String) -> void:
++	_garage_picture_navigation+=1
+ 	_feature_entry_generation += 1
+ 	_close_feature_loading()
+ 	_close_race_loading()
+@@ -759,7 +760,6 @@ func _show_screen(next: String) -> void:
+ 	if next == "rivalry" and rivalry_section == "overview" and not is_instance_valid(game) and _rivalry_needs_entry_data():
+ 		_open_rivalry()
+ 		return
+-	_garage_picture_navigation+=1
+ 	_wake_optional_work.call_deferred()
+ 	if next != "tracks" and discovery_provider != null: discovery_provider.comparisons.cancel_speculation()
+ 	if appearance_sync != null and (next == "garage" or appearance_sync._needs_recovery()): appearance_sync.refresh_if_stale()
+@@ -936,7 +936,12 @@ func _show_screen(next: String) -> void:
+ 	nav.add_child(tabs)
+ 	for item: Array in [["tracks","RACE"],["create","CREATE"],["garage","GARAGE"],["store","STORE"]]:
+ 		var id: String = item[0]
+-		var button: Button = MenuStyle.tab(item[1], _new_document if id == "create" else _open_race_area if id == "tracks" else _navigate_menu_page.bind(id), screen == id or (id == "tracks" and screen in ["rivalry","challenges","daily","challenge_create"]) or (id == "create" and screen in ["biome","drafts"]))
++		var action: Callable = _navigate_menu_page.bind(id)
++		match id:
++			"create": action = _new_document
++			"tracks": action = _open_race_area
++			"garage": action = _open_garage_tab
++		var button: Button = MenuStyle.tab(item[1], action, screen == id or (id == "tracks" and screen in ["rivalry","challenges","daily","challenge_create"]) or (id == "create" and screen in ["biome","drafts"]))
+ 		button.name = "Tab_" + id
+ 		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+ 		button.custom_minimum_size.y = 64
+@@ -1560,6 +1565,32 @@ func _refresh_cached_menu_page(destination: String, column: VBoxContainer) -> vo
+ 	elif destination == "biome" and str(column.get_meta("biome_theme","")) != str(document.get("theme",TrackDocument.THEMES[0])):
+ 		_update_creation_biome(column,str(document.get("theme",TrackDocument.THEMES[0])))
+ 
++func _open_garage_tab() -> void:
++	# Let the tab acknowledge a cold tap before compiling the Garage scripts.
++	# Asset reads overlap this frame and the direct page transition.
++	if not ResourceLoader.has_cached("res://core/features/garage.gd"):
++		_garage_picture_navigation+=1
++		if is_instance_valid(_garage_preloader): _garage_preloader.request_entry_assets()
++		var tab := root_ui.find_child("Tab_garage",true,false) as Button if is_instance_valid(root_ui) else null
++		if is_instance_valid(tab) and tab.is_visible_in_tree():
++			var request: int = _garage_picture_navigation
++			var generation: int = _navigation_generation
++			var owner: LocalRecords = records
++			var indicator := ColorRect.new()
++			indicator.name = "GarageEntryIndicator"
++			indicator.color = MenuStyle.ACCENT
++			indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
++			tab.add_child(indicator)
++			indicator.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
++			indicator.offset_top = -3
++			indicator.offset_left = 12
++			indicator.offset_right = -12
++			await _present_race_loading()
++			if is_instance_valid(indicator): indicator.queue_free()
++			if request != _garage_picture_navigation or generation != _navigation_generation or owner != records: return
++			if not is_instance_valid(tab) or not tab.is_visible_in_tree() or cloud_starting or is_instance_valid(race_loading): return
++	_navigate_menu_page("garage")
++
+ func _navigate_menu_page(next: String) -> void:
+ 	_garage_picture_navigation+=1
+ 	# Explicit refreshes still use _show_screen. User navigation promotes the same
+@@ -2475,6 +2506,7 @@ func _swipe_menu_page(direction: int) -> void:
+ 	# Revisit the current creation choices without replacing an in-progress draft.
+ 	if pages[destination] == "biome" and document.is_empty(): _new_document()
+ 	elif pages[destination] == "tracks": _open_race_area()
++	elif pages[destination] == "garage": _open_garage_tab()
+ 	else: _show_screen(pages[destination])
+ 
+ func _new_document() -> void:
+diff --git a/game/tests/test_feature_navigation.gd b/game/tests/test_feature_navigation.gd
+index 4a4050ffa..24c06489c 100644
+--- a/game/tests/test_feature_navigation.gd
++++ b/game/tests/test_feature_navigation.gd
+@@ -45,6 +45,14 @@ func run() -> void:
+ 	var watch_cover: Callable = func(node: Node) -> void:
+ 		if node.name == "FeatureLoadingScreen": garage_covers.count += 1
+ 	node_added.connect(watch_cover)
++	app._show_screen("tracks")
++	app.root_ui.find_child("Tab_garage",true,false).pressed.emit()
++	check(app.root_ui.find_child("GarageEntryIndicator",true,false) != null,"cold Garage input acknowledges the tab in the existing menu")
++	check(not app._feature_resources.has("res://core/features/garage.gd"),"cold Garage tab returns before compiling the controller")
++	app._show_screen("settings")
++	await frames(5)
++	check(app.screen == "settings" and not is_instance_valid(app._retained_garage),"a newer destination supersedes the pending Garage tap")
++	app._show_screen("tracks")
+ 	var began: int = Time.get_ticks_usec()
+ 	app._show_screen("garage")
+ 	observations.garage_entry_call_ms = (Time.get_ticks_usec()-began)/1000.0

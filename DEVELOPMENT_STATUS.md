@@ -1,3 +1,39 @@
+<!-- EDITOR-PLACEMENT-LOADING-20261126 -->
+## Track editor placement and opening times (2026-11-26)
+
+Across a 78-piece Pine draft and a six-piece Desert draft on both desktop renderers, adding a road took 51.3% less time, placing an object took 63.3% less, and opening the editor took 39.8% less than in the earlier November 26 build. Measurements include presenting the full world and writing edit recovery. Physical Android timing remains open. [Individual timings and verification](docs/EDITOR_PLACEMENT_LOADING_2026_11_26.md).
+<!-- /EDITOR-PLACEMENT-LOADING-20261126 -->
+
+<!-- RACE-LOADING-20261126 -->
+## Faster loading across the 32 shipped tracks (2026-11-26)
+
+Median Race-button-to-countdown time fell from 610 to 322 ms on Compatibility and from 1,176 to 409 ms on desktop Vulkan. Total loading time across all 32 tracks fell 27.1% and 49.3% respectively. Native first laps in Night City and Pine created zero new draw pipelines. Physical Android timing remains open. [Catalog, fresh launches and verification](docs/RACE_LOADING_2026_11_26.md).
+<!-- /RACE-LOADING-20261126 -->
+
+<!-- EDITOR-EDIT-PERFORMANCE-20261126 -->
+## Faster track editor edits (2026-11-26)
+
+On a 78-piece Pine draft, confirming a road, painting, undoing, redoing and placing a tree took 3.37 seconds on Compatibility and 4.32 seconds on desktop Vulkan. The same sequence previously took 12.59 and 16.44 seconds. Both measurements include presenting each edit and writing its recovery file. Physical Android timing remains open. [Timings, saved-circuit results and verification](docs/EDITOR_EDIT_PERFORMANCE_2026_11_26.md).
+<!-- /EDITOR-EDIT-PERFORMANCE-20261126 -->
+
+<!-- EDITOR-TOOL-DOCK-20261124 -->
+## Track editor dock, objects and bridge styles (2026-11-24)
+
+Object browsing has direct category tabs and larger previews. Placement and selection expose labelled values, snapping and grouped actions. The bridge picker presents all six structures side by side with full-span renders. The native editor passed 390 checks on each desktop renderer. Physical Android testing remains open. [Screenshots and verification](docs/EDITOR_TOOL_DOCK_2026_11_24.md).
+<!-- /EDITOR-TOOL-DOCK-20261124 -->
+
+<!-- EDITOR-CANVAS-TOOLS-20261122 -->
+## Road continuation, surface brushes and metric grid (2026-11-22)
+
+Selected roads have tappable plus controls at their open ends. Round and square brush previews show the projected footprint and keep the ground visible during painting. The road grid and scale share a world distance at every zoom. Canvas and road-picker checks passed on both desktop renderers at 1280 × 720 and 960 × 432. Physical Android testing remains open. [Matched views and verification](docs/EDITOR_CANVAS_TOOLS.md)
+<!-- /EDITOR-CANVAS-TOOLS-20261122 -->
+
+<!-- WOODLAND-CORNER-20261122 -->
+## Playable Woodland Bend study and faster Garage feedback (2026-11-22)
+
+The main Garage acknowledges a cold desktop Compatibility tap in 17 ms median, down from 1,323 ms across three fresh runs. The approved Woodland and silver Night City treatments are in the main game. An importable showcase adds a marshal hut and groups the new conifers around a bend. Curvy cold entry measured 2.40 s versus 2.29 s across two pairs. Physical Android qualification remains open. [Playable example, matched driving clips and checks](docs/VISUAL_CORNER_2026_11_22.md).
+<!-- /WOODLAND-CORNER-20261122 -->
+
 <!-- SUPER-RALLY-FIT-20261121 -->
 ## Super Rally panel fit and shading refined (2026-11-21)
 

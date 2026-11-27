@@ -1,12 +1,12 @@
 # Driving camera options — 2026-10-03
 
-The owner requests two alternative views for driving comparisons: delayed rotation with the car from a slightly lower angle, and a fixed-world view showing more road in the direction of travel. This authorizes selectable camera rotation/pitch experiments under V01; the original Overhead view remains the default and calibration baseline. V03 covers Settings/pause access, V05 the presentation/canonical boundary, and V04/Q01 retain owner/physical-device acceptance.
+The owner requests two alternative views for driving comparisons: delayed rotation with the car from a slightly lower angle, and a fixed-world view showing more road in the direction of travel. This authorizes selectable camera rotation/pitch experiments under V01; Overhead is the fixed-world default. Its pitch was updated to 48 degrees in the November Rally art pass. V03 covers Settings/pause access, V05 the presentation/canonical boundary, and V04/Q01 retain owner/physical-device acceptance.
 
 ## Behavior and controls
 
 | Choice | Pitch | Rotation | Look-ahead |
 |---|---|---|---|
-| Overhead | 56° | Fixed world yaw, 18° | Velocity × 0.22 s + 1.5 m forward, capped at 7 m |
+| Overhead | 48° | Fixed world yaw, 18° | Velocity × 0.22 s + 1.5 m forward, capped at 7 m |
 | Follow car | 48° | Car heading, smoothly delayed, capped at 60°/s | Original bounded look-ahead |
 | Look ahead | 56° | Fixed world yaw, 18° | Velocity × 0.4 s + 2 m forward, capped at 9 m |
 

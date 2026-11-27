@@ -1,0 +1,1297 @@
+diff --git a/DEVELOPMENT_STATUS.md b/DEVELOPMENT_STATUS.md
+index 5f4bc16ddc06e6d8a7a5274f4f8e32fa6fe6afc9..70ff8c2a7f9ea9b77d440a6a62829268af836bc3 100644
+--- a/DEVELOPMENT_STATUS.md
++++ b/DEVELOPMENT_STATUS.md
+@@ -1,3 +1,9 @@
++<!-- EDITOR-EDIT-PERFORMANCE-20261126 -->
++## Faster track editor edits (2026-11-26)
++
++On a 78-piece Pine draft, confirming a road, painting, undoing, redoing and placing a tree took 3.37 seconds on Compatibility and 4.32 seconds on desktop Vulkan. The same sequence previously took 12.59 and 16.44 seconds. Both measurements include presenting each edit and writing its recovery file. Physical Android timing remains open. [Timings, saved-circuit results and verification](docs/EDITOR_EDIT_PERFORMANCE_2026_11_26.md).
++<!-- /EDITOR-EDIT-PERFORMANCE-20261126 -->
++
+ <!-- EDITOR-TOOL-DOCK-20261124 -->
+ ## Track editor dock, objects and bridge styles (2026-11-24)
+ 
+diff --git a/docs/EDITOR_EDIT_PERFORMANCE_2026_11_26.md b/docs/EDITOR_EDIT_PERFORMANCE_2026_11_26.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ccd744ada0fe2241f1d01673b0c65caccbca324
+--- /dev/null
++++ b/docs/EDITOR_EDIT_PERFORMANCE_2026_11_26.md
+@@ -0,0 +1,74 @@
++# Track editor response time
++
++The benchmark measures the time from an editor action until the updated 3D world has drawn and the recovery file contains the edit. Its five actions are road confirmation, a line brush stroke, Undo, Redo and prop placement. Opening the draft is timed separately.
++
++## Measurements
++
++| Draft | Renderer | Five edits before | Five edits after | Time saved | Open and five edits, before → after |
++|---|---|---:|---:|---:|---:|
++| 78-piece Pine draft | Compatibility | 12.59 s | 3.37 s | 73.2% | 18.69 s → 8.66 s |
++| 78-piece Pine draft | Desktop Vulkan | 16.44 s | 4.32 s | 73.7% | 24.81 s → 11.38 s |
++| Saved Desert circuit | Compatibility | 5.73 s | 4.14 s | 27.8% | 9.48 s → 7.22 s |
++| Saved Desert circuit | Desktop Vulkan | 6.85 s | 4.63 s | 32.4% | 12.05 s → 9.89 s |
++
++| Action | Pine, Compatibility | Pine, Vulkan | Desert, Compatibility | Desert, Vulkan |
++|---|---:|---:|---:|---:|
++| Open the editor | 6.10 s → 5.01 s | 8.38 s → 7.08 s | 3.68 s → 3.04 s | 5.15 s → 4.64 s |
++| Confirm a straight | 2.78 s → 1.50 s | 2.97 s → 1.72 s | 2.46 s → 1.87 s | 2.52 s → 1.93 s |
++| Paint a line | 3.51 s → 0.74 s | 4.91 s → 1.31 s | 1.51 s → 0.74 s | 2.08 s → 1.26 s |
++| Undo the paint | 2.65 s → 0.29 s | 3.71 s → 0.29 s | 0.25 s → 0.48 s | 0.27 s → 0.46 s |
++| Redo the paint | 2.71 s → 0.30 s | 3.75 s → 0.38 s | 0.25 s → 0.49 s | 0.26 s → 0.48 s |
++| Place a tree or rock | 0.83 s → 0.24 s | 0.91 s → 0.32 s | 1.26 s → 0.48 s | 1.51 s → 0.54 s |
++
++One pass through each draft, using the sum of the two median editing times, took 18.32 s → 7.51 s on Compatibility and 23.29 s → 8.94 s on Vulkan. That saved 59.0% and 61.6% respectively.
++
++Including editor opening, the dense session used 53.7% less time on Compatibility and 54.1% less on Vulkan. The shorter Desert circuit finished faster on both renderers but fell short of 50%. A previously visited Desert state could reuse the complete cached scene in the original implementation. Undo and Redo now take longer there even as the initial brush stroke and prop placement finish sooner.
++
++The dense Pine draft starts with 78 road pieces on a fixed grid. The saved six-piece Desert circuit, Dust Bowl Usability, has four curves, a brush stroke and four placed objects. Both use the production editor, an offline account, disposable local saves and a 1280 × 720 viewport. The profile checks the displayed pieces, paint, objects and exact saved document after each edit.
++
++Each renderer, fixture and version ran three times in fresh processes. The order alternated between versions. Rows show median elapsed time. For the combined rows, the five action times were added within each run before taking the median. The host was a Windows PC with a Core i7-11700K and GeForce RTX 3090 running Godot 4.7.2. Desktop Vulkan used Godot’s Mobile renderer. Physical Android timing and sustained frame rate remain unmeasured. [Individual timings, input-handler timings and first-frame comparisons](evidence/editor-edit-performance-2026-11-26/results.json)
++
++## Where the time went
++
++| ID | Change | Main sources |
++|---|---|---|
++| EP01 | Painting formerly prepared all 79 road sources again on the dense draft. The editor now keeps the installed road meshes when their geometry inputs match. It updates shader masks, cover and authored objects for the new draft. In Desert it compares the elevation field and its bounds before retaining deformed geometry. Already-prepared meshes share the editor’s six-millisecond work budget. The earlier traversal could wait a full frame per mesh. | `game/editor/road_preparation.gd`, `game/editor/editor_world.gd`, `game/track/native_track_visual.gd`, `game/track/desert_road_relief.gd` |
++| EP02 | Road construction tests only nearby outlines for exposed edges. Straight sections skip empty inside-kerb searches. Tile preparation finds triangles that can clip the edited area and preserves their original order. Large Pine previews emit complete verge triangles directly. The initial editor build also prepares the road while constructing the terrain. | `game/editor/road_update.gd`, `game/track/creator_road_geometry.gd`, `road_edges.gd`, `road_kerbs.gd`, `visual_road_join.gd`, `grass_road_verge.gd` |
++| EP03 | Terrain preparation shares the visible cell grid with the preview cache key. It applies sparse collision-footprint overrides, fills the two texture banks from packed bytes and binds the region flags before uploading the textures. | `game/editor/preview_ground.gd`, `game/track/native_track_visual.gd`, `game/track/terrain_uniform_regions.gd` |
++
++The editor records which geometry reached the screen even if another edit arrives while scenery is finishing. The next edit can then restore the correct predecessor. Painting new asphalt that changes the Desert relief still rebuilds the world and moves the supported objects with it.
++
++## Verification
++
++- The native and portable road builders each passed 15 mixed-geometry checks across Pine, Desert, Night City, Winter and Storm. The references cover a straight, curve, hairpin, spline and bridge, the ordered road mesh arrays, both terrain textures, collision, kerbs and snow banks.
++- All 17 edit transaction checks passed. These cover road-node and mesh identity through paint, terrain changes, bridge and snow features, edits arriving during publication, and the full Desert rebuild when painted asphalt changes elevation. All 18,432 terrain checks passed, including all 256 combinations of occupied texture channels.
++- Eight raster golden checks, 109 incremental compiler checks, 18 full-versus-incremental mesh comparisons, 809 road tile checks, 31 kerb checks and 48 verge emission and cancellation checks passed. The headless running-editor road burst passed 22 checks. The final live workflow passed 271 checks, including two Test Drive entries. All 630 live production scripts parsed.
++- The final live editor passed 29 checks on each desktop renderer. The timed runs also checked every displayed and saved draft. Across the 24 paired 1280 × 720 first-frame comparisons, 11 images matched pixel for pixel and 23 were within two levels per color channel. The largest count of pixels differing by more than five levels was 30. A separate Vulkan tree-placement comparison after shader specialization settled differed by one level in one pixel. The receipt includes original-versus-original controls.
++- All 64 shipped race scenes matched the original installed node, mesh, material and instance data, and all checkpoint layouts matched. Each renderer checked 32 tracks. The race-packet test passed 20 checks and driving passed 72. The six native grid tracks also contain authored road pieces. The comparison now prepares their road packets the same way as the production baker. The old comparison reproduced its Ellipse mismatch against the original sources.
++- The race source catalogue and export identity were refreshed after those comparisons. The official package check verified all 32 track identities and 130 installed resources. The scene-comparison process reported 66 resources still in use at shutdown after finishing its assertions. The original-source control reproduced the same resource count and allocator diagnostic. [Test results, shipped tracks and resource checksums](evidence/editor-edit-performance-2026-11-26/verification.json)
++
++The legacy preparation suite still reports 15 section-cache counter failures and its Pine fallback case reports three. The immutable race-packet path bypasses the per-section cache those assertions inspect. The legacy placement fixture reports its three Desert relief mismatches and stops on early access to the editor world. Both fixtures produced the same failures with the original sources. The timings above use the running editor after its normal startup gate.
++
++## Reproduction
++
++Use the pinned engine and two imported project directories. To reconstruct the original from the revised source, reverse the linked patch in a separate checkout. Run the comparison script from the revised checkout. It supplies the same test driver to both projects, alternates their order and writes each sample as it finishes.
++
++```powershell
++$engine = 'C:/apps/Godot 4.7.2/Godot_v4.7.2-stable_win64_console.exe'
++python scripts/benchmark_editor_edits.py --godot $engine --baseline 'PATH/TO/ORIGINAL/game' --candidate game --result build/editor-edit-timings.json --captures build/editor-edit-views
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/profile_editor_edit_cycle.gd -Graphical -RenderingMethod gl_compatibility
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Action TestScript -ScriptPath res://tests/test_editor_edit_geometry.gd -TestArgument --transactions
++& $engine --headless --path game --script res://tests/test_editor_edit_geometry.gd
++& $engine --headless --path game --script res://tests/test_editor_edit_geometry.gd -- --fallback
++& $engine --headless --path game --script res://tests/test_terrain_uniform_regions.gd
++python scripts/bake_race_worlds.py --godot $engine --check
++```
++
++The editor driver is `game/tests/profile_editor_edit_cycle.gd`. The five-biome geometry references in `game/tests/fixtures/editor_edit_geometry.json` come from the original code. The native and portable builders produced the same references. [Reversible source patch](evidence/editor-edit-performance-2026-11-26/source.patch) · [Checkpoint file hashes](evidence/editor-edit-performance-2026-11-26/checkpoint.json)
++
++To repeat the shipped-track comparisons, run the repository's scene test once for each renderer. It compares the freshly built scene with the installed scene and also draws the pair. This performance review used its structural and checkpoint comparisons for all 32 tracks. The Vulkan check reused the digest of each immutable resource within a track.
++
++```powershell
++& $engine --path game --audio-driver Dummy --rendering-method gl_compatibility --script res://tests/test_bundled_race_worlds.gd
++& $engine --path game --audio-driver Dummy --rendering-method mobile --script res://tests/test_bundled_race_worlds.gd
++```
+diff --git a/game/core/build_identity.gd b/game/core/build_identity.gd
+index 4231e30a8421be25dea2f1fb6d8626f8264fdefa..c8439f12d5a6e0186c5a624953f8c5d5f5fea703 100644
+--- a/game/core/build_identity.gd
++++ b/game/core/build_identity.gd
+@@ -2,7 +2,7 @@ extends RefCounted
+ # Generated by scripts/dev.ps1. Never recompute during gameplay.
+ const ID: String = "0.3.0-creator.560a33ef29310f5a79a36876c9879296"
+ const SOURCE_SHA256: String = "560a33ef29310f5a79a36876c9879296bfeb7ad28f8b9160cf32143114325797"
+-const RACE_WORLD_SOURCE_SHA256: String = "6eb1293dbb1f6e2db4a5d399d0fcb96718f48b2ad3894c34d26ce6101a1159a1"
++const RACE_WORLD_SOURCE_SHA256: String = "fa6c28f2c335b3358da355927d26cfa9eefa99a96928da8e928f8d278c0a62cb"
+ const CHECKPOINT_LAYOUT_SHA256: String = "906bba25926804f8005acd6738929abfd13d8ea3794f6e384b5b13b8afe90b01"
+ const GARAGE_PREVIEW_SHA256: String = "94537255630b75c529483e61806a16d6fe4c7899e8fed9066f80c79091ac3ce0"
+ const GARAGE_PREVIEW_VEHICLE_SHA256: Dictionary = {"compact":"afe2baccd3ca7391924afe4566ee7f5a40490deeb70023f36183d9b8b3aadf33","pickup":"abc6b9be2e66a1bcd62f85e55d961faaa8ddffe8b88c468ae66462c9d291255a","classic":"15e29cd2c1abaa047b3be4864e1ba1300d543de8134b3f6eb8e07aef74fb725f","formula":"2060af6113c429a85472487d8fefd61d8b4cc0ad81e0c40b2bdcda61531b0ccc","kart":"83af00eceb9e372742d3bea105d5cc25bb2df3967a87fc1efbc49d1925cfa891","forklift":"f29c79bc4b63cb3aafce8ad09cc0156e22cfe1c78e8dc0f930700994f7b7c177","electric":"f7e2806df287665f08b54eb477824b884b70afe28614206674ddb5ac85e86190","hovercraft":"4e2326c9ff1ec8292edf384a0abf951fc8161d37af092e0ebcbce6de7335d482","super_rally":"a28e12bdb6c1cb1b91b3df9208a5f2f57d47f471fddefe82cf95b422a3794301"}
+diff --git a/game/editor/editor_world.gd b/game/editor/editor_world.gd
+index 43526df2b2802d5adbc80f6520dc9c7a031e7641..6f088b2bd32610e7c044a73ffeb60ea48c2817e7 100644
+--- a/game/editor/editor_world.gd
++++ b/game/editor/editor_world.gd
+@@ -267,9 +267,10 @@ func _build_track() -> void:
+ 		if not is_inside_tree(): return
+ 		_building = false
+ 		visual.build_current = Callable()
++		# A newer edit can arrive while scenery finishes after the geometry swap.
++		if updated: _visual_track = target
+ 		if track != target: _build_track(); return
+ 		if updated:
+-			_visual_track = target
+ 			_mark_presented()
+ 			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+ 			return
+diff --git a/game/editor/preview_ground.gd b/game/editor/preview_ground.gd
+index cff67a5ba1368644bbcfa1c533155274d4eac652..b59c5d0cab9fbecb9f8fe21297fb87548781bed9 100644
+--- a/game/editor/preview_ground.gd
++++ b/game/editor/preview_ground.gd
+@@ -10,12 +10,7 @@ static func key_for(track: NativeTrack) -> String:
+ static func fields(track: NativeTrack) -> Array:
+ 	var kit := NativeTrackVisual.new()
+ 	kit.editor_preview = true
+-	var authored: PackedByteArray = kit._authored_barrier_cells(track)
+-	var hide_boundary: bool = kit._hide_creator_boundary(track)
+-	var kinds: PackedInt32Array = track.cells.duplicate()
+-	for i: int in range(kinds.size()):
+-		if kinds[i] == 4 and not authored.is_empty() and authored[i] == 1: kinds[i] = 1
+-		if hide_boundary and kit._boundary_cell(track,i%track.grid_width,i/track.grid_width): kinds[i] = 1
++	var kinds: PackedInt32Array = kit._terrain_cells(track)
+ 	kit.free()
+ 	var doc: Dictionary = track.metadata.get("creator_document",{}).duplicate(true)
+ 	for field: String in ["id","name","creator","objects","hidden_scenery"]: doc.erase(field)
+diff --git a/game/editor/road_preparation.gd b/game/editor/road_preparation.gd
+index a7f336ee6246792f9fcc0380418764352668397f..4c24ff13dba11f8ffb2d0f5a9d0af9ab80b19ca9 100644
+--- a/game/editor/road_preparation.gd
++++ b/game/editor/road_preparation.gd
+@@ -58,14 +58,18 @@ static func _trim_sections() -> void:
+ 		_evict_section()
+ 
+ static func key_for(track: NativeTrack) -> String:
++	var digest := HashingContext.new()
++	digest.start(HashingContext.HASH_SHA256)
++	digest.update(var_to_bytes(geometry_inputs(track)))
++	return digest.finish().hex_encode()
++
++static func geometry_inputs(track: NativeTrack) -> Array:
+ 	var doc: Dictionary = track.metadata.get("creator_document",{})
+ 	var road_cells := PackedByteArray()
+ 	if doc.get("theme",track.metadata.get("theme","pine")) == "desert":
+ 		road_cells.resize(track.cells.size())
+ 		for index: int in range(road_cells.size()): road_cells[index] = 1 if track.cells[index] == 0 else 0
+-	var geometry: Array = [load("res://editor/road_sections.gd").VERSION,preload("res://track/track_visual_identity.gd").VERSION,TrackTheme.normalized(str(track.metadata.get("theme","pine"))),doc.get("pieces",[]),doc.get("surface","asphalt"),doc.get("base_track",""),track.half_extent,track.cell_size,road_cells,track.kerbs.triangles]
+-	var digest := HashingContext.new(); digest.start(HashingContext.HASH_SHA256); digest.update(var_to_bytes(geometry))
+-	return digest.finish().hex_encode()
++	return [load("res://editor/road_sections.gd").VERSION,preload("res://track/track_visual_identity.gd").VERSION,TrackTheme.normalized(str(track.metadata.get("theme","pine"))),doc.get("pieces",[]),doc.get("surface","asphalt"),doc.get("base_track",""),track.half_extent,track.cell_size,road_cells,track.kerbs.triangles]
+ 
+ static func prepare_worker(track: NativeTrack, planning: bool = false, lookup: Dictionary = {}) -> Dictionary:
+ 	# Called on main before starting a job: never initialize the heavy script
+diff --git a/game/editor/road_update.gd b/game/editor/road_update.gd
+index ed4a252120e430ee50e1e4b44c4c12b265686c7a..2e277a57c30c7f211992e04216cb69ebdf7b833f 100644
+--- a/game/editor/road_update.gd
++++ b/game/editor/road_update.gd
+@@ -123,23 +123,35 @@ static func source_pieces(outlines: Array[Dictionary], tiles: Dictionary) -> Dic
+ 	return included
+ 
+ static func subset(clipping: RefCounted, tiles: Dictionary) -> PackedInt32Array:
+-	# Include every cutter of every target triangle, in original order. Rivals
+-	# outside the tile cannot produce output in it, but still clip its edges.
+-	var selected: Dictionary = {}
+-	for index: int in range(clipping.triangles.size()):
+-		var source: Dictionary = clipping.triangles[index]
++	# Keep the target triangles and every triangle that can clip one. A
++	# non-target only needs one overlapping target to qualify as a cutter.
++	var original: Array[Dictionary] = clipping.triangles
++	var targets := PackedByteArray()
++	targets.resize(original.size())
++	var target_bins: Dictionary = {}
++	for index: int in range(original.size()):
++		var source: Dictionary = original[index]
+ 		if not intersects(source.bounds,tiles): continue
+-		selected[index] = true
++		targets[index] = 1
+ 		for cell: Vector2i in clipping._cells(source.bounds):
+-			for other: int in clipping.bins.get(cell,[]):
+-				if source.bounds.intersects(clipping.triangles[other].bounds): selected[other] = true
+-	var indices := PackedInt32Array(selected.keys()); indices.sort()
+-	var original: Array[Dictionary] = clipping.triangles
++			if not target_bins.has(cell): target_bins[cell] = []
++			target_bins[cell].append(source.bounds)
++	var indices := PackedInt32Array()
++	for index: int in range(original.size()):
++		if targets[index] or _clips_target(original[index].bounds,clipping,target_bins):
++			indices.append(index)
++	if indices.size() == original.size(): return indices
+ 	var empty: Array[Dictionary] = []
+ 	clipping.triangles = empty; clipping.bins = {}
+ 	for index: int in indices: clipping.append_triangle(original[index])
+ 	return indices
+ 
++static func _clips_target(bounds: Rect2, clipping: RefCounted, bins: Dictionary) -> bool:
++	for cell: Vector2i in clipping._cells(bounds):
++		for target: Rect2 in bins.get(cell,[]):
++			if target.intersects(bounds): return true
++	return false
++
+ static func select(values: Array, indices: PackedInt32Array) -> Array:
+ 	var result: Array = []
+ 	for index: int in indices: result.append(values[index])
+diff --git a/game/race/bundled_world_catalog.gd b/game/race/bundled_world_catalog.gd
+index 93489da7b377aa37cbe3ee9416329422d2f04127..932607eae7362e3f90473ac1b8af99a9ca3c1061 100644
+--- a/game/race/bundled_world_catalog.gd
++++ b/game/race/bundled_world_catalog.gd
+@@ -134,7 +134,7 @@ const TRACKS: Dictionary = {
+ 		"c640470f04a3eac2e989f459c4c3c1690f30a1d0a9134e7e968e509a2c489b3d"
+ 	]
+ }
+-const SOURCE_HASH: String = "6eb1293dbb1f6e2db4a5d399d0fcb96718f48b2ad3894c34d26ce6101a1159a1"
++const SOURCE_HASH: String = "fa6c28f2c335b3358da355927d26cfa9eefa99a96928da8e928f8d278c0a62cb"
+ const SPECIALIZER_HASH: String = "b60d64127089c984bb930785dd9ea10fdb345068d2e5de8ffdad780c3c218882"
+ const SOURCE_FILES: Array = [
+ 	"assets/scenery/outcrops.tres",
+diff --git a/game/tests/fixtures/editor_edit_geometry.json b/game/tests/fixtures/editor_edit_geometry.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..81e2ef48353e57337633f280674db343ac6996c0
+--- /dev/null
++++ b/game/tests/fixtures/editor_edit_geometry.json
+@@ -0,0 +1,37 @@
++{
++  "desert": {
++    "collision": "d666f1013bca49926efccf7de947f077598acbae72a29023f09ca95e6184b2d8",
++    "ground": "27bddfac82a0b6a17434926a0d9324d709cf5e1c91753ed132c6c78f1ca7c637",
++    "mesh_sections": 38,
++    "roads": "5efcd1e92c864cc418a5e0ea9db846dd24f30a6a88cb5b9f41701be7d1309c9c",
++    "terrain": "4f82d655a72559c20b29b5097e2929218f442f2fd1ae99ff1b988d32e7643989"
++  },
++  "night_city": {
++    "collision": "d666f1013bca49926efccf7de947f077598acbae72a29023f09ca95e6184b2d8",
++    "ground": "7949a1a86e648df46007e31985048d53173803227d476f716c435596008c0a70",
++    "mesh_sections": 97,
++    "roads": "d38b2e0180da4e35a5e924a3265ba732c593997c8d5795ccbc619e31d5fa91b2",
++    "terrain": "9c4e8f7a50ab12d58b757beec469dfa0e484259dda793a6fdd62e4918e326007"
++  },
++  "pine": {
++    "collision": "d666f1013bca49926efccf7de947f077598acbae72a29023f09ca95e6184b2d8",
++    "ground": "5abec16f5dd87c27cea1b1c25f9a56310eadd669a90eeb50dfd0ccf38f18bc8c",
++    "mesh_sections": 36,
++    "roads": "cc0069078109c5b16edda55fb56f6f2c32fa924eb388e4c1e12adf70a454901b",
++    "terrain": "9c4e8f7a50ab12d58b757beec469dfa0e484259dda793a6fdd62e4918e326007"
++  },
++  "storm": {
++    "collision": "d666f1013bca49926efccf7de947f077598acbae72a29023f09ca95e6184b2d8",
++    "ground": "0918332c7dcef3ab40be87c2c5916733406252779194344805fded7c2e8a2f83",
++    "mesh_sections": 41,
++    "roads": "23701eedbdf37da3d730ad367ce9d5364acd3cdf1289a12818adfd50095fab75",
++    "terrain": "9c4e8f7a50ab12d58b757beec469dfa0e484259dda793a6fdd62e4918e326007"
++  },
++  "winter": {
++    "collision": "721a8d708b3e9d5bf40791795902d3434e6e049cd1b8c127d5ab336df5a7abbb",
++    "ground": "fbc11c34fdad0d27042fc904abf92a4c6e616befcd39d82d2d0b2311edb08fe7",
++    "mesh_sections": 36,
++    "roads": "def05d481deaee69b0c340ab2a930d59dee5cdd97ba4c2e696a9fe004b46eafa",
++    "terrain": "4f82d655a72559c20b29b5097e2929218f442f2fd1ae99ff1b988d32e7643989"
++  }
++}
+diff --git a/game/tests/profile_editor_edit_cycle.gd b/game/tests/profile_editor_edit_cycle.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..e897878176e41e040685ac655a50634178107c39
+--- /dev/null
++++ b/game/tests/profile_editor_edit_cycle.gd
+@@ -0,0 +1,96 @@
++extends "res://tests/test_incremental_road_append.gd"
++## End-to-end timings from an editor action through presentation and recovery.
++
++var app: Node
++var measurements: Dictionary = {}
++
++func run() -> void:
++	OS.set_environment("BMT_API_URL","")
++	OS.set_environment("BMT_DEV_AUTH_KEY","")
++	root.size = Vector2i(1280,720)
++	var folder: String = "user://edit_cycle_"+TrackLibrary.unique_id()
++	app = (load("res://core/app.tscn") as PackedScene).instantiate()
++	app.library = TrackLibrary.new(folder)
++	app.records = LocalRecords.new(folder.path_join("records.json"))
++	app.cloud_root_override = folder.path_join("cloud")
++	root.add_child(app)
++	var deadline: int = Time.get_ticks_msec()+90000
++	while not app.startup_complete and Time.get_ticks_msec() < deadline:
++		await process_frame
++	check(app.startup_complete,"offline app starts")
++	var draft: Dictionary = dense(78)
++	if "--saved-circuit" in OS.get_cmdline_user_args():
++		draft = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/editor_review_user_track.json"))
++	app.document = draft.duplicate(true)
++	var started: int = Time.get_ticks_usec()
++	await app._show_screen("create")
++	await measure_ready("open",started)
++	var canvas: EditorCanvas = app.canvas
++	var tip: Dictionary = RoadPieces.end_pose(app.document.pieces[-1])
++	canvas.choose_piece("straight",{"position":tip.position,"heading":tip.heading,"width":8.0})
++	canvas.ghost.length = 8.0
++	started = Time.get_ticks_usec()
++	canvas.confirm_piece()
++	check(app.document.pieces.size() == draft.pieces.size()+1,"road confirmation appends one piece")
++	await measure_ready("road",started)
++	var road_doc: Dictionary = app.document.duplicate(true)
++	app._editor_category("paint")
++	canvas.paint_mode = "line"
++	canvas.brush_surface = 2
++	canvas.paint_points = [[-14.0,12.0],[14.0,-8.0]]
++	started = Time.get_ticks_usec()
++	canvas.confirm_paint()
++	check(app.document.paint.size() == draft.paint.size()+1,"brush adds one stroke")
++	await measure_ready("paint",started)
++	var painted_doc: Dictionary = app.document.duplicate(true)
++	started = Time.get_ticks_usec()
++	app._undo()
++	check(app.document == road_doc,"undo restores the exact road document")
++	await measure_ready("undo_paint",started)
++	started = Time.get_ticks_usec()
++	app._redo()
++	check(app.document == painted_doc,"redo restores the exact brush stroke")
++	await measure_ready("redo_paint",started)
++	app._editor_category("objects")
++	app._choose_object("rock" if draft.theme == "desert" else "tree")
++	started = Time.get_ticks_usec()
++	canvas._place(canvas.to_screen(Vector2(6,11)))
++	check(app.document.objects.size() == draft.objects.size()+1,"placing the prop updates the draft")
++	await measure_ready("prop",started)
++	print("EDIT_CYCLE ",JSON.stringify(measurements))
++	app.queue_free()
++	if is_instance_valid(GameSoundtrack.instance()): GameSoundtrack.instance().queue_free()
++	await create_timer(0.25).timeout
++	finish()
++
++func measure_ready(label: String, started: int) -> void:
++	var handler_ms: float = (Time.get_ticks_usec()-started)/1000.0
++	var ready: bool = await settled(app,90000)
++	if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
++	var elapsed_ms: float = (Time.get_ticks_usec()-started)/1000.0
++	check(ready and app.canvas.visual_preview == app.canvas.native_preview,label+" presents the latest compiled scene")
++	var preview: NativeTrack = app.canvas.visual_preview
++	check(preview != null and preview.metadata.creator_document.pieces == app.document.pieces and preview.metadata.creator_document.paint == app.document.paint and preview.metadata.creator_document.objects == app.document.objects,label+" presents the authored pieces, paint and objects")
++	if label != "open":
++		check(app.library.load_wip(app.document.id) == JSON.parse_string(JSON.stringify(app.document)),label+" saves the exact recovery document")
++	measurements[label] = elapsed_ms
++	print("EDIT_STEP ",JSON.stringify({"action":label,"ready_ms":elapsed_ms,"handler_ms":handler_ms,"geometry":app.editor_world.visual.build_costs.get("editor_refresh",{})}))
++	var pictures: String = OS.get_environment("BMT_EDITOR_PROFILE_IMAGES")
++	if not pictures.is_empty() and DisplayServer.get_name() != "headless":
++		DirAccess.make_dir_recursive_absolute(pictures)
++		var image: Image = app.editor_world.viewport.get_texture().get_image()
++		check(image.save_png(pictures.path_join(label+".png")) == OK,label+" saves the rendered world")
++		if label == "prop" and "--settled-view" in OS.get_cmdline_user_args():
++			# Compare the same camera again once asynchronous shader specialization settles.
++			var viewport: SubViewport = app.editor_world.viewport
++			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
++			var previous: float = -1.0
++			var quiet: int = 0
++			for frame: int in range(90):
++				await RenderingServer.frame_post_draw
++				var compiled: float = Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION)+Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE)+Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW)
++				quiet = quiet+1 if previous == compiled else 0
++				previous = compiled
++				if frame >= 12 and quiet >= 8: break
++			check(quiet >= 8,"settled view reaches stable shader pipeline counts")
++			check(viewport.get_texture().get_image().save_png(pictures.path_join("settled_prop.png")) == OK,"saves the settled prop view")
+diff --git a/game/tests/profile_editor_edit_cycle.gd.uid b/game/tests/profile_editor_edit_cycle.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a771457cca978f94d3dfafd441ebf906fb92aa5
+--- /dev/null
++++ b/game/tests/profile_editor_edit_cycle.gd.uid
+@@ -0,0 +1 @@
++uid://c5ja5umd8ga75
+diff --git a/game/tests/test_bundled_race_worlds.gd b/game/tests/test_bundled_race_worlds.gd
+index 10127c919d76293b65c02c92fa50ca6e2a54c4f0..740d5d8fd3c3f12c23a1e776d97c208df59d8030 100644
+--- a/game/tests/test_bundled_race_worlds.gd
++++ b/game/tests/test_bundled_race_worlds.gd
+@@ -64,7 +64,8 @@ func compare_track(item: Dictionary, method: String) -> void:
+ 	fresh.cache_race_world = true
+ 	fresh.persist_race_world = false
+ 	fresh.persist_road_meshes = false
+-	if not item.native:
++	# Built-in grids can carry the same authored road pieces as creator documents.
++	if not t.metadata.get("creator_document",{}).get("pieces",[]).is_empty():
+ 		fresh.race_road_packet = Roads.with_winter_cover(Roads.prepare(t,true,false,Callable(),false,{},"",bridge.road_surface,bridge.visual_relief),t,Callable())
+ 	root.add_child(fresh)
+ 	WORLDS.trim_cache()
+diff --git a/game/tests/test_editor_edit_geometry.gd b/game/tests/test_editor_edit_geometry.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa7bfb2d232d64f40a9c37d8d6c5d68b439dd678
+--- /dev/null
++++ b/game/tests/test_editor_edit_geometry.gd
+@@ -0,0 +1,140 @@
++extends "res://tests/test_incremental_road_append.gd"
++## Shared fingerprints for the native and portable editor builders.
++
++const SECTIONS = preload("res://editor/road_sections.gd")
++const GROUND = preload("res://editor/preview_ground.gd")
++const GOLDENS = "res://tests/fixtures/editor_edit_geometry.json"
++
++func fixture(theme: String) -> Dictionary:
++	var doc: Dictionary = TrackDocument.create_blank()
++	doc.id = "edit_geometry"; doc.theme = theme; doc["automatic_scenery"] = false
++	var turn: Dictionary = RoadPieces.create("curve",Vector2(-18,-20),0.0,8.0)
++	var tip: Dictionary = RoadPieces.end_pose(turn)
++	doc.pieces = [straight(Vector2(-36,-20),0.0,18.0),turn,
++		RoadPieces.create("hairpin",tip.position,tip.heading,8.0),
++		RoadPieces.create("spline",Vector2(-26,18),20.0,8.0),
++		RoadPieces.create("bridge",Vector2(-22,-45),90.0,8.0)]
++	doc.paint = [{"surface":2,"mode":"line","shape":"round","width":6.0,"points":[[-20,-28],[-6,-10]],"protect_road":false}]
++	doc.objects = [{"kind":"rock","position":[-11.0,15.0],"rotation":0.0}]
++	return doc
++
++func compiled(doc: Dictionary) -> NativeTrack:
++	var track: NativeTrack = TrackCompiler.compile(doc)
++	if track == null: return null
++	CreatorPreviewMasks.prepare(track,doc.paint,{})
++	track.editor_ground_key = GROUND.key_for(track)
++	return track
++
++func terrain_signature(visual: NativeTrackVisual) -> String:
++	for child: Node in visual.get_children():
++		if not child is MeshInstance3D or child.material_override == null or not child.material_override.has_meta("surface_dynamic_material"): continue
++		var material: ShaderMaterial = child.material_override.get_meta("surface_dynamic_material")
++		if material == null or material.get_shader_parameter("surface_low") == null: continue
++		var masks: Array = []
++		for uniform: String in ["surface_low","surface_high"]:
++			masks.append(material.get_shader_parameter(uniform).get_image().get_data())
++		for uniform: String in ["terrain_slots","terrain_packed","terrain_region_channel","terrain_region_low","terrain_uniform_enabled"]:
++			masks.append(material.get_shader_parameter(uniform))
++		return SECTIONS.digest(masks)
++	return ""
++
++func run() -> void:
++	if "--transactions" in OS.get_cmdline_user_args():
++		for theme: String in ["pine","winter","desert"]: await transactions(theme)
++		finish()
++		return
++	var portable: bool = "--fallback" in OS.get_cmdline_user_args()
++	if portable:
++		preload("res://track/geometry_acceleration.gd").enabled = false
++		SECTIONS.native_streams = false
++	var expected: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GOLDENS))
++	var backend: String = "portable" if portable else "native"
++	for theme: String in TrackTheme.IDS:
++		var doc: Dictionary = fixture(theme)
++		var errors: Array[String] = TrackDocument.validate(doc)
++		check(errors.is_empty(),theme+" accepts the mixed road fixture "+str(errors))
++		if not errors.is_empty(): continue
++		var track: NativeTrack = compiled(doc)
++		var parts: Array = []
++		for part: Dictionary in ROAD_PREPARATION.run_editor(Callable(),track).parts:
++			parts.append([part.role,part.get("arguments",[]),part.tile,part.mesh_key])
++		var view := NativeTrackVisual.new()
++		view.editor_preview = true; view.theme_id = theme; view.colors = TrackTheme.palette(theme)
++		await view._build_terrain(track)
++		var sample: Dictionary = {"mesh_sections":parts.size(),"roads":SECTIONS.digest(parts),"ground":track.editor_ground_key,
++			"terrain":terrain_signature(view),"collision":SECTIONS.digest([track.cells,track.deck_cells,track.kerbs.triangles,track.snow_banks.triangles])}
++		view.free()
++		check(not parts.is_empty() and not sample.terrain.is_empty(),theme+" produces road geometry and both terrain masks")
++		print("EDIT_GEOMETRY ",JSON.stringify({"backend":backend,"theme":theme,"sample":sample}))
++		var original: Dictionary = expected[theme]
++		original.mesh_sections = int(original.mesh_sections)
++		check(original == sample,theme+" reproduces the original geometry and mask bytes")
++	finish()
++
++func road_nodes(view: NativeTrackVisual) -> Dictionary:
++	var result: Dictionary = {}
++	for child: Node in view.get_children():
++		if child is MeshInstance3D and child.get_meta("editor_layer","") == "road":
++			result[child.get_instance_id()] = child.mesh.get_instance_id()
++	return result
++
++func feature_meshes(view: NativeTrackVisual) -> Array:
++	var result: Array = []
++	for child: Node in view.get_children():
++		if child is MeshInstance3D and child.get_meta("editor_layer","") == "features":
++			result.append(SECTIONS.digest(child.mesh.surface_get_arrays(0)))
++	result.sort()
++	return result
++
++func transactions(theme: String) -> void:
++	var doc: Dictionary = fixture(theme)
++	var before: NativeTrack = compiled(doc)
++	check(before != null,theme+" prepares the original track")
++	if before == null: return
++	var world := EditorWorld.new(); world.theme_id = theme; root.add_child(world)
++	var canvas := EditorCanvas.new(); root.add_child(canvas); canvas.document = doc; world.follow_canvas(canvas)
++	world.show_track(before)
++	while world._building: await process_frame
++	var old_roads: Dictionary = road_nodes(world.visual)
++	var features: Array = feature_meshes(world.visual)
++	var ground: String = terrain_signature(world.visual)
++	var painted: Dictionary = doc.duplicate(true)
++	painted.paint.append({"surface":2,"mode":"line","shape":"round","width":5.0,"points":[[26,24],[31,29]],"protect_road":true})
++	var after: NativeTrack = compiled(painted)
++	world.show_track(after)
++	while world._building: await process_frame
++	var painted_ground: String = terrain_signature(world.visual)
++	check(not old_roads.is_empty() and road_nodes(world.visual) == old_roads,theme+" paint retains the installed road nodes and meshes")
++	check(not ground.is_empty() and painted_ground != ground,theme+" presents the painted terrain")
++	check(feature_meshes(world.visual) == features,theme+" retained roads preserve the original bridge, finish and snow features")
++	var armed: Array[bool] = [true]
++	var restore_during_install: Callable = func(child: Node) -> void:
++		if armed[0] and child.get_meta("editor_layer","") == "terrain":
++			armed[0] = false
++			world.show_track(after)
++	world.visual.child_entered_tree.connect(restore_during_install)
++	world.show_track(before)
++	while world._building: await process_frame
++	check(not armed[0] and world._visual_track == after and terrain_signature(world.visual) == painted_ground,theme+" a superseding edit after the geometry swap restores the latest ground")
++	world.visual.child_entered_tree.disconnect(restore_during_install)
++	if theme == "desert":
++		var expanded: Dictionary = painted.duplicate(true)
++		expanded.paint.append({"surface":0,"mode":"line","shape":"round","width":8.0,"points":[[30,12],[44,18]],"protect_road":false})
++		var old_view: int = world.visual.get_instance_id()
++		var old_field: PackedFloat32Array = world.visual.desert_relief.field
++		world.show_track(compiled(expanded))
++		while world._building: await process_frame
++		check(world.visual.get_instance_id() != old_view and old_field != world.visual.desert_relief.field,"painted asphalt replaces the Desert world when its elevation changes")
++		var prepared := NativeTrackVisual.new()
++		prepared.editor_preview = true; prepared._menu_slices = true; root.add_child(prepared)
++		var mesh := BoxMesh.new()
++		mesh.set_meta("desert_road_relief",world.visual.desert_relief.VERSION)
++		for index: int in range(32):
++			var part := MeshInstance3D.new(); part.mesh = mesh; prepared.add_child(part)
++		var started: int = Engine.get_process_frames()
++		prepared._slice_started = Time.get_ticks_usec()
++		await world.visual.desert_relief.apply(prepared,true)
++		check(Engine.get_process_frames()-started < 32,"prepared Desert meshes share the available frame budget")
++		prepared.free()
++	world.queue_free(); canvas.queue_free()
++	await process_frame
+diff --git a/game/tests/test_editor_edit_geometry.gd.uid b/game/tests/test_editor_edit_geometry.gd.uid
+new file mode 100644
+index 0000000000000000000000000000000000000000..43b76fb5556e8a26e383b58622ed22e78102787b
+--- /dev/null
++++ b/game/tests/test_editor_edit_geometry.gd.uid
+@@ -0,0 +1 @@
++uid://cul3t288wslqa
+diff --git a/game/tests/test_terrain_uniform_regions.gd b/game/tests/test_terrain_uniform_regions.gd
+index 512a062d55f0a0453b83223fcc9c56cfe039293d..ca05302fcd8204a8c668bb2f140e82857d5290e2 100644
+--- a/game/tests/test_terrain_uniform_regions.gd
++++ b/game/tests/test_terrain_uniform_regions.gd
+@@ -58,5 +58,30 @@ func run() -> void:
+ 	flags = material.get_shader_parameter("surface_low").get_image()
+ 	check(flags.get_pixel(0,0) == Color(original_low.get_pixel(0,0).r,original_low.get_pixel(0,0).g,original_low.get_pixel(0,0).b,1),"low-mask predicate preserves all active weight bytes")
+ 	check(material.get_shader_parameter("surface_high").get_image().get_data() == high.get_data(),"low-mask predicate leaves the complete high mask untouched")
++	check_channel_bindings()
+ 	print("TERRAIN_UNIFORM_REGIONS ",checks," checks, ",failures," failures")
+ 	quit(1 if failures else 0)
++
++func check_channel_bindings() -> void:
++	var codes := PackedByteArray([0,1])
++	var regions: Dictionary = {"image":Image.create_from_data(2,1,false,Image.FORMAT_R8,codes),"eligible":1,"cells":2}
++	var scanned := ShaderMaterial.new()
++	var known := ShaderMaterial.new()
++	scanned.shader = preload("res://track/terrain.gdshader")
++	known.shader = scanned.shader
++	for occupied: int in range(256):
++		var images: Array[Image] = []
++		for bank: int in range(2):
++			var bytes := PackedByteArray()
++			bytes.resize(8)
++			for channel: int in range(4):
++				if occupied & (1 << (bank*4+channel)): bytes[4*(channel%2)+channel] = 127
++			images.append(Image.create_from_data(2,1,false,Image.FORMAT_RGBA8,bytes))
++		scanned.set_shader_parameter("surface_low",ImageTexture.create_from_image(images[0]))
++		scanned.set_shader_parameter("surface_high",ImageTexture.create_from_image(images[1]))
++		TerrainUniformRegions.bind(scanned,images[1],regions,occupied >= 16)
++		TerrainUniformRegions.bind(known,images[1],regions,occupied >= 16,images[0],occupied)
++		for uniform: String in ["surface_low","surface_high"]:
++			check(scanned.get_shader_parameter(uniform).get_image().get_data() == known.get_shader_parameter(uniform).get_image().get_data(),"channel occupancy %d preserves %s bytes" % [occupied,uniform])
++		for uniform: String in ["terrain_region_channel","terrain_region_low","terrain_uniform_enabled"]:
++			check(scanned.get_shader_parameter(uniform) == known.get_shader_parameter(uniform),"channel occupancy %d preserves %s" % [occupied,uniform])
+diff --git a/game/track/creator_road_geometry.gd b/game/track/creator_road_geometry.gd
+index e573c7e15d129ad338d0758b8c999312484e11e3..e1902089193f230cbce03d3d23f3b220e06064cb 100644
+--- a/game/track/creator_road_geometry.gd
++++ b/game/track/creator_road_geometry.gd
+@@ -224,6 +224,7 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
+ 	if ground_count: await _commit_creator_road(ground_skirt,colors[1],texture,road_texture,track.half_extent,false,true)
+ 
+ func _road_border_samples(border_contours: Array[PackedVector2Array], cuts: Array[Dictionary], swept: bool, pieces: Array, index: int, outlines: Array[Dictionary], topology: Dictionary) -> PackedVector2Array:
++	var neighbours: Array[Dictionary] = RoadEdges.nearby_outlines(border_contours,index,outlines)
+ 	var native: RefCounted = preload("res://track/geometry_acceleration.gd").roads()
+ 	# Native road kernel v1 matches infinite cap planes. Returning hairpins
+ 	# can put both mouths on one plane; keep their finite-cap correction here
+@@ -233,7 +234,7 @@ func _road_border_samples(border_contours: Array[PackedVector2Array], cuts: Arra
+ 		for endpoint: int in range(2):
+ 			var matches: Array = RoadPieces._matches(topology,index,endpoint)
+ 			if matches.size() == 1: joined.append({"index":int(matches[0][0]),"position":RoadPieces._pose(pieces[index],endpoint).position,"width":float(pieces[index].width)})
+-		var prepared: Dictionary = native.call("road_edges",border_contours,cuts,outlines,joined,index,swept,theme_id == "winter",Geometry2D,_cpu_cancelled)
++		var prepared: Dictionary = native.call("road_edges",border_contours,cuts,neighbours,joined,index,swept,theme_id == "winter",Geometry2D,_cpu_cancelled)
+ 		if prepared.has("samples"): return prepared.samples
+ 		if _cpu_cancelled(): return PackedVector2Array()
+ 	var result := PackedVector2Array()
+@@ -267,7 +268,7 @@ func _road_border_samples(border_contours: Array[PackedVector2Array], cuts: Arra
+ 				if Geometry2D.is_point_in_polygon(midpoint+outward,polygon) != hole: outward = -outward
+ 				# Probe beyond this road edge. Testing the stripe itself would
+ 				# leave a gap where adjacent sections' rounded end caps overlap.
+-				if not RoadEdges._road_edge_exposed(midpoint+outward,index,outlines,pieces,topology): continue
++				if not RoadEdges._road_edge_exposed(midpoint+outward,index,neighbours,pieces,topology): continue
+ 				result.append(p); result.append(q); result.append(normal_p); result.append(normal_q)
+ 	return result
+ 
+diff --git a/game/track/desert_road_relief.gd b/game/track/desert_road_relief.gd
+index 1cb07bfe953b5e860f4e0a55e8d9a7c5fd5ab7cb..16c2e0a63548b96e67120bb5b8c404c7317888a1 100644
+--- a/game/track/desert_road_relief.gd
++++ b/game/track/desert_road_relief.gd
+@@ -186,7 +186,9 @@ func _apply_node(node: Node, inverse: Transform3D, sliced: bool) -> void:
+ 			else: node.mesh = deform(node.mesh,to_world,refine)
+ 		_refresh_spatial_ranges(node)
+ 		if sliced and node.is_inside_tree():
+-			if race_install: await installer._yield_build()
++			# Prepared roads already carry their relief. Charge these short visits
++			# to the editor's frame budget along with mesh installs and scenery.
++			if race_install or (installer != null and installer.editor_preview): await installer._yield_build()
+ 			else: await node.get_tree().process_frame
+ 	# Child coroutines can also yield while this parent or its siblings retire.
+ 	if sliced and (not is_instance_valid(node) or not _current_node(node)): return
+diff --git a/game/track/grass_road_verge.gd b/game/track/grass_road_verge.gd
+index d1c9b4fd35ad726704e965af7d8861e63364b6b9..9b5c7f7596c5711278040e589b1270524eb27560 100644
+--- a/game/track/grass_road_verge.gd
++++ b/game/track/grass_road_verge.gd
+@@ -62,6 +62,17 @@ func emit_collected(tool: SurfaceTool, points: PackedVector2Array, uvs: PackedVe
+ 			if i % 128 == 0 and cancelled.is_valid() and cancelled.call(): return 0
+ 			_emit_vertex(tool,points[i],uvs[i])
+ 		return points.size()/3
++	if not details_enabled:
++		var next_check: int = 0 if cancelled.is_valid() else points.size()
++		for i: int in range(0,points.size(),3):
++			if next_check < i+3:
++				if cancelled.call():
++					# Preserve any corners submitted before the cancellation point.
++					for corner: int in range(i,next_check): _emit_vertex(tool,points[corner],uvs[corner])
++					return 0
++				next_check += 128
++			_emit_face(tool,points[i],points[i+1],points[i+2],uvs[i],uvs[i+1],uvs[i+2])
++		return points.size()/3
+ 	for first: int in range(0,points.size(),3):
+ 		for i: int in range(first,first+3):
+ 			if i % 128 == 0 and cancelled.is_valid() and cancelled.call(): return 0
+@@ -70,23 +81,29 @@ func emit_collected(tool: SurfaceTool, points: PackedVector2Array, uvs: PackedVe
+ 	return points.size()/3
+ 
+ func _emit_triangle(tool: SurfaceTool) -> void:
+-	var u: Vector2 = _points[1]-_points[0]
+-	var v: Vector2 = _points[2]-_points[0]
++	var normal: Vector3 = _emit_face(tool,_points[0],_points[1],_points[2],Vector2(_heights[0],_across[0]),Vector2(_heights[1],_across[1]),Vector2(_heights[2],_across[2]))
++	if normal != Vector3.ZERO and details_enabled and detail_count < MAX_DETAILS: _details(tool,normal)
++	_points.clear(); _across.clear(); _heights.clear()
++
++func _emit_face(tool: SurfaceTool, p: Vector2, q: Vector2, r: Vector2, uv_p: Vector2, uv_q: Vector2, uv_r: Vector2) -> Vector3:
++	var u: Vector2 = q-p
++	var v: Vector2 = r-p
+ 	# Boolean subtraction leaves repeated vertices or sub-10-micrometre
+ 	# ribbons at shared borders. Omit these cosmetic slivers before applying
+ 	# height; the unchanged asphalt solver retains its original triangles.
+ 	var twice_area: float = absf(float(u.x)*float(v.y)-float(u.y)*float(v.x))
+-	var longest: float = maxf(u.length(),maxf(v.length(),(_points[2]-_points[1]).length()))
+-	if twice_area <= longest*0.00001:
+-		_points.clear(); _across.clear(); _heights.clear(); return
+-	var vertices: Array[Vector3] = []
+-	for i: int in range(3): vertices.append(VisualGeometry.world(_points[i])+Vector3.UP*_heights[i])
+-	var normal: Vector3 = (vertices[2]-vertices[0]).cross(vertices[1]-vertices[0]).normalized()
++	var longest: float = maxf(u.length(),maxf(v.length(),(r-q).length()))
++	if twice_area <= longest*0.00001: return Vector3.ZERO
++	var a: Vector3 = VisualGeometry.world(p)+Vector3.UP*uv_p.x
++	var b: Vector3 = VisualGeometry.world(q)+Vector3.UP*uv_q.x
++	var c: Vector3 = VisualGeometry.world(r)+Vector3.UP*uv_r.x
++	var normal: Vector3 = (c-a).cross(b-a).normalized()
+ 	if normal.y < 0.0: normal = -normal
+-	for i: int in range(3):
+-		tool.set_uv(Vector2(0,_across[i])); tool.set_normal(normal); tool.set_color(Color.WHITE); tool.add_vertex(vertices[i])
+-	if details_enabled and detail_count < MAX_DETAILS: _details(tool,normal)
+-	_points.clear(); _across.clear(); _heights.clear()
++	tool.set_normal(normal); tool.set_color(Color.WHITE)
++	tool.set_uv(Vector2(0,uv_p.y)); tool.add_vertex(a)
++	tool.set_uv(Vector2(0,uv_q.y)); tool.add_vertex(b)
++	tool.set_uv(Vector2(0,uv_r.y)); tool.add_vertex(c)
++	return normal
+ 
+ func _details(tool: SurfaceTool, normal: Vector3) -> void:
+ 	var bounds := Rect2(_points[0],Vector2.ZERO).expand(_points[1]).expand(_points[2])
+diff --git a/game/track/native_track_visual.gd b/game/track/native_track_visual.gd
+index 9b04ba81a017a2cecb5d48073f7fdfd9256b9e12..6ff8908264fcc9f3aab13eeb7577ebbd7961e819 100644
+--- a/game/track/native_track_visual.gd
++++ b/game/track/native_track_visual.gd
+@@ -163,6 +163,8 @@ func build(track: NativeTrack, bridge: BridgePresentation, menu_slices: bool = f
+ 		(get_child(get_child_count()-1) as MeshInstance3D).layers = 2
+ 	var editor_first: int = get_child_count()
+ 	build_stage = "terrain"
++	if editor_preview and _menu_slices and prepare_editor_roads and not track.metadata.get("creator_document",{}).get("pieces",[]).is_empty() and track.editor_roads.get("parts",[]).is_empty():
++		_editor_road_job = _start_editor_road_job(track)
+ 	await _build_terrain(track)
+ 	_tag_editor_children(editor_first,"terrain")
+ 	if _menu_slices and not _build_is_current(): return
+@@ -220,9 +222,11 @@ func _tag_editor_children(first: int, role: String) -> void:
+ 	for index: int in range(first,get_child_count()): get_child(index).set_meta("editor_layer",role)
+ 
+ func can_refresh_editor_geometry(before: NativeTrack, after: NativeTrack) -> bool:
+-	# Desert relief also deforms retained props. Its complete world transaction
+-	# remains the fallback until every dependent deformation can be replaced.
+-	return editor_preview and world_built and before != null and theme_id != "desert" and theme_id == TrackTheme.normalized(str(after.metadata.get("theme","pine")))
++	if not editor_preview or not world_built or before == null or theme_id != TrackTheme.normalized(str(after.metadata.get("theme","pine"))): return false
++	if theme_id != "desert": return true
++	# Moving a Desert road changes the elevation under the whole scene.
++	var pieces: Array = after.metadata.get("creator_document",{}).get("pieces",[])
++	return desert_relief != null and not pieces.is_empty() and pieces == before.metadata.get("creator_document",{}).get("pieces",[]) and before.half_extent == after.half_extent
+ 
+ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_active: Callable = Callable()) -> bool:
+ 	# Prepare a transaction offscreen, keeping the actual current scene and
+@@ -238,9 +242,15 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
+ 	stage.hide(); add_child(stage)
+ 	var timings: Dictionary = {}
+ 	var phase_started: int = Time.get_ticks_usec() if profile_build else 0
+-	for child: Node in get_children():
+-		if child is MeshInstance3D and child.get_meta("editor_layer","") == "road" and child.mesh != null:
+-			stage.reusable_road_meshes[child.mesh.get_meta("editor_section_key","")] = child.mesh
++	var document: Dictionary = track.metadata.get("creator_document",{})
++	# Paint and prop footprints change shader masks independently of the road
++	# vertices. Use the same geometry inputs as the road preparation cache.
++	var keep_roads: bool = not document.get("pieces",[]).is_empty() and track.editor_roads.is_empty() and EDITOR_ROADS.geometry_inputs(before) == EDITOR_ROADS.geometry_inputs(track)
++	if theme_id == "desert" and not keep_roads: stage.queue_free(); return false
++	if not keep_roads:
++		for child: Node in get_children():
++			if child is MeshInstance3D and child.get_meta("editor_layer","") == "road" and child.mesh != null:
++				stage.reusable_road_meshes[child.mesh.get_meta("editor_section_key","")] = child.mesh
+ 	var job = preload("res://editor/work_job.gd").start(preload("res://editor/preview_ground.gd").bridge.bind(track),get_tree())
+ 	while not job.done:
+ 		await get_tree().process_frame
+@@ -252,8 +262,14 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
+ 		timings.support_ms = (Time.get_ticks_usec()-phase_started)/1000.0
+ 		phase_started = Time.get_ticks_usec()
+ 	stage.ground_support = bridge.road_surface
+-	var document: Dictionary = track.metadata.get("creator_document",{})
+-	if stage.prepare_editor_roads and not document.get("pieces",[]).is_empty() and track.editor_roads.get("parts",[]).is_empty():
++	if theme_id == "desert":
++		# The field includes painted asphalt, bridge decks and the raster extent.
++		# Only unchanged elevation can support the installed road, backdrop and props.
++		stage.desert_relief = bridge.visual_relief
++		if stage.desert_relief.field != desert_relief.field or stage.desert_relief.bounds != desert_relief.bounds:
++			stage.queue_free(); return false
++		stage.desert_relief.reuse_from(self,desert_relief)
++	if not keep_roads and stage.prepare_editor_roads and not document.get("pieces",[]).is_empty() and track.editor_roads.get("parts",[]).is_empty():
+ 		stage._editor_road_job = stage._start_editor_road_job(track)
+ 	var first: int = stage.get_child_count()
+ 	await stage._build_terrain(track); stage._tag_editor_children(first,"terrain")
+@@ -261,21 +277,24 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
+ 		timings.terrain_ms = (Time.get_ticks_usec()-phase_started)/1000.0
+ 		phase_started = Time.get_ticks_usec()
+ 	if not _build_is_current(): stage.queue_free(); return false
+-	first = stage.get_child_count()
+-	await stage._build_creator_roads(track)
+-	if not _build_is_current(): stage.queue_free(); return false
+-	if track.metadata.get("creator_document",{}).get("pieces",[]).is_empty(): await stage._build_kerbs(track)
+-	stage._tag_editor_children(first,"road")
++	if not keep_roads:
++		first = stage.get_child_count()
++		await stage._build_creator_roads(track)
++		if not _build_is_current(): stage.queue_free(); return false
++		if document.get("pieces",[]).is_empty(): await stage._build_kerbs(track)
++		stage._tag_editor_children(first,"road")
+ 	if profile_build:
+ 		timings.roads_ms = (Time.get_ticks_usec()-phase_started)/1000.0
+-		timings.road_source_pieces = stage.build_costs.get("road_source_pieces",-1)
++		timings.road_source_pieces = 0 if keep_roads else stage.build_costs.get("road_source_pieces",-1)
+ 		phase_started = Time.get_ticks_usec()
+ 	first = stage.get_child_count()
+ 	await stage._build_barriers(track); stage._tag_editor_children(first,"barrier")
+ 	if not _build_is_current(): stage.queue_free(); return false
+ 	first = stage.get_child_count()
+-	bridge.build(stage); stage._build_finish(track); stage._build_snow_banks(track)
++	bridge.build(stage); stage._build_finish(track)
++	if not keep_roads or not has_meta("winter_smooth_sections"): stage._build_snow_banks(track)
+ 	stage._tag_editor_children(first,"features")
++	if stage.desert_relief != null: await stage.desert_relief.apply(stage,true)
+ 	if profile_build:
+ 		timings.features_ms = (Time.get_ticks_usec()-phase_started)/1000.0
+ 		phase_started = Time.get_ticks_usec()
+@@ -305,25 +324,28 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
+ 		stage.remove_child(child); child.queue_free()
+ 	for child: Node in get_children():
+ 		var role: String = str(child.get_meta("editor_layer",""))
+-		if role.is_empty(): continue
++		if role.is_empty() or (keep_roads and role == "road"): continue
+ 		if role == "road" and partial and child.has_meta("editor_road_tile") and not stage.editor_dirty_tiles.has(child.get_meta("editor_road_tile")): continue
+ 		remove_child(child); child.queue_free()
+ 	for child: Node in stage.get_children():
+ 		stage.remove_child(child); add_child(child)
+ 	ground_support = stage.ground_support
++	desert_relief = stage.desert_relief
+ 	road_uploads = stage.road_uploads; road_reuses = stage.road_reuses
+ 	editor_dirty_tiles = stage.editor_dirty_tiles
+-	set_meta("editor_road_partial",partial)
+-	for name: String in ["winter_smooth_sections","winter_deposits","desert_clod_count","desert_bank_sections"]:
+-		if stage.has_meta(name): set_meta(name,stage.get_meta(name))
+-		elif has_meta(name): remove_meta(name)
++	set_meta("editor_road_partial",partial or keep_roads)
++	if not keep_roads:
++		for name: String in ["winter_smooth_sections","winter_deposits","desert_clod_count","desert_bank_sections"]:
++			if stage.has_meta(name): set_meta(name,stage.get_meta(name))
++			elif has_meta(name): remove_meta(name)
+ 	refresh_editor_road_masks(track)
+ 	stage.queue_free()
+ 	await refresh_editor_objects(track,true,true)
+ 	if profile_build:
+ 		timings.install_and_scenery_ms = (Time.get_ticks_usec()-phase_started)/1000.0
+ 		build_costs.editor_refresh = timings
+-	return _build_is_current()
++	# The caller needs the installed predecessor even if scenery yielded to a newer edit.
++	return true
+ 
+ 
+ func _spatial_prop_objects(mesh: MeshInstance3D, tool: SurfaceTool) -> void:
+@@ -462,53 +484,38 @@ func _sync_editor_relief_instances(objects: NativeTrackVisual) -> void:
+ 
+ 
+ func _build_terrain(track: NativeTrack) -> void:
+-	var low := Image.create(track.grid_width, track.grid_height, false, Image.FORMAT_RGBA8)
+-	var high := Image.create(track.grid_width, track.grid_height, false, Image.FORMAT_RGBA8)
+-	low.fill(Color(0,0,0,0))
+-	high.fill(Color(0,0,0,0))
+-	var hide_boundary: bool = _hide_creator_boundary(track)
+-	var object_ground: PackedByteArray = _authored_barrier_cells(track)
+-	var high_present: bool = false
+-	var present: Dictionary = {}
++	var cells: PackedInt32Array = _terrain_cells(track)
++	var present: Array[int] = []
++	for kind: int in range(8):
++		if cells.has(kind): present.append(kind)
++	var packed: bool = theme_id in ["winter","desert"] and present.size() <= 4
++	var high_present: bool = not packed and not present.is_empty() and present[-1] >= 4
++	var slots := Vector4i(-1,-1,-1,-1)
++	var low_channel := PackedInt32Array([0,1,2,3,-1,-1,-1,-1])
++	if packed:
++		for channel: int in range(present.size()):
++			slots[channel] = present[channel]
++			low_channel[present[channel]] = channel
++	# Write the same one-hot RGBA weights directly, including the original
++	# high channels used to choose a spare channel for the uniform-region mask.
++	var low_pixels := PackedByteArray()
++	var high_pixels := PackedByteArray()
+ 	var terrain_kinds := PackedByteArray()
+-	terrain_kinds.resize(track.cells.size())
++	low_pixels.resize(cells.size()*4)
++	high_pixels.resize(cells.size()*4)
++	terrain_kinds.resize(cells.size())
+ 	for y: int in range(track.grid_height):
+ 		if _menu_yield_due():
+ 			await get_tree().process_frame
+ 			if not is_inside_tree(): return
+ 			_slice_started = Time.get_ticks_usec()
+-		for x: int in range(track.grid_width):
+-			var kind: int = track.cells[y * track.grid_width + x]
+-			# Object collision footprints are not concrete paving beneath foliage.
+-			if kind == 4 and not object_ground.is_empty() and object_ground[y*track.grid_width+x] == 1: kind = 1
+-			if hide_boundary and _boundary_cell(track,x,y): kind = 1
+-			terrain_kinds[y*track.grid_width+x] = kind
+-			present[kind] = true
+-			var weights := Color(0,0,0,0)
+-			weights[kind % 4] = 1.0
+-			if kind < 4: low.set_pixel(x, y, weights)
+-			else:
+-				high.set_pixel(x, y, weights)
+-				high_present = true
+-	# Four or fewer surface kinds fit the same exact masks into one RGBA sheet.
+-	# Keep all eight kinds on the original path for richer painted documents.
+-	var packed: bool = theme_id in ["winter","desert"] and present.size() <= 4
+-	var slots := Vector4i(-1,-1,-1,-1)
+-	if packed:
+-		var kinds: Array = present.keys()
+-		kinds.sort()
+-		for index: int in range(kinds.size()): slots[index] = int(kinds[index])
+-		low = Image.create(track.grid_width,track.grid_height,false,Image.FORMAT_RGBA8)
+-		for y: int in range(track.grid_height):
+-			if _menu_yield_due():
+-				await get_tree().process_frame
+-				if not is_inside_tree(): return
+-				_slice_started = Time.get_ticks_usec()
+-			for x: int in range(track.grid_width):
+-				var weights := Color(0,0,0,0)
+-				weights[kinds.find(int(terrain_kinds[y*track.grid_width+x]))] = 1.0
+-				low.set_pixel(x,y,weights)
+-		high_present = false
++		for i: int in range(y*track.grid_width,(y+1)*track.grid_width):
++			var kind: int = cells[i]
++			terrain_kinds[i] = kind
++			if low_channel[kind] >= 0: low_pixels[i*4+low_channel[kind]] = 255
++			if kind >= 4: high_pixels[i*4+kind-4] = 255
++	var low := Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_RGBA8,low_pixels)
++	var high := Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_RGBA8,high_pixels)
+ 	var surface := ShaderMaterial.new()
+ 	surface.shader = preload("res://track/storm_terrain.gdshader") if theme_id == "storm" else TERRAIN_SHADER
+ 	if theme_id in ["winter","desert"]: surface.render_priority = 1
+@@ -521,15 +528,20 @@ func _build_terrain(track: NativeTrack) -> void:
+ 	if theme_id == "pine" and present.has(2):
+ 		surface.set_shader_parameter("grass_runoff",true)
+ 		surface.set_shader_parameter("grass_runoff_albedo",GRASS_RUNOFF)
+-	surface.set_shader_parameter("surface_low", ImageTexture.create_from_image(low))
+-	surface.set_shader_parameter("surface_high", ImageTexture.create_from_image(high))
+ 	surface.set_shader_parameter("terrain_high_present",high_present)
+ 	surface.set_shader_parameter("terrain_packed",packed)
+ 	surface.set_shader_parameter("terrain_slots",slots)
+ 	surface.set_shader_parameter("map_texel", Vector2(1.0 / track.grid_width, 1.0 / track.grid_height))
+ 	if uniform_terrain_regions:
+ 		var regions: Dictionary = TerrainUniformRegions.build(terrain_kinds,track.grid_width,track.grid_height,slots if packed else Vector4i(-1,-1,-1,-1))
+-		TerrainUniformRegions.bind(surface,high,regions,high_present)
++		var occupied_channels: int = 0
++		for kind: int in present:
++			if low_channel[kind] >= 0: occupied_channels |= 1 << low_channel[kind]
++			if kind >= 4: occupied_channels |= 1 << kind
++		TerrainUniformRegions.bind(surface,high,regions,high_present,low,occupied_channels)
++	else:
++		surface.set_shader_parameter("surface_low",ImageTexture.create_from_image(low))
++		surface.set_shader_parameter("surface_high",ImageTexture.create_from_image(high))
+ 	for i: int in range(colors.size()):
+ 		# Terrain sand uses the exact same theme tint as the road shoulder.
+ 		surface.set_shader_parameter("color_" + str(i), colors[i].darkened(0.20) if i == 2 else colors[i])
+@@ -783,9 +795,17 @@ func _budget_install(vertices: int) -> bool:
+ 	return true
+ 
+ 
++func _road_mask_uniforms(shader: Shader, bindings: Dictionary) -> Dictionary:
++	if not bindings.has(shader):
++		var names: Dictionary = {}
++		for uniform: Dictionary in shader.get_shader_uniform_list():
++			if uniform.name in [&"map_extent",&"road_mask_texel",&"overlay_mask",&"verge_blend_mask",&"road_mask",&"exclusion"]:
++				names[uniform.name] = true
++		bindings[shader] = names
++	return bindings[shader]
++
+ func _rebind_road_masks(material: ShaderMaterial, track: NativeTrack, textures: Dictionary) -> void:
+-	var names: Dictionary = {}
+-	for uniform: Dictionary in material.shader.get_shader_uniform_list(): names[uniform.name] = true
++	var names: Dictionary = _road_mask_uniforms(material.shader,textures)
+ 	if names.has("map_extent"): material.set_shader_parameter("map_extent",track.half_extent)
+ 	if names.has("road_mask_texel"): material.set_shader_parameter("road_mask_texel",Vector2(1.0/track.grid_width,1.0/track.grid_height))
+ 	if names.has("overlay_mask"):
+@@ -812,9 +832,11 @@ func refresh_editor_road_masks(track: NativeTrack) -> void:
+ 		if source == null: continue
+ 		var id: int = source.get_instance_id()
+ 		if not rebound.has(id):
+-			var material: ShaderMaterial = source.duplicate()
+-			_rebind_road_masks(material,track,textures)
+-			rebound[id] = material
++			rebound[id] = source
++			if source.shader != null and not _road_mask_uniforms(source.shader,textures).is_empty():
++				var material: ShaderMaterial = source.duplicate()
++				_rebind_road_masks(material,track,textures)
++				rebound[id] = material
+ 		node.material_override = rebound[id]
+ 
+ func _restore_road_meshes(key: Array, geometry_key: String = "", target: NativeTrack = null) -> bool:
+@@ -1087,8 +1109,13 @@ func _authored_barrier_cells(track: NativeTrack) -> PackedByteArray:
+ 		# is presented as open terrain rather than a walled enclosure.
+ 		mask.resize(track.cells.size())
+ 		for y: int in range(track.grid_height):
+-			for x: int in range(track.grid_width):
+-				if _boundary_cell(track,x,y): mask[y*track.grid_width+x] = 1
++			var row: int = y*track.grid_width
++			if y < 2 or y >= track.grid_height-2:
++				for x: int in range(track.grid_width): mask[row+x] = 1
++			else:
++				for x: int in range(mini(2,track.grid_width)):
++					mask[row+x] = 1
++					mask[row+track.grid_width-1-x] = 1
+ 	for object: Dictionary in track.metadata.get("creator_document",{}).get("objects",[])+track.metadata.get("scenery_objects",[]):
+ 		if object.kind == "gravel_trap" or CreatorCatalog.family(object.kind).is_empty() or object.kind in CreatorCatalog.DECORATIVE or object.kind in CreatorCatalog.SOFT: continue
+ 		if mask.is_empty(): mask.resize(track.cells.size())
+@@ -1100,6 +1127,19 @@ func _authored_barrier_cells(track: NativeTrack) -> PackedByteArray:
+ 				if CreatorObjects.solid_contains(object,point): mask[y*track.grid_width+x] = 1
+ 	return mask
+ 
++func _terrain_cells(track: NativeTrack) -> PackedInt32Array:
++	# Only masked cells can differ from collision. Keep the driving grid intact.
++	var mask: PackedByteArray = _authored_barrier_cells(track)
++	if mask.is_empty(): return track.cells
++	var cells: PackedInt32Array = track.cells.duplicate()
++	var hide_boundary: bool = _hide_creator_boundary(track)
++	var index: int = mask.find(1)
++	while index >= 0:
++		if cells[index] == 4 or (hide_boundary and _boundary_cell(track,index%track.grid_width,index/track.grid_width)):
++			cells[index] = 1
++		index = mask.find(1,index+1)
++	return cells
++
+ 
+ func _hide_creator_boundary(track: NativeTrack) -> bool:
+ 	var document: Dictionary = track.metadata.get("creator_document",{})
+diff --git a/game/track/road_edges.gd b/game/track/road_edges.gd
+index 704be205b200d4c5c1e895a2c69a574b2f7e8e31..4ae53a71e465591499ee55cc919e93d5d7dd8d02 100644
+--- a/game/track/road_edges.gd
++++ b/game/track/road_edges.gd
+@@ -2,6 +2,8 @@ class_name RoadEdges
+ extends RefCounted
+ ## Pure road-edge construction shared by contact geometry and rendering.
+ 
++const MIN_BEND_SQUARED: float = 0.0001
++
+ static func section_contours(pieces: Array, index: int, margin: float = 0.0, topology: Dictionary = {}) -> Array[PackedVector2Array]:
+ 	if topology.is_empty(): topology = RoadPieces.prepare_endpoints(pieces)
+ 	if pieces[index].kind != "spline": return [_trim_join_outline(RoadPieces.section_outline(pieces,index,margin,topology),_join_cuts(pieces,index,topology))]
+@@ -131,6 +133,15 @@ static func _edge_miter(polygon: PackedVector2Array, index: int, area: float = N
+ 	return normal / maxf(absf(normal.dot(after)),0.5)
+ 
+ 
++static func _inward_turn(points: PackedVector2Array, index: int) -> Vector2:
++	return (points[index+1]-points[index]).normalized()-(points[index]-points[index-1]).normalized()
++
++static func has_kerb_bend(points: PackedVector2Array) -> bool:
++	# No probe can select an inside kerb unless an interior sample turns.
++	for i: int in range(1,points.size()-1):
++		if _inward_turn(points,i).length_squared() >= MIN_BEND_SQUARED: return true
++	return false
++
+ static func _inner_bend_distance(point: Vector2, points: PackedVector2Array) -> float:
+ 	# Curbs only on the inside of locally curved sections, never straight ends.
+ 	var nearest: int = 0
+@@ -145,10 +156,33 @@ static func _inner_bend_distance(point: Vector2, points: PackedVector2Array) ->
+ 			nearest = i
+ 			nearest_distance = distance
+ 	if nearest == 0 or nearest == points.size()-1: return -1.0
+-	var inward: Vector2 = (points[nearest+1]-points[nearest]).normalized()-(points[nearest]-points[nearest-1]).normalized()
+-	if inward.length_squared() < 0.0001 or (point-points[nearest]).dot(inward) <= 0.0: return -1.0
++	var inward: Vector2 = _inward_turn(points,nearest)
++	if inward.length_squared() < MIN_BEND_SQUARED or (point-points[nearest]).dot(inward) <= 0.0: return -1.0
+ 	return nearest_distance
+ 
++static func nearby_outlines(contours: Array[PackedVector2Array], index: int, outlines: Array[Dictionary]) -> Array[Dictionary]:
++	# Every exposure probe lies within 0.425 m of the sampled contours.
++	# Keep intersecting holes and solids in their original document order.
++	var result: Array[Dictionary] = []
++	var bounds := Rect2()
++	var started: bool = false
++	for polygon: PackedVector2Array in contours:
++		if polygon.is_empty(): continue
++		if not started:
++			bounds = Rect2(polygon[0],Vector2.ZERO)
++			started = true
++		for point: Vector2 in polygon: bounds = bounds.expand(point)
++	bounds = bounds.grow(0.5)
++	for outline: Dictionary in outlines:
++		if outline.index != index and bounds.intersects(outline.bounds,true): result.append(outline)
++	return result
++
++static func kerb_exposed(p: Vector2, q: Vector2, midpoint: Vector2, polygon: PackedVector2Array, hole: bool, index: int, neighbours: Array[Dictionary], pieces: Array, topology: Dictionary) -> bool:
++	if neighbours.is_empty(): return true
++	var outward: Vector2 = (q-p).normalized().orthogonal()*0.425
++	if Geometry2D.is_point_in_polygon(midpoint+outward,polygon) != hole: outward = -outward
++	return _road_edge_exposed(midpoint+outward,index,neighbours,pieces,topology)
++
+ 
+ static func _road_edge_exposed(point: Vector2, index: int, outlines: Array[Dictionary], pieces: Array = [], topology: Dictionary = {}) -> bool:
+ 	if not pieces.is_empty() and topology.is_empty(): topology = RoadPieces.prepare_endpoints(pieces)
+diff --git a/game/track/road_kerbs.gd b/game/track/road_kerbs.gd
+index b11efd299444da2d94f9477dd8d9bd34eedadce0..9889710cfe29e0c8002026cef6f6d27cac453011 100644
+--- a/game/track/road_kerbs.gd
++++ b/game/track/road_kerbs.gd
+@@ -113,10 +113,13 @@ static func creator_segments(document: Dictionary, selected_kind: String = "", p
+ 		if not selected_kind.is_empty() and pieces[index].kind != selected_kind: continue
+ 		if _cancelled(cancelled): return []
+ 		var points: PackedVector2Array = RoadPieces.samples(pieces[index])
++		var spline: bool = pieces[index].kind == "spline"
++		if not spline and not RoadEdges.has_kerb_bend(points): continue
+ 		var cuts: Array[Dictionary] = RoadEdges._join_cuts(pieces,index,topology)
+ 		var border_contours: Array[PackedVector2Array] = RoadEdges.presentation_contours(pieces,index,-0.20,topology) if presentation else RoadEdges.section_contours(pieces,index,-0.20,topology)
++		var neighbours: Array[Dictionary] = RoadEdges.nearby_outlines(border_contours,index,outlines)
+ 		for polygon: PackedVector2Array in border_contours:
+-			var hole: bool = pieces[index].kind == "spline" and Geometry2D.is_polygon_clockwise(polygon)
++			var hole: bool = spline and Geometry2D.is_polygon_clockwise(polygon)
+ 			var distance: float = 0.0
+ 			for edge: int in range(polygon.size()):
+ 				if edge % 32 == 0 and _cancelled(cancelled): return []
+@@ -126,9 +129,10 @@ static func creator_segments(document: Dictionary, selected_kind: String = "", p
+ 				var na: Vector2 = RoadEdges._roadside_miter(polygon,edge,cuts,presentation)
+ 				var nb: Vector2 = RoadEdges._roadside_miter(polygon,(edge+1)%polygon.size(),cuts,presentation)
+ 				if hole: na = -na; nb = -nb
+-				if pieces[index].kind == "spline":
++				if spline:
+ 					na = SplineBorders.kerb_normal(polygon,edge,na)
+ 					nb = SplineBorders.kerb_normal(polygon,(edge+1)%polygon.size(),nb)
++				var eligible: bool = not RoadEdges._on_join_plane(a,b,cuts) and (not spline or SplineBorders.curved_edge(polygon,edge,points))
+ 				var steps: int = maxi(1,ceili(a.distance_to(b)/0.20))
+ 				for step: int in range(steps):
+ 					if step % 32 == 0 and _cancelled(cancelled): return []
+@@ -138,13 +142,11 @@ static func creator_segments(document: Dictionary, selected_kind: String = "", p
+ 					var nq: Vector2 = na.lerp(nb,float(step+1)/steps)
+ 					var start: float = distance
+ 					distance += (p+np*0.375).distance_to(q+nq*0.375)
++					if not eligible: continue
+ 					var midpoint: Vector2 = (p+q)*0.5
+-					var outward: Vector2 = (q-p).normalized().orthogonal()*0.425
+-					if Geometry2D.is_point_in_polygon(midpoint+outward,polygon) != hole: outward = -outward
+-					if not RoadEdges._road_edge_exposed(midpoint+outward,index,outlines,pieces,topology): continue
+-					var curved: bool = SplineBorders.curved_edge(polygon,edge,points) if pieces[index].kind == "spline" else RoadEdges._inner_bend_distance(midpoint,points) >= 0.0
+-					if not RoadEdges._on_join_plane(a,b,cuts) and curved:
+-						result.append({"a":p,"b":q,"outer_a":p+np*0.75,"outer_b":q+nq*0.75,"start":start,"end":distance,"piece":index})
++					if not spline and RoadEdges._inner_bend_distance(midpoint,points) < 0.0: continue
++					if not RoadEdges.kerb_exposed(p,q,midpoint,polygon,hole,index,neighbours,pieces,topology): continue
++					result.append({"a":p,"b":q,"outer_a":p+np*0.75,"outer_b":q+nq*0.75,"start":start,"end":distance,"piece":index})
+ 	return result
+ 
+ 
+diff --git a/game/track/terrain_uniform_regions.gd b/game/track/terrain_uniform_regions.gd
+index 2aaa3908847159d584a8db69ec05144ed1e8caec..ff7169d5243cf8b13b41d81c882e00f12a4f8f1c 100644
+--- a/game/track/terrain_uniform_regions.gd
++++ b/game/track/terrain_uniform_regions.gd
+@@ -38,21 +38,26 @@ static func build(kinds: PackedByteArray, width: int, height: int, slots: Vector
+ 			y = end
+ 	return {"image":Image.create_from_data(width,height,false,Image.FORMAT_R8,codes),"eligible":eligible,"cells":kinds.size()}
+ 
+-static func bind(material: ShaderMaterial, high: Image, regions: Dictionary, high_present: bool) -> void:
++static func bind(material: ShaderMaterial, high: Image, regions: Dictionary, _high_present: bool, low: Image = null, occupied_channels: int = -1) -> void:
+ 	# Reuse an entirely absent weight channel. Every active weight byte and
+ 	# its sampler coordinates/filtering remain untouched, including boundaries.
+-	var low: Image = (material.get_shader_parameter("surface_low") as Texture2D).get_image()
++	var upload_both: bool = low != null
+ 	var chosen: Image
+ 	var channel: int = -1
+ 	var in_low: bool = false
+-	for candidate: Image in [high,low]:
+-		var bytes: PackedByteArray = candidate.get_data()
+-		var used: Array[bool] = [false,false,false,false]
+-		for index: int in range(0,bytes.size(),4):
+-			for component: int in range(4):
+-				if bytes[index+component] != 0: used[component] = true
++	for bank: int in [1,0]:
++		var candidate: Image = high if bank == 1 else low
++		if candidate == null: candidate = (material.get_shader_parameter("surface_low") as Texture2D).get_image()
++		var used: int = (occupied_channels >> (4*bank)) & 15
++		if occupied_channels < 0:
++			used = 0
++			var bytes: PackedByteArray = candidate.get_data()
++			for index: int in range(0,bytes.size(),4):
++				for component: int in range(4):
++					if bytes[index+component] != 0: used |= 1 << component
++				if used == 15: break
+ 		for component: int in range(3,-1,-1):
+-			if not used[component]: channel = component; break
++			if not (used & (1 << component)): channel = component; break
+ 		if channel >= 0:
+ 			chosen = candidate
+ 			break
+@@ -62,7 +67,12 @@ static func bind(material: ShaderMaterial, high: Image, regions: Dictionary, hig
+ 		var codes: PackedByteArray = regions.image.get_data()
+ 		for index: int in range(codes.size()): bytes[index*4+channel] = 255 if codes[index] != 0 else 0
+ 		var image := Image.create_from_data(chosen.get_width(),chosen.get_height(),false,Image.FORMAT_RGBA8,bytes)
+-		material.set_shader_parameter("surface_low" if in_low else "surface_high",ImageTexture.create_from_image(image))
++		if in_low: low = image
++		else: high = image
++	if upload_both or (channel >= 0 and in_low):
++		material.set_shader_parameter("surface_low",ImageTexture.create_from_image(low))
++	if upload_both or (channel >= 0 and not in_low):
++		material.set_shader_parameter("surface_high",ImageTexture.create_from_image(high))
+ 	material.set_shader_parameter("terrain_uniform_enabled",channel >= 0)
+ 	material.set_shader_parameter("terrain_region_channel",channel)
+ 	material.set_shader_parameter("terrain_region_low",in_low)
+diff --git a/game/track/visual_road_join.gd b/game/track/visual_road_join.gd
+index 8f91ad41fe6c991984de7dad20f6bae51315e2a7..f56633294776212ec190e6d7db9c58f39ffc3676 100644
+--- a/game/track/visual_road_join.gd
++++ b/game/track/visual_road_join.gd
+@@ -237,6 +237,8 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
+ 	for index: int in range(pieces.size()):
+ 		if yield_budget.is_valid() and not await yield_budget.call(): return []
+ 		if pieces[index].kind in ["bridge","spline"]: continue
++		var points: PackedVector2Array = RoadPieces.samples(pieces[index])
++		if not RoadEdges.has_kerb_bend(points): continue
+ 		var shape: Dictionary = build(pieces,index,-0.2,topology)
+ 		var cache_key: String = ""
+ 		if section_cache != null:
+@@ -252,7 +254,7 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
+ 				continue
+ 		var first_segment: int = segments.size()
+ 		var cuts: Array[Dictionary] = shape.cuts
+-		var points: PackedVector2Array = RoadPieces.samples(pieces[index])
++		var nearby: Array[Dictionary] = RoadEdges.nearby_outlines(shape.contours,index,outlines)
+ 		for polygon: PackedVector2Array in shape.contours:
+ 			var hole: bool = shape.swept and Geometry2D.is_polygon_clockwise(polygon)
+ 			var distance: float = 0
+@@ -267,6 +269,7 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
+ 				if shape.swept:
+ 					na = SplineBorders.kerb_normal(polygon,edge,na)
+ 					nb = SplineBorders.kerb_normal(polygon,(edge+1)%polygon.size(),nb)
++				var join_plane: bool = RoadEdges._on_join_plane(a,b,cuts)
+ 				var steps: int = maxi(1,ceili(a.distance_to(b)/0.2))
+ 				for step: int in range(steps):
+ 					var p: Vector2 = a.lerp(b,float(step)/steps)
+@@ -275,12 +278,10 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
+ 					var nq: Vector2 = na.lerp(nb,float(step+1)/steps)
+ 					var start: float = distance
+ 					distance += (p+np*0.375).distance_to(q+nq*0.375)
++					if join_plane: continue
+ 					var middle: Vector2 = (p+q)*0.5
+-					var outward: Vector2 = (q-p).normalized().orthogonal()*0.425
+-					if Geometry2D.is_point_in_polygon(middle+outward,polygon) != hole: outward = -outward
+-					if not RoadEdges._road_edge_exposed(middle+outward,index,outlines,pieces,topology): continue
+-					var curved: bool = RoadEdges._inner_bend_distance(middle,points) >= 0
+-					if RoadEdges._on_join_plane(a,b,cuts) or not curved: continue
++					if RoadEdges._inner_bend_distance(middle,points) < 0: continue
++					if not RoadEdges.kerb_exposed(p,q,middle,polygon,hole,index,nearby,pieces,topology): continue
+ 					segments.append({"a":p,"b":q,"outer_a":p+np*0.75,"outer_b":q+nq*0.75,"start":start,"end":distance,"piece":index})
+ 		if section_cache != null: section_cache.write(cache_key,segments.slice(first_segment))
+ 	# Splines keep exactly the same swept contours, curvature classification
+diff --git a/scripts/benchmark_editor_edits.py b/scripts/benchmark_editor_edits.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..68ca1434ed552f449b1fcd01dda9896008849d0f
+--- /dev/null
++++ b/scripts/benchmark_editor_edits.py
+@@ -0,0 +1,78 @@
++"""Compare edit-to-presentation and recovery time in two imported Godot projects."""
++import argparse
++import json
++import os
++from pathlib import Path
++import statistics
++import subprocess
++import tempfile
++
++
++ROOT = Path(__file__).resolve().parents[1]
++PROBE = ROOT / "game/tests/profile_editor_edit_cycle.gd"
++EDITS = ("road", "paint", "undo_paint", "redo_paint", "prop")
++
++
++def measure(engine, project, renderer, fixture, captures):
++    with tempfile.TemporaryDirectory(prefix="editor-edit-") as directory:
++        env = dict(os.environ, APPDATA=directory, LOCALAPPDATA=directory,
++                   XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory, BMT_API_URL="", BMT_DEV_AUTH_KEY="",
++                   BMT_EDITOR_PROFILE_IMAGES=str(captures) if captures else "")
++        command = [engine, "--path", str(project), "--rendering-method", renderer, "--script", str(PROBE)]
++        if fixture == "saved":
++            command.extend(["--", "--saved-circuit"])
++        run = subprocess.run(command, env=env, text=True, encoding="utf-8", errors="replace",
++                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=320)
++        lines = run.stdout.splitlines()
++        steps = [json.loads(line.removeprefix("EDIT_STEP ")) for line in lines if line.startswith("EDIT_STEP ")]
++        if (run.returncode or any("ERROR:" in line or line.startswith("FAIL:") for line in lines)
++                or [step["action"] for step in steps] != ["open", *EDITS]
++                or not any(line.startswith("EDIT_CYCLE ") for line in lines)):
++            raise RuntimeError(run.stdout)
++        return steps
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--godot", required=True)
++    parser.add_argument("--baseline", type=Path, required=True)
++    parser.add_argument("--candidate", type=Path, required=True)
++    parser.add_argument("--result", type=Path, required=True)
++    parser.add_argument("--samples", type=int, default=3)
++    parser.add_argument("--renderers", nargs="+", choices=["gl_compatibility", "mobile"], default=["gl_compatibility", "mobile"])
++    parser.add_argument("--fixtures", nargs="+", choices=["dense", "saved"], default=["dense", "saved"])
++    parser.add_argument("--captures", type=Path, help="Save the first matched set of viewport PNGs")
++    args = parser.parse_args()
++    if args.samples < 1:
++        parser.error("--samples must be positive")
++    pinned = (ROOT / "godot-version.txt").read_text().strip()
++    if subprocess.check_output([args.godot, "--version"], text=True).strip() != pinned:
++        parser.error(f"Use the pinned engine {pinned}")
++    projects = {"before": args.baseline.resolve(), "after": args.candidate.resolve()}
++    rows = []
++    args.result.parent.mkdir(parents=True, exist_ok=True)
++    for fixture in args.fixtures:
++        for number in range(args.samples):
++            for index, renderer in enumerate(args.renderers):
++                order = list(projects)
++                if (number + index) % 2:
++                    order.reverse()
++                for version in order:
++                    label = f"{fixture}-{version}-{renderer}-{number+1}"
++                    captures = (args.captures / label).resolve() if number == 0 and args.captures else None
++                    steps = measure(args.godot, projects[version], renderer, fixture, captures)
++                    total = sum(step["ready_ms"] for step in steps if step["action"] in EDITS)
++                    rows.append(dict(fixture=fixture, renderer=renderer, version=version, sample=number+1,
++                                     edit_total_ms=total, steps=steps))
++                    temporary = args.result.with_name(args.result.name + ".tmp")
++                    temporary.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
++                    os.replace(temporary, args.result)
++                    print(f"{label} {total:.0f} ms for five edits", flush=True)
++        for renderer in args.renderers:
++            medians = {version: statistics.median(row["edit_total_ms"] for row in rows if row["version"] == version
++                       and row["fixture"] == fixture and row["renderer"] == renderer) for version in projects}
++            print(f"{fixture} {renderer} {1 - medians['after']/medians['before']:.1%} less time", flush=True)
++
++
++if __name__ == "__main__":
++    main()

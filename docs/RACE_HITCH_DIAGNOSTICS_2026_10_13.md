@@ -181,3 +181,32 @@ Evidence/checkpoint is under `docs/evidence/desert-hitch-recurrence-2026-10-13/`
 ## Bridge first-use follow-up, 2026-10-14
 
 The 330 ms Pine/Silmukka recurrence was preserved with preparation already active. Further isolated bridge rendering reproduced a 105 ms original first draw and a 998 ms first draw of a new diagnostic road-shader variant; preparing actual offscreen bridges moves the first-use work under the loading cover. Production shaders remain unchanged, with exact restored pixels/state on both PC renderers and finer every-render bridge logging. This does not establish the original native call or explain bridge-free Desert events. See [the full investigation](BRIDGE_RENDER_HITCH_2026_10_14.md) for commands, paired captures, validation, checkpoint and restart/device acceptance.
+
+## PC grass tracks and the first lap, 2026-11-22
+
+Two saved driving stalls were matched to route stations on the shipped grass tracks. The 174 ms frame on *Over and under* was approximately 40 m before the finish line. The 245 ms frame on *To the trees* was approximately 229 m before it. These captures predate lap-number logging. The cause of the full pauses remains open.
+
+An offline Windows App probe ran the normal countdown, driving simulation, grass ambience and HUD on Compatibility at 1280 × 720. On *Ellipse*, the first crossing took 8.85 ms before the changes and 8.77 ms afterwards. The second crossing took 8.16 and 8.37 ms respectively. On *Over and under*, a faster automated driver crossed for the first time in 8.62 ms. These runs did not reproduce a pause at the line.
+
+| Measured main-thread work | Before | After |
+|---|---:|---:|
+| First visibility update with 1,024 tyre marks | 1.40 ms | 0.39 ms |
+| Finish a 512-mark page | 0.048 ms | 0.005 ms |
+| Submit a hitch log containing one recorded event | 2.04 ms | 0.33 ms |
+| Submit a hitch log containing eight recorded events | 15.28 ms | 0.26 ms |
+
+The first two rows are medians across 25 headless Windows repetitions using the production mark emitter. The log rows are medians across seven submissions using frames from a real capture, repeated to exercise the eight-event limit. They measure the cost of the call on the race thread.
+
+LLS02 spreads tyre-mark encoding and visibility bounds across the frames that emit them in `skid_trails.gd` and `trail_visibility.gd`. RH02–RH03 move hitch-log formatting into the existing writer in `race_hitch_monitor.gd`. New captures include the completed lap count. During active driving, a frame of at least 50 ms also qualifies if it takes at least three times as long as the previous frame. The existing 100 ms trigger still covers longer stalls.
+
+Checks used pinned Godot 4.7.2 with disposable profiles and the following script arguments.
+
+| Godot arguments after `--path game` | Outcome |
+|---|---|
+| `--rendering-method gl_compatibility --script res://tests/test_later_lap_trails.gd` | 1,795 checks passed, including identical rendered tyre marks |
+| `--rendering-method mobile --rendering-driver vulkan --script res://tests/test_later_lap_trails.gd` | 1,795 checks passed |
+| `--headless --script res://tests/test_race_hitch_monitor.gd` and the Compatibility equivalent | 51 checks passed in each run |
+| `--headless --script res://tests/test_driving.gd` | 72 checks passed |
+| `--headless --script res://tests/test_gameplay_f13_f16_f19_f24.gd` | One Kart comparison with the frozen simulation failed at tick 1. Its physics-only test reproduced the failure in isolation. All eight compact-monitor checks passed in isolation. |
+
+The first monitor test run exposed a full render inventory in its synthetic bridge fixture. The fixture now registers the bridge before startup inventory collection. The inventory cap and assertions still apply. Physical Android testing was outside this PC investigation. Confirmation of the intermittent stall during player driving remains open.

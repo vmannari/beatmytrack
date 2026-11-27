@@ -1,0 +1,94 @@
+extends SceneTree
+## Review fixture: current native renderer, ordinary camera, no owner data.
+var output: String = OS.get_environment("BMT_NIGHT_STUDY_OUT")
+func _initialize() -> void:
+	run.call_deferred()
+
+func run() -> void:
+	root.size = Vector2i(1280,720)
+	DirAccess.make_dir_recursive_absolute(output)
+	for biome: String in ["night_city"]:
+		var track: NativeTrack
+		if biome in ["ellipse", "storm_timber"]:
+			track = NativeTrack.read("res://resources/tracks/" + biome + ".json")
+		else:
+			var document: Dictionary = TrackDocument.create_blank()
+			document.theme = biome
+			var position := Vector2(-42, -12)
+			var heading: float = 0.0
+			for kind: String in ["straight", "hairpin", "straight", "hairpin"]:
+				var piece: Dictionary = RoadPieces.create(kind, position, heading)
+				piece.length = 44.0 if kind == "straight" else 0.0
+				piece.radius = 12.0
+				piece.width = 10.0
+				document.pieces.append(piece)
+				var pose: Dictionary = RoadPieces.end_pose(piece)
+				position = pose.position
+				heading = pose.heading
+			document = RoadPieces.route_from_pieces(document).document
+			document.start_line = {"position": [-20.0, -12.0], "heading": 0.0}
+			document = JSON.parse_string(JSON.stringify(document))
+			track = TrackCompiler.compile(document)
+		assert(track != null)
+		var race: Node = load("res://core/game.tscn").instantiate()
+		race.initial_track = track
+		race.production_mode = true
+		root.add_child(race)
+		while not race.preparation_complete: await process_frame
+		race.set_physics_process(false)
+		race.set_process(false)
+		race.paused = true
+		var deadline: int = Time.get_ticks_msec() + 45000
+		while not race.car.model_ready and Time.get_ticks_msec() < deadline:
+			await process_frame
+		assert(race.car.model_ready)
+		race.countdown_ticks = 0
+		race.race_cues.hide()
+		race._process(0.0)
+		var point: Vector2 = track.spawn
+		var direction: float = track.spawn_heading
+		if biome not in ["ellipse", "storm_timber"]:
+			var at: int = track.nearest_route(Vector2(12.8, -5.2))
+			point = track.route[at]
+			var delta: Vector2 = track.route[(at + 1) % track.route.size()] - point
+			direction = atan2(delta.x, delta.y)
+		race.sim.state.position = point
+		race.sim.state.heading = direction
+		race.previous_position = point
+		race.previous_heading = direction
+		race._process(0.0)
+		race.camera.follow(point, Vector2.ZERO, direction, 0.0, true)
+		root.scaling_3d_scale = 0.55
+		race.hud.hide()
+		for paint: String in ["stock", "charcoal"]:
+			if paint == "charcoal":
+				var livery: Dictionary = race.car.livery.duplicate(true)
+				for slot: String in ["body","accent"]: livery.colors[slot] = "292c36"
+				race.car.apply_livery(livery)
+			for approach: int in [0,1]:
+				var offset: int = 0 if approach == 0 else 13
+				var at: int = (track.nearest_route(Vector2(12.8,-5.2)) + offset) % track.route.size()
+				point = track.route[at]
+				var delta: Vector2 = track.route[(at + 1) % track.route.size()] - point
+				direction = atan2(delta.x,delta.y)
+				race.sim.state.position = point
+				race.sim.state.heading = direction
+				race.previous_position = point
+				race.previous_heading = direction
+				race._present_frame(0.0)
+				race.camera.follow(point,Vector2.ZERO,direction,0.0,true)
+				for key: String in ["current","final","feather"]:
+					TrackTheme.apply_lighting("night_city",race.biome_environment,race.biome_light)
+					if key == "current":
+						race.biome_environment.ambient_light_color = Color({"current":"7288b0","silver":"8e9ebd","slate":"95a9c3"}[key])
+						race.biome_light.light_color = Color({"current":"8299cc","silver":"cad7ef","slate":"d7e2f1"}[key])
+						race.biome_light.rotation_degrees = Vector3(-58,-35,0)
+					race.car.road_headlight.spot_angle_attenuation = 0.55 if key == "feather" else 1.2
+					for f: int in range(4): await RenderingServer.frame_post_draw
+					var shot: Image = root.get_texture().get_image()
+					assert(shot.save_png(output.path_join("%s-%d-%s.png" % [paint,approach,key]))==OK)
+		race.queue_free()
+		await process_frame
+	await create_timer(0.5).timeout
+	print("NIGHT_STUDY_COMPLETE")
+	quit()

@@ -1,3 +1,75 @@
+<!-- RACE-LOADING-20261126 -->
+## Faster loading across the 32 shipped tracks (2026-11-26)
+
+Median Race-button-to-countdown time fell from 610 to 322 ms on Compatibility and from 1,176 to 409 ms on desktop Vulkan. Total loading time across all 32 tracks fell 27.1% and 49.3% respectively. Native first laps in Night City and Pine created zero new draw pipelines. Physical Android timing remains open. [Catalog, fresh launches and verification](docs/RACE_LOADING_2026_11_26.md).
+<!-- /RACE-LOADING-20261126 -->
+
+<!-- SIGN-IN-INPUT-20261126 -->
+## Faster first sign-in input on both desktop renderers (2026-11-26)
+
+Seventeen of 18 fresh-profile launches accepted a real first click within two seconds. Compatibility improved from 4.21 to 1.45 seconds and Vulkan from 4.83 to 1.53 seconds at the median. English and Finnish sign-in screens matched pixel for pixel. Contended driver launches can exceed the target. Physical Android timing remains unmeasured. [Timings, matched views and verification](docs/SIGN_IN_STARTUP_2026_11_26.md).
+<!-- /SIGN-IN-INPUT-20261126 -->
+
+<!-- MENU-PERFORMANCE-20261126 -->
+## Faster sign-in and Garage car selection (2026-11-26)
+
+On desktop Compatibility, the first interactive sign-in fell from 14.31 to 5.22 seconds. The largest frame during car selection fell by 62–96% across all six cars. The full cold route through Guest to the live Garage fell from 14.93 to 10.54 seconds. Native comparisons cover sign-in and the original workshop. Physical Android performance remains unmeasured. [Measurements, matched views and verification](docs/MENU_PERFORMANCE_2026_11_26.md).
+<!-- /MENU-PERFORMANCE-20261126 -->
+
+<!-- BIOME-BRIDGES-20261123 -->
+## Five original biome bridges (2026-11-23)
+
+Grass/Pine timber, Desert sandstone, Night City stays, Winter A-frames and Storm steel arches each have their own approach and deck structure. Older spans inherit the biome design, and Basic remains a selectable style. All 32 shipped tracks were rebuilt. Physical Android testing remains open. [Gallery, geometry and verification](docs/BIOME_BRIDGES_2026_11_23.md).
+<!-- /BIOME-BRIDGES-20261123 -->
+
+<!-- ROCK-POLISH-20261123 -->
+## Refined rocks and cliffs (2026-11-23)
+
+Five closed stone sculpts serve the editor and race. Winter snow follows the upper faces, and roadside boulders sit against a continuous verge. All five earlier models reproduced the open-edge defect. [Matched views and verification](docs/ROCK_POLISH_2026_11_23.md).
+<!-- /ROCK-POLISH-20261123 -->
+
+<!-- ENVIRONMENT-ART-20261123 -->
+## Editor foliage, rocks and bridges (2026-11-23)
+
+Eleven nature props and all six bridge styles have new artwork. Native editor checks cover placement, undo, redo and saved bridge styles. All 32 shipped tracks were rebuilt and verified. Physical Android performance remains unmeasured. [Galleries, geometry costs and test results](docs/ENVIRONMENT_ART_2026_11_23.md).
+<!-- /ENVIRONMENT-ART-20261123 -->
+
+<!-- RALLY-COACHWORK-20261122 -->
+## Rally windows and bodywork (2026-11-22)
+
+The three-door Rally now has six laminated panes, satin window trim, fitted wipers and a pressed shoulder that rises into the rear arches. The stock Garage and race model uses 18,708 triangles. [Matched views, costs and verification](docs/RALLY_COACHWORK.md).
+<!-- /RALLY-COACHWORK-20261122 -->
+
+<!-- SUPER-RALLY-COACHWORK-20261122 -->
+## Super Rally windows and bodywork (2026-11-22)
+
+Six fitted panes use Volt’s glass treatment on the two-door Super Rally. A continuous shoulder and recessed lower door reshape the side reflections. The stock car now uses 26,352 triangles in the Garage and race. Both desktop renderers passed, and all 24 native meshes reproduced exactly. [Matched views and verification](docs/SUPER_RALLY_COACHWORK.md).
+<!-- /SUPER-RALLY-COACHWORK-20261122 -->
+
+<!-- BRIDGE-STYLES-20261122 -->
+## Selectable bridge structures (2026-11-22)
+
+Existing bridges use Basic. New placements start with the biome's design, and the road toolbar offers all six styles on each span. Native editor checks cover preview selection, placement, visible structure changes, undo, redo and draft reload. [Gallery, picker and verification](docs/BRIDGE_STYLES_2026_11_22.md).
+<!-- /BRIDGE-STYLES-20261122 -->
+
+<!-- BRIDGE-APPROACHES-20261122 -->
+## Smoother bridge approaches and refined rails (2026-11-22)
+
+The ramps follow the adjoining road cuts, carry the surface finish through the join and meet the road at its height. The angled Underpass fixture loses its visible triangular gap. Fitted steel rails and a continuous concrete fascia keep one structural surface. Five biomes were captured on both desktop renderers, and all 32 shipped scenes were rebaked. Physical Android testing remains open. [Comparisons and verification](docs/BRIDGE_APPROACHES_2026_11_22.md).
+<!-- /BRIDGE-APPROACHES-20261122 -->
+
+<!-- MENU-FRAME-CONTINUITY-20261122 -->
+## Garage and race-menu frame pacing (2026-11-22)
+
+Garage prepares the selected workshop and its reflections under the restoring screen. Race-mode switches retain the page controls and scroll state, and the first Weekly Rivalry entry prepares its standings and equipped cars before they enter view. Native checks measure each frame during travel, rapid reversals, and the time to a fully interactive workshop. [Frame measurements and verification](docs/MENU_FRAME_CONTINUITY_2026_11_22.md).
+<!-- /MENU-FRAME-CONTINUITY-20261122 -->
+
+<!-- MENU-TRANSITIONS-20261122 -->
+## Menu navigation starts on the first frame (2026-11-22)
+
+Settings, Profile, Track of the Day and Challenges begin moving in 2 to 5 ms in the two desktop renderers. Drafts opens its browser without loading the track editor. The live Garage pauses its camera and reflections when another page takes over. The prepared workshop opens in 114 to 124 ms. Physical Android timings remain unmeasured. [Measurements, first frames and verification](docs/MENU_TRANSITIONS_2026_11_22.md).
+<!-- /MENU-TRANSITIONS-20261122 -->
+
 <!-- GARAGE-ENTRY-20261121 -->
 ## Faster full-quality Garage entry (2026-11-21)
 

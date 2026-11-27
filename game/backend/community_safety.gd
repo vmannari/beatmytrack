@@ -37,7 +37,7 @@ func identity_changed() -> void:
 func _save() -> bool:
 	var path: String = _path()
 	if path.is_empty(): return true # In-memory standalone adapters.
-	return preload("res://backend/cloud_tracks.gd")._write_file(path,{"blocked":blocked,"pending_blocks":pending_blocks,"pending_reports":pending_reports})
+	return preload("res://backend/atomic_json.gd").write(ProjectSettings.globalize_path(path).simplify_path(),{"blocked":blocked,"pending_blocks":pending_blocks,"pending_reports":pending_reports})
 
 func is_blocked(id: String) -> bool:
 	return not id.is_empty() and blocked.has(id)
@@ -99,7 +99,7 @@ func report(body: Dictionary) -> Dictionary:
 	if not pending_reports.has(key):
 		if pending_reports.size() >= 20: return client._failure("Retry your saved reports before adding more.")
 		var saved: Dictionary = body.duplicate(true)
-		saved.command_id = preload("res://backend/product_telemetry.gd").uuid()
+		saved.command_id = load("res://backend/product_telemetry.gd").uuid()
 		pending_reports[key] = saved
 		if not _save():
 			pending_reports.erase(key)

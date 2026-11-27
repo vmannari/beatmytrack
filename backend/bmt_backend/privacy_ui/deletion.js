@@ -45,7 +45,7 @@
     const popup = window.open('about:blank', '_blank');
     try {
       if (!popup) throw new Error('Allow the verification window, then retry.');
-      const start = await post('/v1/auth/google/browser/start', {});
+      const start = await post('/v1/auth/google/browser/start', {purpose: 'delete_account'});
       token = start.poll_token; operation = crypto.randomUUID();
       const target = new URL(start.browser_url, location.origin);
       if (target.origin !== location.origin || target.pathname !== '/v1/auth/google/browser') throw new Error('Verification address is unavailable.');

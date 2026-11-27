@@ -21,6 +21,7 @@ x-runtime: &runtime
       max-size: "10m"
       max-file: "3"
   environment: &environment
+    BMT_VERIFIER_SOCKET: /run/bmt-verifier/engine.sock
     BMT_ENVIRONMENT: production
     BMT_DEV_AUTH_ENABLED: "false"
     BMT_PUBLIC_BASE_URL: ${BMT_PUBLIC_BASE_URL:?Set the public HTTPS API origin}
@@ -46,9 +47,31 @@ x-runtime: &runtime
     BMT_READINESS_STORAGE_CACHE_SECONDS: ${BMT_READINESS_STORAGE_CACHE_SECONDS:-30}
     BMT_READINESS_TIMEOUT_SECONDS: ${BMT_READINESS_TIMEOUT_SECONDS:-2}
     BMT_UPLOAD_CONCURRENCY: "2"
-    BMT_PERSISTENT_VERIFIER: "true"
 
 services:
+  verifier:
+    image: ${BMT_IMAGE:-bmt-backend:local}
+    command: [python, -m, bmt_backend.verifier_channel]
+    user: "10001:10001"
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - verifier_ipc:/run/bmt-verifier
+    cpus: "1.0"
+    mem_limit: 768m
+    memswap_limit: 768m
+    pids_limit: 96
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "from pathlib import Path; assert Path('/run/bmt-verifier/engine.sock').is_socket()"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
   db:
     image: postgres:17-bookworm
     restart: unless-stopped
@@ -102,10 +125,12 @@ services:
     stop_grace_period: 100s
     depends_on:
       migrate: {condition: service_completed_successfully}
+      verifier: {condition: service_healthy}
     ports:
       - "127.0.0.1:${BMT_PORT:-8080}:8080"
     volumes:
       - objects:/var/lib/bmt/objects
+      - verifier_ipc:/run/bmt-verifier:ro
     networks: [backend, edge]
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=4).close()"]
@@ -128,8 +153,10 @@ services:
     restart: unless-stopped
     depends_on:
       migrate: {condition: service_completed_successfully}
+      verifier: {condition: service_healthy}
     volumes:
       - objects:/var/lib/bmt/objects
+      - verifier_ipc:/run/bmt-verifier:ro
     networks: [backend]
     stop_grace_period: 210s
     mem_limit: 768m
@@ -149,8 +176,9 @@ services:
     ports: ["127.0.0.1:${BMT_ADMIN_PORT:-8081}:8080"]
     depends_on:
       migrate: {condition: service_completed_successfully}
+      verifier: {condition: service_healthy}
     restart: unless-stopped
-    volumes: [objects:/var/lib/bmt/objects]
+    volumes: [objects:/var/lib/bmt/objects, verifier_ipc:/run/bmt-verifier:ro]
     networks: [backend, edge]
     mem_limit: 512m
     cpus: "0.5"
@@ -161,5 +189,6 @@ networks:
   edge: {}
 
 volumes:
+  verifier_ipc: {}
   postgres_data: {}
   objects: {}

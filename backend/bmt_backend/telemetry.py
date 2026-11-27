@@ -12,6 +12,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from . import game_config_observations, network_health, quality, race_statistics, shader_profiles
 from .db import get_session
+from .identity_models import Player
 from .middleware import ParsedJSONRoute
 from .security import current_player
 from .telemetry_models import ProductEvent
@@ -139,13 +140,18 @@ class Batch(BaseModel):
     events: list = Field(min_length=1, max_length=MAX_EVENTS)
 
 
+def has_consent(session, player_id):
+    # Read the persisted choice under the same lock as preference writes.
+    return session.scalar(select(Player.analytics_enabled).where(
+        Player.id == player_id, Player.deleted_at.is_(None)
+    ).with_for_update()) is True
+
+
 def append_server_event(session, name, event_id, player_id, dimensions, *, occurred_at=None, is_test_driver=None):
     """Caller owns the authority transaction and feature gate; no game/query work."""
     if name not in SERVER_NAMES:
         raise ValueError("UNKNOWN_SERVER_PRODUCT_EVENT")
-    from .identity_models import Player
-    owner = session.get(Player, player_id)
-    if owner is not None and (owner.deleted_at is not None or not owner.analytics_enabled):
+    if not has_consent(session, player_id):
         return None
     from .telemetry_queue import activate
     activate(session)
@@ -183,7 +189,7 @@ def append_server_event(session, name, event_id, player_id, dimensions, *, occur
 
 @router.post("/v1/telemetry/batches")
 def accept_batch(batch: Batch, request: Request, session: DB, player: Auth):
-    if not player.analytics_enabled:
+    if not has_consent(session, player.id):
         raise HTTPException(403, "ANALYTICS_DISABLED")
     if not request.app.state.settings.telemetry_enabled:
         raise HTTPException(503, "TELEMETRY_DISABLED")

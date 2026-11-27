@@ -52,9 +52,11 @@ var analytics_opt_in: bool = true:
 		if not value: network_health.clear()
 var _delete_request_id: String = ""
 var _delete_access_token: String = ""
+var _deletion_grant: String = ""
 var _pending_network_context: Dictionary = {}
 var safety: Node
 var news: Node
+var defer_menu_services := false
 var game_configuration: Node
 var recording_cache_directory: String = "user://network-recordings"
 var recording_cache_hits: int = 0
@@ -63,7 +65,7 @@ var _read_flights: Dictionary:
 	get: return _read_service().flights
 
 func fetch_recording(path: String, authorized: bool = true, expected_run_id: String = "") -> Dictionary:
-	return await preload("res://backend/recording_downloads.gd").fetch(self,path,authorized,expected_run_id)
+	return await load("res://backend/recording_downloads.gd").fetch(self,path,authorized,expected_run_id)
 
 func _coalesced_read(path: String, authorized: bool) -> Dictionary:
 	return await _read_service().read(path,authorized)
@@ -114,18 +116,29 @@ func _profile_request(path: String, phase: String, start: int) -> void:
 	print("RACE_LOAD_REQUEST ",JSON.stringify({"kind":kind,"phase":phase,"ms":(Time.get_ticks_usec()-start)/1000.0}))
 
 func _ready() -> void:
-	news = preload("res://backend/news_client.gd").new()
+	if defer_menu_services:
+		identity_changed.connect(_prepare_signed_in_services)
+	else: prepare_menu_services()
+
+func _prepare_signed_in_services() -> void:
+	if signed_in(): prepare_menu_services()
+
+func prepare_menu_services() -> void:
+	if is_instance_valid(resume_recovery): return
+	if identity_changed.is_connected(_prepare_signed_in_services):
+		identity_changed.disconnect(_prepare_signed_in_services)
+	news = load("res://backend/news_client.gd").new()
 	news.client = self
 	add_child(news)
 	identity_changed.connect(news.identity_changed)
 	news.identity_changed()
-	safety = preload("res://backend/community_safety.gd").new()
+	safety = load("res://backend/community_safety.gd").new()
 	safety.client = self
 	add_child(safety)
 	identity_changed.connect(safety.identity_changed)
 	safety.identity_changed()
 	safety.changed.connect(news.blocks_changed)
-	resume_recovery = preload("res://backend/resume_recovery.gd").new()
+	resume_recovery = load("res://backend/resume_recovery.gd").new()
 	resume_recovery.client = self
 	add_child(resume_recovery)
 
@@ -246,8 +259,7 @@ func configure(base_url: String) -> Error:
 		_base_url = ""
 		return OK
 	# Bearer credentials require TLS except explicit local development loopback.
-	var loopback: bool = url.begins_with("http://127.0.0.1:") or url.begins_with("http://localhost:")
-	if not (url.begins_with("https://") or loopback) or "@" in url or "?" in url or "#" in url or "\n" in url or "\r" in url:
+	if not preload("res://backend/backend_endpoint.gd").valid(url):
 		return ERR_INVALID_PARAMETER
 	if not _base_url.is_empty(): clear_session()
 	_base_url = url
@@ -276,6 +288,7 @@ func clear_session(preserve_saved: bool = false) -> void:
 	_refresh_request_id = ""
 	_delete_request_id = ""
 	_delete_access_token = ""
+	_deletion_grant = ""
 	_login_id = ""
 	player = {}
 	identity_changed.emit()
@@ -302,6 +315,7 @@ func _save_session() -> void:
 	if not _delete_request_id.is_empty():
 		config.set_value("session","delete_request_id",_delete_request_id)
 		config.set_value("session","delete_access_token",_delete_access_token)
+		config.set_value("session","deletion_grant",_deletion_grant)
 	persistence_error = _write_saved_config(config) != OK
 	if not session_vault.available(): _forget_saved_session()
 	if not persistence_error and FileAccess.file_exists(session_path+".signed_out"):
@@ -309,7 +323,7 @@ func _save_session() -> void:
 	# A failed replacement must preserve the previous durable recovery operation.
 
 func has_saved_session() -> bool:
-	return not session_path.is_empty() and not FileAccess.file_exists(session_path+".signed_out") and FileAccess.file_exists(session_path)
+	return preload("res://persistence/profile_paths.gd").has_session(session_path)
 
 func discard_signed_out_session() -> void:
 	if not session_path.is_empty() and FileAccess.file_exists(session_path+".signed_out"):
@@ -325,6 +339,7 @@ func restore_session() -> Dictionary:
 		clear_session()
 		return _failure("SIGN_IN_REQUIRED")
 	_delete_request_id = str(config.get_value("session","delete_request_id",""))
+	_deletion_grant = str(config.get_value("session","deletion_grant",""))
 	_delete_access_token = str(config.get_value("session","delete_access_token",""))
 	if not _delete_request_id.is_empty() and not _delete_access_token.is_empty():
 		_access_token = _delete_access_token
@@ -356,7 +371,7 @@ static func _stored_login_id(config: ConfigFile) -> String:
 func deletion_supported() -> bool:
 	return int(_capabilities.get("privacy",{}).get("schema_version",0)) == 1
 
-func delete_account() -> Dictionary:
+func delete_account(grant: String = "") -> Dictionary:
 	if not signed_in() or not deletion_supported(): return _failure("DELETION_UNAVAILABLE")
 	if _delete_request_id.is_empty():
 		var checked: Dictionary = await request_api("/me",HTTPClient.METHOD_GET,{},"",true)
@@ -388,8 +403,9 @@ func delete_account() -> Dictionary:
 		if _delete_request_id.is_empty():
 			_access_token = str(saved.get_value("session","access_token",_access_token))
 			_refresh_token = str(saved.get_value("session","refresh_token",_refresh_token))
+	if not grant.is_empty(): _deletion_grant = grant
 	if _delete_request_id.is_empty():
-		_delete_request_id = preload("res://backend/product_telemetry.gd").uuid()
+		_delete_request_id = load("res://backend/product_telemetry.gd").uuid()
 		_delete_access_token = _access_token
 	if not session_path.is_empty() and session_vault.available():
 		_save_session()
@@ -400,7 +416,7 @@ func delete_account() -> Dictionary:
 	var owner: String = str(player.get("id",""))
 	var origin: String = _base_url
 	var response: Dictionary = _checked(await _send("/privacy/account-deletion",HTTPClient.METHOD_POST,
-		{"request_id":_delete_request_id,"confirmation":"DELETE"},false,_delete_request_id,
+		{"request_id":_delete_request_id,"confirmation":"DELETE","deletion_grant":_deletion_grant},false,_delete_request_id,
 		PackedStringArray(["Authorization: Bearer "+_delete_access_token])),"/privacy/account-deletion",HTTPClient.METHOD_POST)
 	if int(response.get("status",0)) == 401 and not _refresh_token.is_empty() and generation == _session_generation:
 		# A 401 proves this credential has no deletion receipt. The original
@@ -411,8 +427,13 @@ func delete_account() -> Dictionary:
 			if not session_path.is_empty() and session_vault.available(): _save_session()
 			if not persistence_error:
 				response = _checked(await _send("/privacy/account-deletion",HTTPClient.METHOD_POST,
-					{"request_id":_delete_request_id,"confirmation":"DELETE"},false,_delete_request_id,
+					{"request_id":_delete_request_id,"confirmation":"DELETE","deletion_grant":_deletion_grant},false,_delete_request_id,
 					PackedStringArray(["Authorization: Bearer "+_delete_access_token])),"/privacy/account-deletion",HTTPClient.METHOD_POST)
+	if generation == _session_generation and response.get("error") == "DELETION_VERIFICATION_REQUIRED":
+		_delete_request_id = ""
+		_delete_access_token = ""
+		_deletion_grant = ""
+		if has_saved_session(): _save_session()
 	_release_account_lock(lock)
 	_busy = false
 	if generation != _session_generation or origin != _base_url: return _failure("ACCOUNT_CHANGED")
@@ -738,7 +759,8 @@ func _send_transport(path: String, method: HTTPClient.Method, payload: Dictionar
 		headers.append("Idempotency-Key: "+idempotency_key)
 	headers.append_array(extra_headers)
 	var cache_key: String = _base_url+"/"+str(_session_generation)+path
-	if method == HTTPClient.METHOD_GET and _read_cache.has(cache_key): headers.append("If-None-Match: "+str(_read_cache[cache_key].tag))
+	var conditional_entry: Dictionary = _read_cache.get(cache_key,{}) if method == HTTPClient.METHOD_GET else {}
+	if not conditional_entry.is_empty(): headers.append("If-None-Match: "+str(conditional_entry.tag))
 	var origin: String = _base_url
 	var generation: int = _session_generation
 	var profile_start: int = Time.get_ticks_usec()
@@ -773,13 +795,15 @@ func _send_transport(path: String, method: HTTPClient.Method, payload: Dictionar
 		if header.to_lower().begins_with("etag:"): tag = header.substr(5).strip_edges()
 		elif header.to_lower().begins_with("x-server-time:"): server_time = int(header.get_slice(":",1).strip_edges())
 	if server_time > 0: _sample_time(server_time)
-	if status == 304 and _read_cache.has(cache_key):
-		var cached: Dictionary = _read_cache[cache_key].data.duplicate(true)
+	if status == 304 and not conditional_entry.is_empty():
+		if authorized and generation != _session_generation: return _failure("ACCOUNT_CHANGED")
+		# Other reads may evict or replace this entry while HTTP is in flight.
+		var cached: Dictionary = conditional_entry.data.duplicate(true)
 		if server_time > 0 and cached.has("server_now"):
 			cached.server_now = server_time
 			if cached.has("ends_at"): cached.remaining_seconds = maxi(0,int(cached.ends_at)-server_time)
 			if path.begins_with("/game-config"): cached.expires_at = server_time+7*86400
-		return {"ok":true,"status":200,"data":cached,"body":str(_read_cache[cache_key].get("body","")),"error":"","not_modified":true}
+		return {"ok":true,"status":200,"data":cached,"body":str(conditional_entry.get("body","")),"error":"","not_modified":true}
 	var bytes: PackedByteArray = completed[3]
 	var cacheable: bool = method == HTTPClient.METHOD_GET and status == 200 and not tag.is_empty() and bytes.size() <= 524288
 	profile_start = Time.get_ticks_usec()
@@ -1047,6 +1071,8 @@ func race_submission_options() -> Dictionary:
 	var result: Dictionary = {"path":1 if int(_capabilities.get("race_path_wire_version",0)) >= 1 else 0,
 		"incidents":int(_capabilities.get("race_incident_rewards_version",0)) == 1}
 	if int(_capabilities.get("non_improving_runs_version",0)) == 1: result.result = 1
+	if int(_capabilities.get("canonical_race_inputs_version",0)) == 1: result.canonical = true
+	if int(_capabilities.get("tiered_race_verification_version",0)) == 1: result.tiered = true
 	return result
 
 static func _lap_tick_summary(seconds: Array[float], elapsed_ticks: int, tick_rate: int = 120) -> Array:
@@ -1112,6 +1138,15 @@ static func _pack_trajectory(count: int, proof: Dictionary, rewinds: Array, ghos
 	if not ghost.is_empty(): result.ghost = ghost
 	return result
 
+static func _pack_ranked(frames: Variant, rewinds: Array, proof: Dictionary, ghost: Dictionary) -> Dictionary:
+	var packet: Dictionary = preload("res://race/input_record.gd").wire(frames,rewinds)
+	if packet.is_empty() or proof.is_empty(): return {}
+	var motion: Dictionary = preload("res://backend/path_wire.gd").encode_motion(proof)
+	if motion.is_empty(): return {}
+	packet.race_proof = motion
+	if not ghost.is_empty(): packet.ghost = preload("res://backend/path_wire.gd").compact_ghost(ghost,proof.samples)
+	return packet
+
 func submit_run(ticket_id: String, frames: Array, key: String, rewinds: Array = [], race_proof: Dictionary = {}, ghost: Dictionary = {}) -> Dictionary:
 	if not bool(_capabilities.get("trajectory_verification",false)):
 		return _failure("SUBMISSION_SERVER_UPDATE_REQUIRED")
@@ -1119,7 +1154,12 @@ func submit_run(ticket_id: String, frames: Array, key: String, rewinds: Array = 
 	var origin: String = _base_url
 	var include_incidents: bool = int(_capabilities.get("race_incident_rewards_version",0)) == 1
 	var preparation: int = Time.get_ticks_usec()
-	var replay: Variant = await _background(_pack_trajectory.bind(frames.size(),race_proof,rewinds,ghost,include_incidents))
+	var encoder: Callable = _pack_trajectory.bind(frames.size(),race_proof,rewinds,ghost,include_incidents)
+	if int(_capabilities.get("canonical_race_inputs_version",0)) == 1:
+		encoder = preload("res://race/input_record.gd").wire.bind(frames,rewinds)
+		if int(_capabilities.get("tiered_race_verification_version",0)) == 1:
+			encoder = _pack_ranked.bind(frames,rewinds,race_proof,ghost)
+	var replay: Variant = await _background(encoder)
 	if generation != _session_generation or origin != _base_url: return _failure("ACCOUNT_CHANGED")
 	note_request_preparation(key,Time.get_ticks_usec()-preparation)
 	if not replay is Dictionary or replay.is_empty(): return _failure("INVALID_REPLAY",422)
@@ -1152,10 +1192,11 @@ static func valid_response(path: String, method: HTTPClient.Method, data: Varian
 	if not data is Dictionary: return false
 	var endpoint: String = path.get_slice("?",0)
 	if endpoint == "/me/appearances":
-		return preload("res://persistence/appearance_state.gd").valid_car(data) if method == HTTPClient.METHOD_PUT else data.size() == 1 and preload("res://persistence/appearance_state.gd").valid_collection(data.get("appearances"))
-	if endpoint == "/economy": return preload("res://persistence/cosmetic_catalog.gd").valid_wallet(data)
+		var appearance: Script = load("res://persistence/appearance_state.gd")
+		return appearance.valid_car(data) if method == HTTPClient.METHOD_PUT else data.size() == 1 and appearance.valid_collection(data.get("appearances"))
+	if endpoint == "/economy": return load("res://persistence/cosmetic_catalog.gd").valid_wallet(data)
 	if endpoint == "/economy/purchases":
-		return _text(data.get("item_id")) and _whole(data.get("charged")) and preload("res://persistence/cosmetic_catalog.gd").valid_wallet(data.get("wallet"))
+		return _text(data.get("item_id")) and _whole(data.get("charged")) and load("res://persistence/cosmetic_catalog.gd").valid_wallet(data.get("wallet"))
 	if endpoint.begins_with("/economy/rewards/"):
 		if data.get("status") not in ["credited","pending","unavailable"] or not _whole(data.get("amount")) or not data.get("rows") is Array or data.rows.size() > 12: return false
 		var total: int = 0
@@ -1174,6 +1215,8 @@ static func valid_response(path: String, method: HTTPClient.Method, data: Varian
 	if endpoint.begins_with("/community/blocks/"): return _text(data.get("player_id")) and data.get("blocked") is bool
 	if endpoint == "/reports" and method == HTTPClient.METHOD_GET: return data.get("items") is Array and data.items.size() <= 50 and data.get("has_more") is bool
 	if endpoint == "/reports" or (endpoint.begins_with("/reports/") and endpoint.ends_with("/appeal")): return _text(data.get("id")) and data.get("status") in ["open","investigating","resolved","appealed"]
+	if endpoint == "/privacy/web-session":
+		return data.get("status") == "pending" or (data.get("status") == "ready" and data.get("deletion_preview") is Dictionary and _text(data.deletion_preview.get("player_id")))
 	if endpoint == "/privacy/preferences": return data.get("analytics_enabled") is bool
 	if endpoint == "/auth/google/browser/cancel": return method == HTTPClient.METHOD_POST and data.is_empty()
 	if endpoint == "/auth/google/browser/prepare": return _text(data.get("client_id")) and _text(data.get("nonce"))

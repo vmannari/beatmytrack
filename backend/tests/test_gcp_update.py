@@ -69,7 +69,7 @@ def test_separate_runtime_layout_accepts_only_exact_credentials():
 
 @pytest.mark.parametrize("backup_success", [True, False])
 def test_backup_and_queue_precede_migration(tmp_path, monkeypatch, backup_success):
-    monkeypatch.setattr(update,"assert_authority_layout",lambda *_:None)
+    monkeypatch.setattr(update,"assert_authority_layout",lambda *_:{"worker":"backend","api":"backend","admin":"backend"})
     events = []
     names = {key: key for key in ("api", "worker", "migrate", "smoke", "sql", "bucket", "repo")}
     def call(*args):
@@ -101,3 +101,5 @@ def test_backup_and_queue_precede_migration(tmp_path, monkeypatch, backup_succes
         assert "--command=python" in api
         assert any(v.startswith("--args=-m,bmt_backend.http_server,bmt_backend.app:create_app,") for v in api)
         assert json.loads((tmp_path / "update-receipt.json").read_text())["completed"] is True
+        assert json.loads((tmp_path / "deployment.json").read_text())["resource_images"] == {
+            role: "new-image" for role in ("api", "worker", "migrate", "smoke")}

@@ -625,7 +625,7 @@ def test_real_bearer_auth_and_account_erasure(auth_app, auth_client, sign_in):
         news.emit(session, alice["player"]["id"], ["private"], "milestone", version, count=100)
         news.emit(session, bob["player"]["id"], ["public-actor"], "world_record", version, actor_id=alice["player"]["id"])
         session.commit()
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(alice)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, alice["player"]["id"]), headers=auth(alice)).status_code == 202
     drain(auth_app)
     assert auth_client.get("/v1/news", headers=auth(alice)).status_code == 401
     assert auth_client.get("/v1/news/friends", headers=auth(bob)).json()["items"] == []

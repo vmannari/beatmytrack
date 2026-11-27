@@ -41,9 +41,9 @@ def create_app(settings: Settings | None = None, *, engine=None, verifier=None, 
                     await run_in_threadpool(adapter.retire_idle)
         idle_task = None
         try:
-            if isinstance(adapter, GodotVerifier) and settings.godot_bin:
+            if isinstance(adapter, GodotVerifier) and (settings.godot_bin or adapter.socket_path):
                 await run_in_threadpool(adapter.manifest)
-                if settings.persistent_verifier and settings.verifier_idle_seconds > 0:
+                if adapter.persistent and not adapter.socket_path and settings.verifier_idle_seconds > 0:
                     idle_task = asyncio.create_task(retire_idle_engine())
             yield
         finally:
@@ -199,6 +199,8 @@ def create_app(settings: Settings | None = None, *, engine=None, verifier=None, 
             "rewind_policy": "rewind-1",
             "verification": "trajectory-v1",
             "trajectory_verification": True,
+            "canonical_race_inputs_version": 1,
+            "tiered_race_verification_version": 1,
             "race_path_wire_version": 1,
             "non_improving_runs_version": 1,
             "submission_recovery_version": 1,
@@ -213,6 +215,7 @@ def create_app(settings: Settings | None = None, *, engine=None, verifier=None, 
             "track_lifecycle_version": 1,
             "discovery_paging_version": 3,
             "discovery_preview_version": 1,
+            "discovery_card_cache_version": 1,
             "discovery_daily_version": 1,
             "track_of_day_version": 1,
             "track_of_day_standings_version": 1,

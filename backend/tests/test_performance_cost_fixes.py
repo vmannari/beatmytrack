@@ -179,14 +179,15 @@ def test_load_wire_preserves_recorded_proof_and_current_checker_accepts_it():
     decoded = unpack_replay(pack_replay(fixture["replay"]))
     verifier = GodotVerifier(Settings())
     try:
-        result = verifier.verify_run(None, decoded, "compact", geometry=fixture["geometry"])
+        from bmt_backend.trajectory_verifier import check, duration
+        result = check(fixture["geometry"], decoded["race_proof"], duration(decoded), "compact")
         assert result["time_ticks"] == fixture["time_ticks"] and len(result["lap_ticks"]) == 5
         bad = copy.deepcopy(decoded)
         bad["race_proof"]["samples"][1][1] += 100
         with pytest.raises(VerificationError):
-            verifier.verify_run(None, bad, "compact", geometry=fixture["geometry"])
+            check(fixture["geometry"], bad["race_proof"], duration(bad), "compact")
         missing = {key: value for key, value in decoded.items() if key != "race_proof"}
-        with pytest.raises(VerificationError, match="trajectory"):
+        with pytest.raises(VerificationError, match="driving inputs"):
             verifier.verify_run(None, missing, "compact", geometry=fixture["geometry"])
         assert verifier.engine_pid is None
     finally:

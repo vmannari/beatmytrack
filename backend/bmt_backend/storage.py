@@ -80,6 +80,7 @@ class PreparedJSON:
 
     body: bytes
     digest: str
+    compression_level: int
 
     def __init__(self, data: dict):
         body = canonical_json(data)
@@ -87,6 +88,12 @@ class PreparedJSON:
             raise ValueError("Object exceeds limit")
         object.__setattr__(self, "body", body)
         object.__setattr__(self, "digest", hashlib.sha256(body).hexdigest())
+        # Recorded controls repeat across ticks. Spend more compression time once at intake.
+        replay = data.get("schema") in ("bmt-replay-v1", "bmt-replay-v2") and isinstance(data.get("frames"), list)
+        object.__setattr__(self, "compression_level", 6 if replay else 3)
+
+    def compressed(self):
+        return gzip.compress(self.body, compresslevel=self.compression_level, mtime=0)
 
 
 def prepare_json(data):
@@ -143,7 +150,7 @@ class LocalBlobStore:
                 guard.flush()
                 if not lock_temporary(guard):
                     raise OSError("Temporary object guard unavailable")
-                stream.write(gzip.compress(body, compresslevel=3, mtime=0) if len(body) >= 1024 else body)
+                stream.write(prepared.compressed() if len(body) >= 1024 else body)
                 stream.flush()
                 os.fsync(stream.fileno())
             # Publish without replacing an existing immutable inode. In

@@ -182,7 +182,7 @@ def test_account_removal_erases_coin_data_without_changing_v1_stage_order(auth_a
         session.add(CoinMilestone(player_id=player_id, scope="fixture", value=1))
         session.add(CosmeticUnlock(player_id=player_id, item_id="livery/apex_twin", price=500))
         session.commit()
-    response = auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(signed))
+    response = auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, signed["player"]["id"]), headers=auth(signed))
     assert response.status_code == 202, response.text
     drain(auth_app)
     with auth_app.state.session_factory() as session:
@@ -224,7 +224,7 @@ def test_registered_clean_race_bonus_is_fixed_verified_and_idempotent(domain, mo
     assert wallet(domain, "Alice")["balance"] == 0
 
 
-def test_clean_report_follows_accepted_trajectory_without_changing_timing():
+def test_trajectory_incident_reports_cannot_establish_a_clean_drive():
     from bmt_backend.trajectory_verifier import check
     from bmt_backend.verifier import VerificationError
 
@@ -237,7 +237,7 @@ def test_clean_report_follows_accepted_trajectory_without_changing_timing():
     assert not baseline["incident_free"]
     report = {"schema": "bmt-race-incidents-v1", "ticks": 60, "collision_count": 0, "off_track": False}
     clean = check(geometry, {**proof, "incidents": report}, 60, "compact")
-    assert clean == {**baseline, "incident_free": True}
+    assert clean == baseline
     for bad in (None, {}, {**report, "collision_count": 1}, {**report, "off_track": True},
                 {**report, "ticks": 59}, {**report, "ticks": True}, {**report, "collision_count": False},
                 {**report, "off_track": 0}, {**report, "amount": 999999}, {**report, "schema": "unknown"}):

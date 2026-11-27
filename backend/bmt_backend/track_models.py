@@ -147,6 +147,7 @@ class RunTicket(Base):
     board_id: Mapped[str] = mapped_column(ForeignKey("boards.id"))
     created_at: Mapped[int] = mapped_column(Integer, default=now)
     expires_at: Mapped[int] = mapped_column(Integer)
+    tiered_verification: Mapped[bool] = mapped_column(Boolean, default=True, server_default="false")
 
 
 class Run(Base):
@@ -171,6 +172,7 @@ class Run(Base):
     time_ticks: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lap_ticks: Mapped[list | None] = mapped_column(JSON, nullable=True)
     failure_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verification_method: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class PersonalBest(Base):

@@ -20,9 +20,17 @@ def enable(config, directory, *, apply=False):
         raise ValueError("Test population requires retained staging; deletion must be disabled")
     service = staging.Staging(config, directory)
     receipt = json.loads((directory / "deployment.json").read_text())
+    targets = {}
     for kind in ("api", "worker"):
-        if staging.resource_image(service.describe(kind, service.n[kind])) != receipt["image"]:
+        resource = service.describe(kind, service.n[kind])
+        if staging.resource_image(resource) != receipt["image"]:
             raise RuntimeError("Existing API and worker must match the retained image receipt")
+        node = resource
+        while "containers" not in node:
+            node = node.get("template") or node["spec"]
+        containers = node["containers"]
+        backend = next(item for item in containers if item.get("name") != "verifier")
+        targets[kind] = ["--container=" + backend["name"]] if len(containers) > 1 else []
     secret = "bmt-stg-" + config["owner"][:8] + "-test-driver-key"
     plan = {"owner": config["owner"], "image": receipt["image"], "url": receipt["url"],
             "development_only": True, "isolated_boards": True, "key_secret": secret,
@@ -44,7 +52,7 @@ def enable(config, directory, *, apply=False):
     service.call("secrets", "add-iam-policy-binding", secret,
                  "--member=serviceAccount:" + service.account("runtime"), "--role=roles/secretmanager.secretAccessor")
     for kind, command in (("worker", ["run", "worker-pools", "update"]), ("api", ["run", "services", "update"])):
-        service.call(*command, service.n[kind], "--region=" + config["region"],
+        service.call(*command, service.n[kind], "--region=" + config["region"], *targets[kind],
                      "--update-env-vars=BMT_ENVIRONMENT=development,BMT_DEV_AUTH_ENABLED=true,BMT_TEST_DRIVERS_ENABLED=true",
                      "--update-secrets=BMT_DEV_AUTH_KEY=" + secret + ":1", "--format=json")
     plan["backup_ids"] = [b["id"] for b in backups if b.get("status") == "SUCCESSFUL"]

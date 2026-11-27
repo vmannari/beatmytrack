@@ -302,7 +302,7 @@ def identifier(value):
 def verify_runtime(engine, settings):
     """Read-only, effective permission checks, including PUBLIC and column ACLs."""
     if (
-        settings.environment != "production"
+        (settings.environment != "production" and not settings.enforce_database_privileges)
         or engine.dialect.name != "postgresql"
         or settings.workload_role not in DEFAULT_ROLES
     ):

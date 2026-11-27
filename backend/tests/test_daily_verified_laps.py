@@ -87,7 +87,18 @@ def test_daily_ticket_upload_worker_and_immediate_standings(daily, monkeypatch, 
     assert sum(row["player_id"] == d.identities["Alice"]["player"]["id"] for row in data["items"]) == 1
     # Retry is idempotent and cannot create another completion or daily row.
     assert d.client.post("/v1/runs",json={"ticket_id":issued["ticket_id"],"replay":replay},headers=auth(d)).json()["status"] == "verified"
+    # A further lap after a failed frozen cutoff cannot replace the accepted best.
+    late_ticket = d.client.post("/v1/run-tickets", json={"version_id":d.version.id,
+        "vehicle_id":"compact","purpose":"daily_laps"}, headers=auth(d)).json()
+    monkeypatch.setattr(original, "verify_run", lambda document, *_args, **_options: {
+        "time_ticks":9000,"lap_ticks":[100,8000,900],"manifest":original.validate_track(document)})
+    late = d.client.post("/v1/runs", json={"ticket_id":late_ticket["ticket_id"],
+        "replay":{**replay,"input_count":9000,"race_proof":{"schema":"bmt-race-path-v1",
+        "samples":[[0,0,0,0],[9000,0,0,0]]}}},headers=auth(d)).json()
+    assert process_one(d.app)
     with d.factory() as db:
+        assert db.get(Run,late["run_id"]).status == "rejected"
+        assert db.get(DailyBest,(d.day,run.board_id,run.player_id)).time_ticks == 2000
         db.get(Player,d.identities["Alice"]["player"]["id"]).disabled = True
         db.commit()
     public = d.client.get("/v1/track-of-the-day/lap-standings",params=params).json()

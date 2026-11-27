@@ -79,6 +79,8 @@ class API:
         if bootstrap.get("test_drivers") is not True or bootstrap.get("development_auth") is not True:
             raise ValueError("Service must explicitly enable development auth and test drivers")
         self.upload_recovery = bootstrap.get("test_driver_upload_recovery") is True
+        self.canonical_inputs = bootstrap.get("canonical_race_inputs_version") == 1
+        self.tiered_verification = bootstrap.get("tiered_race_verification_version") == 1
         self.non_improving_runs = bootstrap.get("non_improving_runs_version") == 1
 
     def call(self, method, path, body=None, subject=None, idempotency=None, operator=False):
@@ -277,7 +279,15 @@ def recording(api, plan, job, profile, settings, state_path, *, generator=None):
     cache.mkdir(parents=True, exist_ok=True)
     path = cache / (job["id"] + ".json")
     cached = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    if cached is not None and cached.get("replay",{}).get("schema") == "bmt-trajectory-v1":
+    # Modern operators recover any committed upload before regenerating an old
+    # path. Older services need the original body to resolve a lost response.
+    preserve_body = "ticket" in job and not (getattr(api, "canonical_inputs", False)
+                                            and getattr(api, "upload_recovery", False))
+    schema = cached.get("replay", {}).get("schema") if cached is not None else None
+    usable = schema == "bmt-replay-v1" or (schema == "bmt-trajectory-v1" and not getattr(api, "canonical_inputs", False))
+    if getattr(api, "tiered_verification", False):
+        usable = schema == "bmt-replay-v1" and bool(cached["replay"].get("race_proof"))
+    if cached is not None and (preserve_body or usable):
         result = cached
     else:
         document = api.call("GET", "/track-versions/" + job["version_id"] + "/document")

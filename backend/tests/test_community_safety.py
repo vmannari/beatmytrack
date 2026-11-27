@@ -195,6 +195,7 @@ def test_blocked_group_participants_cannot_join_or_start_new_races(auth_app, aut
 def test_deletion_erases_private_safety_preferences(auth_app, auth_client, sign_in):
     from bmt_backend.privacy import cleanup_one
 
+    from test_privacy import deletion_body
     owner, other = sign_in("Safety deletion"), sign_in("Retained player")
     headers = auth(owner)
     assert auth_client.post("/v1/community/terms", headers=headers,
@@ -202,7 +203,7 @@ def test_deletion_erases_private_safety_preferences(auth_app, auth_client, sign_
     assert auth_client.put("/v1/community/blocks/"+other["player"]["id"], headers=headers).status_code == 200
     assert auth_client.put("/v1/community/blocks/"+owner["player"]["id"], headers=auth(other)).status_code == 200
     assert auth_client.post("/v1/privacy/account-deletion", headers=headers,
-        json={"confirmation": "DELETE", "request_id": str(uuid4())}).status_code == 202
+        json=deletion_body(auth_client, owner["player"]["id"])).status_code == 202
     for _ in range(100):
         if not cleanup_one(auth_app):
             break

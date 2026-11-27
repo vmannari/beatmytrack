@@ -73,6 +73,7 @@ class Cloud:
             "--region=" + self.region, "--format=json"))
         template = api.get("template") or api.get("spec", {}).get("template", {}).get("spec", {})
         containers = template.get("containers", [])
+        containers = [c for c in containers if c.get("name") != "verifier"]
         if len(containers) != 1:
             raise RuntimeError("Expected exactly one API container")
         container = containers[0]
@@ -375,14 +376,14 @@ class Cloud:
         env_file = image_receipt.parent / "studio-env.private.json"
         env_file.write_text(json.dumps(env, indent=2), encoding="utf-8")
         try:
-            self.gcloud("run", "deploy", self.base + "-studio", "--region=" + self.region,
+            self.gcloud(*staging.isolated_workload(["run", "deploy", self.base + "-studio", "--region=" + self.region,
                 "--image=" + image, "--service-account=" + staff,
                 "--set-cloudsql-instances=" + self.project + ":" + self.region + ":" + self.base + "-db",
                 "--set-secrets=" + bindings,
                 "--env-vars-file=" + str(env_file), *staging.http_command("create_admin_app"),
                 "--port=8080", "--concurrency=8", "--min=0", "--max=1", "--timeout=60s",
                 "--cpu=1", "--memory=768Mi", "--ingress=all", "--no-allow-unauthenticated",
-                "--labels=bmt-environment=staging,bmt-owner=" + self.config["owner"])
+                "--labels=bmt-environment=staging,bmt-owner=" + self.config["owner"]], image))
         finally:
             env_file.unlink()
         self.gcloud("run", "services", "add-iam-policy-binding", self.base + "-studio",

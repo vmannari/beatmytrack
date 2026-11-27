@@ -8,12 +8,12 @@ COPY backend/pyproject.toml /app/pyproject.toml
 COPY backend/bmt_backend /app/bmt_backend
 COPY backend/README.md /app/README.md
 COPY backend/deploy/object_archive.py /app/deploy/object_archive.py
-COPY backend/deploy/check_godot.py /app/deploy/check_godot.py
+COPY backend/deploy/check_godot.py backend/deploy/check_verifier_isolation.py /app/deploy/
 RUN pip install --no-cache-dir --no-deps --no-build-isolation . \
     && groupadd --gid 10001 bmt \
     && useradd --uid 10001 --gid 10001 --home-dir /tmp/bmt --no-create-home bmt \
-    && mkdir -p /var/lib/bmt/objects \
-    && chown -R 10001:10001 /var/lib/bmt
+    && mkdir -p /var/lib/bmt/objects /run/bmt-verifier \
+    && chown -R 10001:10001 /var/lib/bmt /run/bmt-verifier
 
 FROM python-runtime AS verifier-project
 COPY godot-version.txt /source/godot-version.txt
@@ -24,7 +24,7 @@ RUN python /source/backend/deploy/stage_verifier.py --repo /source --destination
 FROM python-runtime AS runtime
 # This library is needed by the standard Godot Linux headless binary.
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends libfontconfig1 libx11-6 libxcursor1 libxinerama1 libxi6 libxrandr2 libasound2 libgl1 \
+    && apt-get install --yes --no-install-recommends libseccomp2 libfontconfig1 libx11-6 libxcursor1 libxinerama1 libxi6 libxrandr2 libasound2 libgl1 \
     && rm -rf /var/lib/apt/lists/*
 COPY backend/deploy/vendor/godot /usr/local/bin/godot
 COPY --from=verifier-project /opt/bmt /opt/bmt
@@ -35,7 +35,7 @@ RUN test -n "$GODOT_SHA256" \
     && chmod 0555 /usr/local/bin/godot \
     && python /app/deploy/check_godot.py --import-project /opt/bmt/game --fixture /opt/bmt/acceptance/verified_oval.json \
     && chmod -R a-w /opt/bmt
-ENV HOME=/tmp/bmt BMT_GODOT_BIN=/usr/local/bin/godot BMT_GAME_PROJECT=/opt/bmt/game BMT_OBJECT_DIR=/var/lib/bmt/objects
+ENV BMT_VERIFIER_SANDBOX=true HOME=/tmp/bmt BMT_GODOT_BIN=/usr/local/bin/godot BMT_GAME_PROJECT=/opt/bmt/game BMT_OBJECT_DIR=/var/lib/bmt/objects
 USER 10001:10001
 EXPOSE 8080
 CMD ["python", "-m", "bmt_backend.http_server", "bmt_backend.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers", "--no-access-log", "--limit-concurrency", "24", "--timeout-keep-alive", "5"]

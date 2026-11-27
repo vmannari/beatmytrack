@@ -67,6 +67,40 @@ def test_complete_bounded_pages_and_revisit(indexed):
         assert not any("version_ids" in c.name for c in DiscoverySession.__table__.columns)
 
 
+def test_first_page_reuse_refreshes_stats_and_visibility(indexed):
+    d = indexed
+    query = {"sort": "name"}
+    first = browse(d, query, preview_cache=True, known_cards="")
+    assert "card_stats" not in first and len(first["items"]) == 20
+    signature = first["cards_hash"]
+    first_id = first["items"][0]["version_id"]
+    with d.app.state.session_factory() as db:
+        db.execute(update(TrackVersion).where(TrackVersion.id == first_id).values(
+            rating_count=2, rating_sum=9, verified_finishers=15))
+        db.commit()
+    known = {"preview_cache": True, "known_cards": signature,
+             "known_previews": [first["items"][0]["preview_hash"]]}
+    warm = browse(d, query, **known)
+    assert warm["items"] == [] and warm["cards_hash"] == signature
+    assert len(warm["card_stats"]) == 20 and warm["card_stats"][0] == [2, 4.5, 15]
+    assert browse(d, cursor=warm["next_cursor"])["previous_cursor"] == warm["page_cursor"]
+    assert len(browse(d, query, preview_cache=True)["items"]) == 20
+    with d.app.state.session_factory() as db:
+        db.execute(update(TrackVersion).where(TrackVersion.id == first_id).values(
+            redacted_track_hash="b"*64, manifest={"track_content_hash": "c"*64, "private_build_details": "x"*8000}))
+        db.commit()
+    changed = browse(d, query, **known)
+    assert changed["cards_hash"] != signature and changed["items"][0]["canonical_track_hash"] == "c"*64
+    assert "manifest" not in changed["items"][0]
+    with d.app.state.session_factory() as db:
+        db.execute(update(Track).where(Track.id == changed["items"][0]["track_id"]).values(hidden=True))
+        db.commit()
+    hidden = browse(d, query, preview_cache=True, known_cards=changed["cards_hash"])
+    assert "card_stats" not in hidden and all(row["version_id"] != first_id for row in hidden["items"])
+    empty = browse(d, {"section": "favorites", "ids": []}, **known)
+    assert empty["items"] == [] and "card_stats" not in empty
+
+
 def test_freezes_rank_filters_and_version_while_hides_remain_current(indexed):
     d = indexed
     first = browse(d, {"sort": "score"})

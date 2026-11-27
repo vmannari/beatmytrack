@@ -155,7 +155,7 @@ def test_loss_sources_are_erased_without_changing_persisted_deletion_stages(prod
     from test_privacy import deletion_body, drain
     app, client, headers, player = product
     loss(product, 2, install=str(uuid4()))
-    deleted = client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=headers)
+    deleted = client.post("/v1/privacy/account-deletion", json=deletion_body(client,player), headers=headers)
     assert deleted.status_code == 202
     drain(app)
     with app.state.session_factory() as db:

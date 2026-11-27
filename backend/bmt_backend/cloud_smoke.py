@@ -38,11 +38,8 @@ def check(settings, owner, fixture_path=Path("/opt/bmt/acceptance/verified_oval.
     try:
         from .app import create_app
 
-        app = create_app(settings, verifier=verifier)
-        try:
-            check_comparison_route(app)
-        finally:
-            app.state.engine.dispose()
+        app = create_app(settings, engine=engine, verifier=verifier)
+        check_comparison_route(app)
         with engine.connect() as connection:
             assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == SCHEMA_HEAD
             role = connection.execute(text("SELECT rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls FROM pg_roles WHERE rolname=current_user")).one()
@@ -54,11 +51,10 @@ def check(settings, owner, fixture_path=Path("/opt/bmt/acceptance/verified_oval.
         with Session(engine) as session:
             catalogue = check_catalog(session, verifier.manifest())
         fixture = json.loads(fixture_path.read_text())
-        result = verifier.verify_canonical_diagnostic(fixture["document"], fixture["replay"], fixture["vehicle_id"], capture_ghost=False)
-        # Same existing oval golden proof checked during image build; its saved
-        # format names expected_manifest and keeps per-lap expectations in the checker.
+        result = verifier.verify_run(fixture["document"], fixture["replay"], fixture["vehicle_id"], capture_ghost=False)
+        # The staging worker and the image build check the same ranked contract.
         if (result["time_ticks"] != fixture["time_ticks"] or result["lap_ticks"] != [2634, 2532, 2531, 2530, 2530]
-                or result["manifest"] != fixture["expected_manifest"]):
+                or result["manifest"] != fixture.get("release_manifest", fixture["expected_manifest"])):
             raise RuntimeError("Canonical staging fixture differs from pinned proof")
         values = [{"staging_contract": "track", "document": fixture["document"]},
             {"staging_contract": "replay", "replay": fixture["replay"]}]

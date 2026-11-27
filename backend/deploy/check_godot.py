@@ -29,36 +29,40 @@ def check(project: Path, binary: str = "godot", fixture: Path | None = None) -> 
     if fixture:
         from bmt_backend.verifier import GodotVerifier
 
-        saved = json.loads(fixture.read_text(encoding="utf-8"))
         verifier = GodotVerifier(
             SimpleNamespace(godot_bin=binary, game_project=project, verifier_timeout_seconds=90)
         )
-        result = verifier.verify_canonical_diagnostic(saved["document"], saved["replay"], saved["vehicle_id"])
-        if result["manifest"] != saved["expected_manifest"]:
-            raise SystemExit("Canonical manifest differs from the pinned Windows regression fixture")
-        if result["time_ticks"] != saved["time_ticks"] or result["lap_ticks"] != [
-            2634,
-            2532,
-            2531,
-            2530,
-            2530,
-        ]:
-            raise SystemExit("Canonical replay differs from the pinned Windows regression fixture")
-        print(f"Canonical regression fixture passed: {result['time_ticks']} ticks, five laps")
-        # Exercise the versioned rewind envelope in the stripped Linux project,
-        # including restoring ordered gates after a full ten-second branch.
-        frames = saved["replay"]["frames"]
-        rewind = {
-            "schema": "bmt-replay-v2",
-            "frames": frames[:3600] + frames[2400:],
-            "rewinds": [{
-                "receipt_id": "00000000-0000-0000-0000-000000000001",
-                "input_offset": 3600, "from_tick": 3600, "to_tick": 2400,
-            }],
-        }
-        if verifier.verify_canonical_diagnostic(saved["document"], rewind, saved["vehicle_id"]) != result:
-            raise SystemExit("Canonical rewind differs from the original race result")
-        print("Canonical ten-second rewind regression passed")
+        check_fixture(verifier, fixture)
+
+
+def check_fixture(verifier, fixture):
+    saved = json.loads(fixture.read_text(encoding="utf-8"))
+    result = verifier.verify_run(saved["document"], saved["replay"], saved["vehicle_id"])
+    if result["manifest"] != saved.get("release_manifest", saved["expected_manifest"]):
+        raise SystemExit("Canonical manifest differs from the pinned Windows regression fixture")
+    if result["time_ticks"] != saved["time_ticks"] or result["lap_ticks"] != [
+        2634,
+        2532,
+        2531,
+        2530,
+        2530,
+    ]:
+        raise SystemExit("Canonical replay differs from the pinned Windows regression fixture")
+    print(f"Canonical regression fixture passed: {result['time_ticks']} ticks, five laps")
+    # Exercise the versioned rewind envelope in the stripped Linux project,
+    # including restoring ordered gates after a full ten-second branch.
+    frames = saved["replay"]["frames"]
+    rewind = {
+        "schema": "bmt-replay-v2",
+        "frames": frames[:3600] + frames[2400:],
+        "rewinds": [{
+            "receipt_id": "00000000-0000-0000-0000-000000000001",
+            "input_offset": 3600, "from_tick": 3600, "to_tick": 2400,
+        }],
+    }
+    if verifier.verify_run(saved["document"], rewind, saved["vehicle_id"]) != result:
+        raise SystemExit("Canonical rewind differs from the original race result")
+    print("Canonical ten-second rewind regression passed")
 
 
 if __name__ == "__main__":

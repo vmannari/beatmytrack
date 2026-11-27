@@ -43,24 +43,27 @@ class VerifierStopping(VerifierUnavailable):
 
 def _json_bytes(value: Any, limit: int) -> bytes:
     # Bound nesting before the encoder/engine encounters malicious recursion.
-    stack = [(value, 0)]
-    nodes = 0
-    while stack:
-        item, depth = stack.pop()
-        nodes += 1
-        if depth > 12 or nodes > MAX_JSON_NODES:
-            raise VerificationError("JSON structure exceeds verification bounds")
-        if type(item) is dict:
-            if any(type(key) is not str or len(key) > 80 for key in item):
-                raise VerificationError("Invalid JSON field name")
-            stack.extend((child, depth + 1) for child in item.values())
-        elif type(item) is list:
-            stack.extend((child, depth + 1) for child in item)
-        elif type(item) is float:
-            if not math.isfinite(item):
-                raise VerificationError("Numbers must be finite")
-        elif type(item) not in (str, int, bool, type(None)):
-            raise VerificationError("Only JSON data is accepted")
+    pending = [iter((value,))]
+    nodes = 1
+    while pending:
+        for item in pending[-1]:
+            if len(pending) > 13:
+                raise VerificationError("JSON structure exceeds verification bounds")
+            if type(item) in (dict, list):
+                nodes += len(item)
+                if nodes > MAX_JSON_NODES:
+                    raise VerificationError("JSON structure exceeds verification bounds")
+                if type(item) is dict and any(type(k) is not str or len(k) > 80 for k in item):
+                    raise VerificationError("Invalid JSON field name")
+                pending.append(iter(item.values() if type(item) is dict else item))
+                break
+            if type(item) is float:
+                if not math.isfinite(item):
+                    raise VerificationError("Numbers must be finite")
+            elif type(item) not in (str, int, bool, type(None)):
+                raise VerificationError("Only JSON data is accepted")
+        else:
+            pending.pop()
     try:
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(
             "utf-8"
@@ -73,6 +76,19 @@ def _json_bytes(value: Any, limit: int) -> bytes:
 
 
 def validate_replay(replay: dict) -> None:
+    if type(replay) is dict and replay.get("schema") == "bmt-packed-input-v1":
+        from .path_wire import motion_bytes
+        from .replay_wire import control_bytes
+        from .trajectory_verifier import validate_envelope
+        control_bytes(replay)
+        if (type(replay.get("race_proof")) is not dict or type(replay.get("ghost", {})) is not dict
+                or ("rewinds" in replay) != (replay["replay_schema"] == "bmt-replay-v2")
+                or ("rewinds" in replay and not replay["rewinds"])):
+            raise VerificationError("Malformed ranked evidence")
+        motion_bytes(replay["race_proof"])
+        validate_envelope({"schema":"bmt-trajectory-v1", "input_count":replay["frame_count"],
+                           "race_proof":replay["race_proof"], "rewinds":replay.get("rewinds", [])})
+        return
     if type(replay) is dict and replay.get("schema") == "bmt-trajectory-v1":
         from .trajectory_verifier import validate_envelope
         validate_envelope(replay)
@@ -82,7 +98,10 @@ def validate_replay(replay: dict) -> None:
         proof = replay["race_proof"]
         if proof is None:
             raise VerificationError("Malformed race movement proof")
-        replay = {key: value for key, value in replay.items() if key != "race_proof"}
+        if "ghost" in replay:
+            if type(replay["ghost"]) is not dict:
+                raise VerificationError("Malformed presentation ghost")
+        replay = {key: value for key, value in replay.items() if key not in ("race_proof", "ghost")}
     if type(replay) is not dict or not (
         (set(replay) == {"schema", "frames"} and replay.get("schema") == REPLAY_SCHEMA)
         or (set(replay) == {"schema", "frames", "rewinds"} and replay.get("schema") == "bmt-replay-v2")
@@ -134,7 +153,12 @@ class GodotVerifier:
         self._versions: dict | None = None
         self._manifest_lock = threading.Lock()
         self._engine_checked = False
-        self.persistent = getattr(settings, "persistent_verifier", False)
+        production = getattr(settings, "environment", None) == "production"
+        self.sandbox = production or getattr(settings, "verifier_sandbox", False) or bool(getattr(settings, "verifier_socket", ""))
+        self.socket_path = getattr(settings, "verifier_socket", "")
+        if self.sandbox and getattr(settings, "workload_role", "") in ("api", "worker", "admin"):
+            self.socket_path = self.socket_path or "/run/bmt-verifier/engine.sock"
+        self.persistent = getattr(settings, "persistent_verifier", False) and not self.sandbox
         self.recycle_jobs = getattr(settings, "verifier_recycle_jobs", 100)
         self._service = None
         self._directory = None
@@ -279,14 +303,32 @@ class GodotVerifier:
                 raise
             raise VerifierUnavailable("Canonical verification could not complete") from exc
 
+    def engine_command(self, mode, directory, timeout, native):
+        if not self.sandbox:
+            return native
+        if sys.platform != "linux":
+            raise VerifierUnavailable("Isolated Godot requires Linux")
+        return [sys.executable, "-I", str(Path(__file__).with_name("verifier_sandbox.py")),
+                mode, str(directory), str(min(600, math.ceil(timeout)))]
+
+    def engine_diagnostics(self, text):
+        if self.sandbox:
+            # Headless startup probes the desktop and writable font caches.
+            expected = {'ERROR: Cannot create pipe from command: "xdg-user-dir" "DESKTOP" 2>/dev/null.',
+                        'Fontconfig error: No writable cache directories'}
+            text = "\n".join(line for line in text.splitlines() if line not in expected)
+        return re.search(r"SCRIPT ERROR:|(?:^|\s)ERROR:|Parse Error:", text, re.IGNORECASE)
+
     def _check_engine(self) -> None:
         self._check_stopping()
         if self._engine_checked:
             return
         try:
             pinned = (self.project.parent / "godot-version.txt").read_text(encoding="utf-8-sig").strip()
-            result = self._run_process([self.binary, "--version"], stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, timeout=10)
+            with tempfile.TemporaryDirectory(prefix="bmt-version-") as folder:
+                command = self.engine_command("version", folder, 10, [self.binary, "--version"])
+                result = self._run_process(command, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, timeout=10, env={} if self.sandbox else None)
         except (OSError, subprocess.SubprocessError) as exc:
             raise VerifierUnavailable("Pinned Godot verifier is unavailable") from exc
         if result.returncode != 0 or result.stdout.decode("utf-8", "replace").strip() != pinned:
@@ -306,6 +348,9 @@ class GodotVerifier:
             _ENGINE_SLOT.release()
 
     def _invoke_locked(self, payload: dict) -> dict:
+        if self.socket_path:
+            from .verifier_channel import exchange
+            return exchange(self.socket_path, payload, self.timeout, self._check_stopping)
         if self.persistent:
             return self._invoke_service(payload)
         request = _json_bytes(payload, MAX_REQUEST_BYTES)
@@ -328,7 +373,8 @@ class GodotVerifier:
             try:
                 with (directory / "engine.log").open("wb") as log:
                     process = self._run_process(
-                        command,
+                        self.engine_command("verify", directory, self.timeout, command),
+                        env={} if self.sandbox else None,
                         stdin=subprocess.DEVNULL,
                         stdout=log,
                         stderr=subprocess.STDOUT,
@@ -338,7 +384,7 @@ class GodotVerifier:
                 if log_path.stat().st_size > 65536:
                     raise VerifierUnavailable("Verifier exceeded diagnostic output limit")
                 diagnostics = log_path.read_text(encoding="utf-8", errors="replace")
-                if re.search(r"SCRIPT ERROR:|(?:^|\s)ERROR:|Parse Error:", diagnostics, re.IGNORECASE):
+                if self.engine_diagnostics(diagnostics):
                     raise VerifierUnavailable("Canonical verifier reported an engine error")
                 result_limit = MAX_REQUEST_BYTES if payload.get("operation") in ("diagnostic_replay", "diagnostic_creator_test") else MAX_TRACK_BYTES + 4096
                 if not output_path.is_file() or output_path.stat().st_size > result_limit:
@@ -361,7 +407,11 @@ class GodotVerifier:
     def manifest(self) -> dict:
         with self._manifest_lock:
             if self._versions is None:
-                self._versions = self._invoke({"operation": "manifest"})
+                versions = self._invoke({"operation": "manifest"})
+                if self.socket_path and versions.get("engine_version") != (
+                    self.project.parent / "godot-version.txt").read_text(encoding="utf-8-sig").strip():
+                    raise VerifierUnavailable("Sidecar Godot version mismatch")
+                self._versions = versions
         return copy.deepcopy(self._versions)
 
     def validate_track(self, document: dict) -> dict:
@@ -382,10 +432,15 @@ class GodotVerifier:
         _json_bytes(normalized, MAX_TRACK_BYTES)
         return normalized, manifest
 
-    def verify_run(self, document: dict | None, replay: dict, vehicle_id: str, *, creator_test: bool = False, capture_ghost: bool = True, geometry: dict | None = None, daily_laps: bool = False) -> dict:
-        """Check the path; a prepared descriptor needs no source-document read."""
+    def verify_run(self, document: dict | None, replay: dict, vehicle_id: str, *, creator_test: bool = False, capture_ghost: bool = True, geometry: dict | None = None, daily_laps: bool = False, ranked_screen: bool = False) -> dict:
+        """Use the server-selected check on the ticket's pinned track."""
         from .trajectory_verifier import check, duration, validate_envelope
         self._check_stopping()
+        has_inputs = type(replay) is dict and replay.get("schema") in ("bmt-replay-v1", "bmt-replay-v2", "bmt-packed-input-v1")
+        if has_inputs and not ranked_screen and (not creator_test or not replay.get("race_proof")):
+            return self._simulate(document, replay, vehicle_id, creator_test=creator_test, capture_ghost=capture_ghost, daily_laps=daily_laps)
+        if not creator_test and not (ranked_screen and has_inputs):
+            raise VerificationError("Ranked racing requires recorded driving inputs")
         if type(replay) is not dict or not replay.get("race_proof"):
             raise VerificationError("Race trajectory is required; update the client")
         if replay.get("schema") == "bmt-trajectory-v1":
@@ -395,11 +450,13 @@ class GodotVerifier:
         if vehicle_id not in geometry["maximum_speed"]:
             raise VerificationError("Unsupported vehicle")
         started = time.perf_counter_ns()
-        result = check(geometry,replay["race_proof"],duration(replay),vehicle_id,creator_test=creator_test,daily_laps=daily_laps)
+        result = check(geometry,replay["race_proof"],duration(replay),vehicle_id,creator_test=creator_test,
+                       daily_laps=daily_laps,ranked_motion=ranked_screen)
         result["verification_compute_ms"] = (time.perf_counter_ns()-started)/1_000_000
-        # Ghosts are optional presentation supplied alongside the recording.
-        # They never influence score acceptance and need no physics/elevation pass.
-        result["ghost"] = replay.get("ghost", {}) if capture_ghost and not creator_test else {}
+        if ranked_screen:
+            result["verification_method"] = "trajectory-ranked-v1"
+        from .path_wire import presentation_ghost
+        result["ghost"] = presentation_ghost(replay) if ranked_screen and capture_ghost else {}
         return result
 
     def race_geometry(self, document: dict) -> dict:
@@ -418,17 +475,23 @@ class GodotVerifier:
             return result
 
     def verify_canonical_diagnostic(self, document: dict, replay: dict, vehicle_id: str, *, creator_test: bool = False, capture_ghost: bool = True) -> dict:
-        """Explicit offline physics regression; never a race acceptance fallback."""
+        return self._simulate(document, replay, vehicle_id, creator_test=creator_test, capture_ghost=capture_ghost)
+
+    def _simulate(self, document, replay, vehicle_id, *, creator_test=False, capture_ghost=True, daily_laps=False):
+        """Run the pinned physics with server-owned spawn, geometry and race rules."""
         if type(document) is not dict:
             raise VerificationError("Track must be a JSON object")
         _json_bytes(document, MAX_TRACK_BYTES)
+        if replay.get("schema") == "bmt-packed-input-v1":
+            from .replay_wire import unpack_replay
+            replay = unpack_replay(replay)
         validate_replay(replay)
         if type(vehicle_id) is not str or vehicle_id not in self.manifest()["vehicles"]:
             raise VerificationError("Unsupported vehicle")
         result = self._invoke(
             {"operation": "diagnostic_creator_test" if creator_test else "diagnostic_replay", "document": document,
-             "replay": {key: value for key, value in replay.items() if key != "race_proof"},
-             "race_proof": replay.get("race_proof"), "vehicle_id": vehicle_id, "capture_ghost":capture_ghost}
+             "replay": {key: value for key, value in replay.items() if key not in ("race_proof", "ghost")},
+             "daily_laps": daily_laps, "vehicle_id": vehicle_id, "capture_ghost":capture_ghost}
         )
         ticks, laps, milliseconds = result.get("time_ticks"), result.get("lap_ticks"), result.get("time_ms")
         if (
@@ -437,7 +500,7 @@ class GodotVerifier:
             or type(milliseconds) is not int
             or milliseconds <= 0
             or type(laps) is not list
-            or len(laps) != (1 if creator_test else 5)
+            or (not 2 <= len(laps) <= 10 if daily_laps else len(laps) != (1 if creator_test else 5))
             or any(type(tick) is not int or tick <= 0 for tick in laps)
             or sum(laps) != ticks
         ):
@@ -456,6 +519,10 @@ def finite_number(value):
 
 
 def validate_race_proof(proof, frames):
+    from .path_wire import MOTION_SCHEMA, motion_bytes
+    if type(proof) is dict and proof.get("schema") == MOTION_SCHEMA:
+        motion_bytes(proof)
+        return
     if (type(proof) is not dict or set(proof) not in ({"schema", "samples"}, {"schema", "samples", "incidents"})
             or proof.get("schema") != "bmt-race-proof-v1" or type(proof["samples"]) is not list
             or not 2 <= len(proof["samples"]) <= MAX_FRAMES // 6 + 12):

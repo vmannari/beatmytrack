@@ -60,4 +60,4 @@ def test_native_non_improving_upload_against_http(tmp_path):
 
     run_client(tmp_path,"res://tests/test_non_improving_http.gd",prepare=prepare,
                extra_env={"BMT_SKIP_NATIVE_ROOT":str(tmp_path/"native")})
-    assert len(calls) == 1, "Only the explicitly requested competitive reuse should invoke verification"
+    assert len(calls) == 1, "Only the scored drive should invoke verification"

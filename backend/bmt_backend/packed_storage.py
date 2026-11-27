@@ -1,5 +1,4 @@
 """Durable SQL intake, bounded independent gzip frames and atomic pack publication."""
-import gzip
 import hashlib
 import uuid
 from contextlib import nullcontext
@@ -32,8 +31,8 @@ class PackedBlobStore:
 
     def put_json(self, data):
         prepared = prepare_json(data)
-        raw, digest = prepared.body, prepared.digest
-        encoded = gzip.compress(raw, compresslevel=3, mtime=0)
+        digest = prepared.digest
+        encoded = prepared.compressed()
         if len(encoded) + len(MAGIC) > self.settings.object_pack_bytes:
             return self.store.put_json(prepared)
         stripe = int(digest[:2], 16) % PARTITIONS

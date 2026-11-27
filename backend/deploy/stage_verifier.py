@@ -22,6 +22,7 @@ SCRIPTS = {
         "creator_scenery",
         "prepared_track_cache",
         "object_runs",
+        "road_append_raster",
         "road_pieces",
         "road_piece_catalog",
         "road_update",
@@ -112,6 +113,9 @@ def stage(repo: Path, destination: Path) -> None:
             shutil.copyfile(uid, Path(str(output) + ".uid"))
     (destination / "project.godot").write_text(
         'config_version=5\n\n[application]\nconfig/name="Beat my track verifier"\n'
+        'run/disable_crash_handler=true\nconfig/use_custom_user_dir=false\n'
+        '\n[debug]\nfile_logging/enable_file_logging=false\n'
+        '\n[threading]\nworker_pool/max_threads=2\n'
         '\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
         encoding="utf-8",
     )

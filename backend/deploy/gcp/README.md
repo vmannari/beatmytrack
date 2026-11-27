@@ -4,6 +4,8 @@ Security update2026-10-24: SEC06/SEC07/SEC03/SEC08/SEC04 now require the matchin
 
 # Google Cloud staging
 
+The retained API uses one warm 512 MiB instance and can scale to two. New plans accept `api_memory_mib` of 512, 768 or 1024 and default to 1024 when omitted. The retained image-only updater preserves the service allocation. [November billing review, live rollout and rollback](../../../docs/BACKEND_CLOUD_COSTS_2026_11_22.md)
+
 October 7: use `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-backend.ps1` from the repository root to preview an update of the existing retained backend; add `-Apply` to execute. The reusable updater preserves the existing resource settings and data, with backup, ownership and acceptance checks. Use a quiet testing window; this is a retained-staging updater with no automatic rollback. [Commands, actual tests and limitations](../../../docs/GOOGLE_BACKEND_DEPLOY_SCRIPT.md). The disposable provisioning script below retains its changed-image refusal.
 
 October 6 latest rollout: owner-authorized retained staging now runs compiler22 with matching immutable official-track revisions, backups and real Blind spot client-ticket acceptance. Compiler20 artificial-driver schedulers are paused pending new contract recordings. The disposable deploy guard remains unchanged. [Actual commands, checks and limitations](../../../docs/BACKEND_LATEST_2026_10_06.md).
@@ -95,3 +97,12 @@ The implementation follows [GCS conditional uploads](https://docs.cloud.google.c
 ## Isolated development population (October 6)
 
 Owner-authorized simulated drivers are enabled on retained staging with a separate Secret Manager key, keeping Google accounts and public rankings separate. The minimal test-histogram API image preserves the exact canonical project and manifest. A 200-driver compact plan is populating all 27 current tracks through genuine verified races, and a focused test Weekly Rivalry is already populated. See [actual rollout, resumable commands and unfinished bulk population](../../../docs/CLOUD_TEST_DRIVERS_2026_10_06.md). The earlier disabled-auth descriptions apply to the original staging configuration; production defaults remain disabled.
+
+
+### Native verifier isolation
+
+The API and Studio use a separate verifier container. The backend receives the workload configuration and secret bindings. The containers share a 1 MiB in-memory volume for the Unix socket. The verifier receives a private 64 MiB temporary volume, one CPU and 768 MiB of memory. Include these resources in capacity and cost estimates. Mount the managed Cloud SQL socket on the backend when adding explicit volumes.
+
+The worker starts its broker through `service_worker --with-verifier` in its single-container allocation. The supervisor clears the broker environment, monitors its exit and keeps it available during the application workers' shutdown grace. This layout retains Cloud Run's managed database socket and uses one CPU and 768 MiB on the retained deployment.
+
+Each Godot process uses Landlock where ABI 3 is available. Cloud Run uses an unprivileged user and mount namespace with a private read-only filesystem and individually mounted job outputs. The launcher drops capabilities before execution. Both paths sanitize the engine environment, enforce resource limits and install the same syscall filter, including the network restrictions. The native address-space limit is 512 MiB. Kernel or policy errors prevent the engine from starting. Verify filesystem restrictions, socket-volume permissions and canonical and rewind replays on the target environment before directing traffic to a new revision.

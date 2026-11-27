@@ -70,9 +70,9 @@ def pack_replay(replay):
     return value
 
 
-def seed(app, *, players=1000, tracks=100, actors=40, boards=5, tie_every=0, memberships=True):
+def seed(app, *, players=1000, tracks=100, actors=40, boards=5, tie_every=0, memberships=True, fixture=None):
     """Batch seeding; no credentials or IDs enter reports. All data is isolated."""
-    fixture = load_fixture()
+    fixture = fixture or load_fixture()
     factory, stamp = app.state.session_factory, now()
     actors = min(actors,players)
     ids = [str(uuid.uuid4()) for _ in range(players)]

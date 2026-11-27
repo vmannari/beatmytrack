@@ -281,21 +281,30 @@ static func _queue_run_io(ticket_data: Dictionary, frames: Variant, _publish_ver
 	# New trajectory journals retain the actual proof and input count, not unused
 	# control arrays. Existing journals keep their original bytes/hash/retry body.
 	var packet: RefCounted = ticket_data.get("_evidence")
-	if packet != null: packet.seal_rows()
+	var canonical: bool = bool(ticket_data.get("_wire_options",{}).get("canonical",false)) and (existing.is_empty() or existing.get("local_recording_schema") == "bmt-packed-input-v1")
+	if packet != null and not canonical: packet.seal_rows()
 	var proof: Dictionary = packet.proof if packet != null else ticket_data.get("_race_proof",{})
 	var ghost: Dictionary = packet.ghost if packet != null else ticket_data.get("_race_ghost",{})
-	if packet != null and packet.ghost_source != null: ghost = packet.ghost_source.recording("race")
+	if not canonical and packet != null and packet.ghost_source != null: ghost = packet.ghost_source.recording("race")
 	var native_trajectory: bool = not proof.is_empty() and (existing.is_empty() or existing.get("local_recording_schema") == "bmt-local-trajectory-v1")
 	var recording: Dictionary
-	if native_trajectory:
+	if canonical:
+		var wire: Dictionary = ticket_data.get("_wire_options",{}) if existing.is_empty() else existing.get("wire_options",{})
+		if wire.get("tiered",false):
+			if packet != null and packet.ghost_source != null: ghost = packet.ghost_source.recording("race")
+			recording = Client._pack_ranked(frames,rewinds,proof,ghost)
+		else:
+			recording = preload("res://race/input_record.gd").wire(frames,rewinds)
+		if recording.is_empty(): return false
+	elif native_trajectory:
 		recording = {"schema":"bmt-local-trajectory-v1","input_count":frames.size(),"rewinds":rewinds}
 	else:
 		var inputs: Array = preload("res://race/input_record.gd").legacy(frames)
 		if inputs.is_empty(): return false
 		recording = {"frames":inputs,"rewinds":rewinds}
-	if not proof.is_empty(): recording.race_proof = proof
-	if not ghost.is_empty(): recording.ghost = ghost
-	if int(ticket_data.get("_wire_options",{}).get("result",0)) == 1 and ticket_data.get("_claimed_lap_ticks") is Array:
+	if not canonical and not proof.is_empty(): recording.race_proof = proof
+	if not canonical and not ghost.is_empty(): recording.ghost = ghost
+	if not canonical and int(ticket_data.get("_wire_options",{}).get("result",0)) == 1 and ticket_data.get("_claimed_lap_ticks") is Array:
 		recording.claimed_lap_ticks = ticket_data._claimed_lap_ticks
 	var replay_hash: String = JSON.stringify(recording).sha256_text()
 	if existing.has("_read_error"):
@@ -308,7 +317,10 @@ static func _queue_run_io(ticket_data: Dictionary, frames: Variant, _publish_ver
 	var staged: Dictionary = _read_file(stage_path)
 	if staged.has("_read_error"): return false
 	var job: Dictionary = {"ticket":ticket_data.ticket_id,"replay":name+".replay.json","replay_hash":replay_hash,"key":ticket_data.get("_submit_key",Client.new_idempotency_key()),"publish":"","queued_server_at":queued_server_at,"submission_schema":"bmt-trajectory-v1"}
-	if native_trajectory: job.local_recording_schema = "bmt-local-trajectory-v1"
+	if canonical:
+		job.local_recording_schema = recording.schema
+		job.submission_schema = recording.schema
+	elif native_trajectory: job.local_recording_schema = "bmt-local-trajectory-v1"
 	if ticket_data.get("_wire_options") is Dictionary: job.wire_options = ticket_data._wire_options.duplicate(true)
 	if not staged.is_empty():
 		if staged.get("owner") != owner or not staged.get("job") is Dictionary or staged.job.get("replay_hash") != replay_hash: return false
@@ -330,9 +342,17 @@ static func _queue_run_io(ticket_data: Dictionary, frames: Variant, _publish_ver
 func _submission_ticket(ticket_data: Dictionary) -> Dictionary:
 	var pinned: Dictionary = ticket_data.duplicate()
 	if not pinned.has("_wire_options") and client.has_method("race_submission_options"): pinned._wire_options = client.race_submission_options()
-	if pinned.get("manifest",{}).get("purpose") == "daily_laps":
-		pinned._wire_options = pinned.get("_wire_options",{}).duplicate()
-		pinned._wire_options.result = 0
+	var options: Dictionary = pinned.get("_wire_options",{}).duplicate()
+	var purpose: String = str(pinned.get("manifest",{}).get("purpose","race"))
+	if purpose == "creator_test":
+		options.erase("canonical")
+	elif int(pinned.get("canonical_race_inputs_version",0)) == 1:
+		options.canonical = true
+	if purpose != "race" or int(pinned.get("tiered_race_verification_version",int(options.get("tiered",false)))) != 1:
+		options.erase("tiered")
+	elif options.get("canonical",false): options.tiered = true
+	if purpose == "daily_laps": options.erase("result")
+	pinned._wire_options = options
 	return pinned
 
 func queue_run_async(ticket_data: Dictionary, frames: Variant, publish_version: String = "", rewinds: Array = []) -> bool:
@@ -353,6 +373,20 @@ static func _load_replay(path: String, expected_hash: String) -> Dictionary:
 	var source: String = file.get_as_text()
 	if source.sha256_text() != expected_hash: return {}
 	var result: Variant = JSON.parse_string(source)
+	if result is Dictionary and result.get("schema") == "bmt-packed-input-v1":
+		# Godot reads JSON numbers as floats. Restore integer fields before the
+		# strict wire encoder sends this durable packet for the first time or on retry.
+		if not Client._whole(result.get("frame_count"),1,216000): return {}
+		result.frame_count = int(result.frame_count)
+		if result.has("race_proof"):
+			if not result.race_proof is Dictionary or not Client._whole(result.race_proof.get("count"),2,36012): return {}
+			result.race_proof.count = int(result.race_proof.count)
+		if not result.get("rewinds",[]) is Array or result.get("rewinds",[]).size() > 3: return {}
+		for event: Variant in result.get("rewinds",[]):
+			if not event is Dictionary: return {}
+			for key: String in ["input_offset","from_tick","to_tick"]:
+				if not Client._whole(event.get(key),0,216000): return {}
+				event[key] = int(event[key])
 	return result if result is Dictionary else {}
 
 static func _replay_integrity(path: String, expected_hash: String) -> bool:
@@ -474,9 +508,10 @@ func _submit_saved(job: Dictionary, path: String) -> Dictionary:
 	if not loaded is Dictionary:
 		return {"ok":false,"status":422,"error":"REPLAY_RECOVERY_REQUIRED","data":{}}
 	var input_count: int = preload("res://race/input_record.gd").count(loaded)
-	if input_count <= 0: return {"ok":false,"status":422,"error":"REPLAY_RECOVERY_REQUIRED","data":{}}
-	var packet: Dictionary = {}
-	if loaded.has("race_proof"):
+	var canonical: bool = loaded.get("schema") == "bmt-packed-input-v1"
+	if not canonical and input_count <= 0: return {"ok":false,"status":422,"error":"REPLAY_RECOVERY_REQUIRED","data":{}}
+	var packet: Dictionary = loaded if canonical else {}
+	if not canonical and loaded.has("race_proof"):
 		var options: Variant = job.get("wire_options",client.race_submission_options())
 		if not options is Dictionary or options.size() not in [2,3] or not Client._whole(options.get("path"),0,1) or not options.get("incidents") is bool or (options.size() == 3 and not options.has("result")) or (options.has("result") and not Client._whole(options.result,1,1)):
 			return {"ok":false,"status":422,"error":"REPLAY_RECOVERY_REQUIRED","data":{}}
@@ -496,7 +531,7 @@ func _submit_saved(job: Dictionary, path: String) -> Dictionary:
 		if not _background_allowed(): return _deferred_background()
 		if not encoded is Dictionary or encoded.is_empty(): return {"ok":false,"status":422,"error":"REPLAY_RECOVERY_REQUIRED","data":{}}
 		packet = encoded
-	if not loaded.has("race_proof"):
+	if not canonical and not loaded.has("race_proof"):
 		if not looked_up:
 			if not _background_allowed(): return _deferred_background()
 			var recovered: Dictionary = await _lookup_submission(str(job.ticket))
@@ -651,7 +686,10 @@ func _flush_jobs() -> void:
 				if int(response.get("status",0)) in [400,403,404,409,410,413,422]:
 					job.failure = str(response.error)
 					job.rejection_status = int(response.status)
-				status = "Score upload pending: "+str(response.get("error","Unavailable"))
+				if job.get("failure") == "RANKED_INPUTS_REQUIRED":
+					status = _upload_failure_message(str(job.failure))
+				else:
+					status = "Score upload pending: "+str(response.get("error","Unavailable"))
 				_save_job(path,job)
 				if int(response.get("status",0)) == 429:
 					_pause_flush(request_scope,response)
@@ -735,6 +773,8 @@ func _pause_flush(request_scope: String, response: Dictionary) -> void:
 
 func _upload_failure_message(code: String) -> String:
 	match code:
+		"RANKED_INPUTS_REQUIRED": return "This recording predates ranked input verification. Race again with the updated game."
+		"RANKED_TRAJECTORY_REQUIRED": return "This recording is missing the race trajectory. Race again with the updated game."
 		"invalid_replay": return "Server replay could not verify this finish. Update/restart the game and race again."
 		"verifier_unavailable": return "Verification unavailable · retry later"
 		"build_mismatch": return "Verification requires the original game build"

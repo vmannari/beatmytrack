@@ -2,8 +2,14 @@ extends Node
 ## Presentation-side sign-in. No credentials in records, exports, URLs or logs.
 signal changed
 signal account_removed(origin: String, player_id: String)
-const Client = preload("res://backend/backend_client.gd")
-var client := Client.new()
+var _client: Node
+var client: Node:
+	get:
+		if _client == null: _client = load("res://backend/backend_client.gd").new()
+		return _client
+	set(value): _client = value
+var entry_session_file := ""
+var _entry_url := ""
 var busy: bool = false
 var waiting_for_google: bool = false
 var message: String = "Choose how to sign in."
@@ -15,11 +21,34 @@ var _development_key: String = ""
 var _cancelled: bool = false
 var open_browser: Callable = OS.shell_open
 var _signing_out: bool = false
+var _checking_new_session := false
+var _queued_provider: Callable
+var _provider_bootstrap: Dictionary = {}
 
 func _ready() -> void:
+	if entry_session_file.is_empty(): _attach_client()
+	_load_configuration()
+
+func _attach_client() -> void:
 	add_child(client)
 	client.identity_changed.connect(_identity_changed)
-	_load_configuration()
+
+func prepare_entry_client() -> void:
+	if entry_session_file.is_empty(): return
+	client.session_path = entry_session_file
+	client.defer_menu_services = true
+	entry_session_file = ""
+	_attach_client()
+	if not _entry_url.is_empty(): configured = client.configure(_entry_url) == OK
+
+func signed_in() -> bool:
+	return _client != null and _client.signed_in()
+
+func player() -> Dictionary:
+	return _client.player if _client != null else {}
+
+func service_url() -> String:
+	return _client.base_url() if _client != null else _entry_url
 
 func _identity_changed() -> void:
 	# Explicit sign-in batches its clear/remember transition until it finishes.
@@ -36,17 +65,34 @@ func _load_configuration() -> void:
 	if OS.is_debug_build():
 		_development_key = OS.get_environment("BMT_DEV_AUTH_KEY")
 		if _development_key.is_empty(): _development_key = str(config.get_value("backend", "development_key", ""))
-	if url != client.base_url():
+	if not entry_session_file.is_empty():
+		var normalized := url.trim_suffix("/")
+		configured = preload("res://backend/backend_endpoint.gd").valid(normalized)
+		_entry_url = normalized if configured else ""
+	elif url != client.base_url():
 		capabilities = {}
 		var error: Error = client.configure(url)
 		configured = not url.is_empty() and error == OK
 	if not configured: message = "Online sign-in is not configured yet."
 
 func start_session() -> void:
+	if not entry_session_file.is_empty():
+		if not configured and not FileAccess.file_exists(entry_session_file+".signed_out"): return
+		# Consent and a provider choice are actionable while the native form
+		# draws. The same controller then attaches its real transport once.
+		_checking_new_session = configured
+		busy = configured
+		if busy: message = "Checking saved sign-in?"
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			await get_tree().process_frame
+		if not is_inside_tree() or is_queued_for_deletion(): return
+		prepare_entry_client()
 	client.discard_signed_out_session()
 	if not configured: return
+	_checking_new_session = not client.has_saved_session() and not client.signed_in()
 	busy = true
-	message = "Checking saved sign-in?"
+	if _queued_provider.is_null(): message = "Checking saved sign-in?"
 	changed.emit()
 	var result: Dictionary = await _check_service()
 	if result.ok and client.has_saved_session():
@@ -56,10 +102,39 @@ func start_session() -> void:
 	if result.get("account_removed",false): message = "Account removed. Tracks and historical standings remain under Removed account."
 	retry_available = not result.ok
 	busy = false
+	_checking_new_session = false
+	var provider := _queued_provider
+	_queued_provider = Callable()
+	if result.ok and not client.signed_in() and provider.is_valid():
+		# Dispatch with the service response that just authorized this choice.
+		_provider_bootstrap = result
+		provider.call()
+		_provider_bootstrap = {}
+	else: changed.emit()
+
+func can_choose_provider() -> bool:
+	return not waiting_for_google and (not busy or (_checking_new_session and _queued_provider.is_null()))
+
+func choose_provider(provider: Callable) -> void:
+	if not configured or not can_choose_provider(): return
+	if _checking_new_session:
+		_queued_provider = provider
+		message = "Opening Google sign-in…" if provider == sign_in_google else "Signing in as developer…"
+		changed.emit()
+	else: provider.call()
+
+func cancel_queued_provider() -> void:
+	if _queued_provider.is_null(): return
+	_queued_provider = Callable()
+	message = "Checking saved sign-in?"
 	changed.emit()
 
+func _provider_options() -> Dictionary:
+	if not _provider_bootstrap.is_empty(): return _provider_bootstrap
+	return await _check_service()
+
 func player_name() -> String:
-	return str(client.player.get("display_name", ""))
+	return str(player().get("display_name", ""))
 
 func show_development() -> bool:
 	return OS.is_debug_build() and bool(capabilities.get("development_auth", true))
@@ -68,13 +143,13 @@ func google_available() -> bool:
 	return bool(capabilities.get("google_browser_configured", false))
 
 func needs_username() -> bool:
-	return client.signed_in() and bool(client.player.get("needs_username", false))
+	return signed_in() and bool(client.player.get("needs_username", false))
 
 func needs_country() -> bool:
-	return client.signed_in() and PlayerCountry.valid_code(str(client.player.get("country_code",""))).is_empty()
+	return signed_in() and PlayerCountry.valid_code(str(client.player.get("country_code",""))).is_empty()
 
 func profile_ready() -> bool:
-	return client.signed_in() and not needs_username() and not needs_country()
+	return signed_in() and not needs_username() and not needs_country()
 
 func _signed_in_message() -> String:
 	return "Choose the name other racers will see." if needs_username() else "Signed in as " + player_name() + "."
@@ -127,7 +202,7 @@ func sign_in_developer() -> void:
 		busy = true
 		message = "Signing in as developer…"
 		changed.emit()
-		var result: Dictionary = await _check_service()
+		var result: Dictionary = await _provider_options()
 		if result.ok: result = await client.developer_login(_development_key)
 		message = _signed_in_message() if result.ok else _report_error(result)
 		busy = false
@@ -142,7 +217,7 @@ func sign_in_google() -> void:
 	_cancelled = false
 	message = "Opening Google sign-in…"
 	changed.emit()
-	var result: Dictionary = await _check_service()
+	var result: Dictionary = await _provider_options()
 	if result.ok and not google_available(): result = {"ok":false,"error":"GOOGLE_SIGN_IN_NOT_CONFIGURED"}
 	if result.ok: result = await client.request_api("/auth/google/browser/start", HTTPClient.METHOD_POST)
 	if not result.ok:
@@ -200,7 +275,7 @@ func _sign_in_google_native() -> void:
 	_cancelled = false
 	message = "Connecting to Google…"
 	changed.emit()
-	var result: Dictionary = await _check_service()
+	var result: Dictionary = await _provider_options()
 	if result.ok and not _cancelled: result = await client.google_challenge()
 	var native: Object = _google_native_plugin()
 	if result.ok and not _cancelled and (native == null or str(result.data.get("client_id", "")).is_empty()):
@@ -289,6 +364,37 @@ func sign_out() -> void:
 	busy = false
 	changed.emit()
 
+func _verify_deletion(actor: String, origin: String, generation: int) -> String:
+	var start: Dictionary = await client.request_api("/auth/google/browser/start", HTTPClient.METHOD_POST, {"purpose":"delete_account"})
+	if not start.ok or client._session_generation != generation: return ""
+	var url: String = str(start.data.get("browser_url",""))
+	var token: String = str(start.data.get("poll_token",""))
+	if token.is_empty() or not url.begins_with(origin+"/v1/auth/google/browser#delete."): return ""
+	if open_browser.call(url) != OK:
+		await client.request_api("/auth/google/browser/cancel",HTTPClient.METHOD_POST,{"token":token})
+		return ""
+	waiting_for_google = true
+	_cancelled = false
+	changed.emit()
+	var deadline: int = Time.get_ticks_msec()+300000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().create_timer(2.0).timeout
+		if _cancelled or client._session_generation != generation: break
+		var response: Dictionary = await client.request_api("/privacy/web-session", HTTPClient.METHOD_POST, {"token":token})
+		if _cancelled or client._session_generation != generation: break
+		if not response.ok:
+			if response.get("status") in [0,429,503]: continue
+			break
+		if response.data.get("status") == "pending": continue
+		if response.data.get("deletion_preview",{}).get("player_id","") == actor:
+			waiting_for_google = false
+			return token
+		break
+	waiting_for_google = false
+	if client.base_url() == origin:
+		await client.request_api("/auth/google/browser/cancel",HTTPClient.METHOD_POST,{"token":token})
+	return ""
+
 func delete_account(expected_player: String = "", expected_origin: String = "") -> void:
 	if busy or not client.signed_in(): return
 	if (not expected_player.is_empty() and str(client.player.get("id","")) != expected_player) or (not expected_origin.is_empty() and client.base_url() != expected_origin):
@@ -296,9 +402,16 @@ func delete_account(expected_player: String = "", expected_origin: String = "") 
 		changed.emit()
 		return
 	busy = true
-	message = "Removing your account…"
+	message = "Verify your Google account to confirm permanent deletion."
 	changed.emit()
-	var result: Dictionary = await client.delete_account()
+	var generation: int = client._session_generation
+	var grant: String = await _verify_deletion(str(client.player.get("id","")),client.base_url(),generation)
+	if grant.is_empty() or client._session_generation != generation:
+		message = "Account deletion requires verification with the same Google account."
+		busy = false
+		changed.emit()
+		return
+	var result: Dictionary = await client.delete_account(grant)
 	if result.ok:
 		if Engine.has_singleton("BmtGoogleSignIn"): Engine.get_singleton("BmtGoogleSignIn").clearSignIn()
 		account_removed.emit(str(result.removed_origin),str(result.removed_player_id))

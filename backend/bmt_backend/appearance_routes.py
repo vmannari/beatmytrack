@@ -1,9 +1,10 @@
 """Private garage recovery with per-car optimistic concurrency, outside race rules."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import select, update
 
 from .identity_models import Player
 from .middleware import ParsedJSONRoute
+from .track_models import digest
 from .tracks import DB, Auth
 from .vehicle_appearance import Appearance, Cosmetic
 
@@ -28,14 +29,26 @@ def owner_for_write(session, player_id):
 
 
 @router.get("/me/appearances")
-def get_appearances(session: DB, player: Auth):
-    # This authenticated endpoint only exposes the current player's five cars.
+def get_appearances(request: Request, response: Response, session: DB, player: Auth):
     owner = session.scalar(select(Player).where(
         Player.id == player.id, Player.deleted_at.is_(None), Player.disabled.is_(False),
     ).execution_options(populate_existing=True))
     if owner is None:
         raise HTTPException(401, "INVALID_SESSION")
-    return {"appearances": owner.vehicle_appearances}
+    body = {"appearances": owner.vehicle_appearances}
+    headers = {"Cache-Control": "private, no-cache", "Vary": "Authorization, Accept-Encoding"}
+    condition = request.headers.get("if-none-match", "")
+    # An empty collection is smaller than the validator sent in both directions.
+    if owner.vehicle_appearances:
+        # Every writer, including the legacy Rivalry route, updates this same map.
+        tag = '"' + digest([owner.id, owner.vehicle_appearances]) + '"'
+        headers["ETag"] = "W/" + tag
+        if any(value.strip().removeprefix("W/") == tag for value in condition.split(",")):
+            return Response(status_code=304, headers=headers)
+    if condition.strip() == "*":
+        return Response(status_code=304, headers=headers)
+    response.headers.update(headers)
+    return body
 
 
 @router.put("/me/appearances")

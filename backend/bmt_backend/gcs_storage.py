@@ -1,6 +1,5 @@
 """Native GCS JSON API, ADC identities, conditional immutable writes and bounded IO."""
 import base64
-import gzip
 import hashlib
 import json
 import re
@@ -112,7 +111,7 @@ class GCSBlobStore:
         if len(raw) > LIMIT:
             raise ValueError("Object exceeds limit")
         key = self._key(digest)
-        body = gzip.compress(raw, compresslevel=3, mtime=0)
+        body = prepared.compressed()
         status, response = self._request("POST", upload=True, body=body,
             query={"uploadType": "media", "name": key, "ifGenerationMatch": "0",
                 "fields": "name,generation,size,md5Hash"})

@@ -64,6 +64,38 @@ def test_existing_rivalry_snapshot_and_concurrent_legacy_write(domain):
     assert put(domain, changed, changed).status_code == 409
 
 
+def test_conditional_garage_read_checks_owner_access_and_current_designs(domain):
+    path = "/v1/me/appearances"
+    alice = headers(domain, "Alice")
+    assert "etag" not in read(domain).headers
+    assert domain.client.get(path, headers={**alice, "If-None-Match": "*"}).status_code == 304
+    car = appearance()
+    assert put(domain, car).status_code == 200
+    assert put(domain, car, player="Bob").status_code == 200
+    first = read(domain)
+    tag = first.headers["etag"]
+    same = domain.client.get(path, headers={**alice, "If-None-Match": tag})
+    assert same.status_code == 304 and same.content == b"" and same.headers["etag"] == tag
+    assert "private" in same.headers["cache-control"] and "Authorization" in same.headers["vary"]
+    assert domain.client.get(path, headers={**headers(domain, "Bob"), "If-None-Match": tag}).status_code == 200
+    assert domain.client.get(path, headers={"If-None-Match": tag}).status_code == 401
+    old = copy.deepcopy(car)
+    car["livery"]["colors"]["accent"] = "abcdef"
+    assert put(domain, car, old).status_code == 200
+    changed = domain.client.get(path, headers={**alice, "If-None-Match": tag})
+    assert changed.status_code == 200 and changed.json()["appearances"]["compact"] == car
+    tag = changed.headers["etag"]
+    assert domain.client.get(path, headers={**alice, "If-None-Match": tag}).status_code == 304
+    car["livery"]["colors"]["body"] = "123456"
+    assert domain.client.put("/v1/rivalry/appearance", headers=alice, json=car).status_code == 200
+    legacy = domain.client.get(path, headers={**alice, "If-None-Match": tag})
+    assert legacy.status_code == 200 and legacy.json()["appearances"]["compact"] == car
+    with domain.factory() as session:
+        remove_account(session, domain.players["Alice"], "a" * 64, str(uuid4()))
+        session.commit()
+    assert domain.client.get(path, headers={**alice, "If-None-Match": legacy.headers["etag"]}).status_code == 401
+
+
 @pytest.mark.parametrize("field,value", [
     ("vehicle_id", "unknown"), ("condition", {}), ("balance", 99999),
     ("livery", {"version": 1}),

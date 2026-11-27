@@ -169,12 +169,9 @@ def accept_verified(session, run, previous, *, incident_free=False, acceptance=N
     """Caller holds Player and commits the award in the verification transaction."""
     board = acceptance.board if acceptance else session.get(Board, run.board_id)
     player = session.get(Player, run.player_id)
-    if (run.status not in ("verified", "skipped") or run.reward_archive_hash or board.manifest.get("purpose") == "creator_test"
+    if (run.status != "verified" or run.reward_archive_hash or board.manifest.get("purpose") == "creator_test"
             or player.is_test_driver or (acceptance.reward if acceptance else session.get(CoinReward, run.id)) is not None):
         return
-    if run.status == "skipped" and (not all(previous) or run.time_ticks < previous[0]
-                                   or min(run.lap_ticks[1:]) < previous[1]):
-        raise ValueError("Unverified completion cannot award a personal best")
     if acceptance:
         # The worker already owns Player's write lock before loading Acceptance.
         # Keep that lock through commit; do not issue a second locking SELECT.

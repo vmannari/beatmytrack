@@ -123,7 +123,7 @@ def generate(settings, document, vehicle_id, traits, attempt=0, pace_scale=1.0, 
             concurrent = bool(getattr(stop_event, "concurrent", False))
             options = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if concurrent and os.name == "nt" else {}
             process = subprocess.Popen(
-                [
+                verifier.engine_command("driver", directory, max(verifier.timeout, PLANNING_TIMEOUT_SECONDS), [
                     verifier.binary,
                     "--headless",
                     "--path",
@@ -133,7 +133,8 @@ def generate(settings, document, vehicle_id, traits, attempt=0, pace_scale=1.0, 
                     "--",
                     f"--input={source}",
                     f"--output={output}",
-                ],
+                ]),
+                env={} if verifier.sandbox else None,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -169,7 +170,7 @@ def generate(settings, document, vehicle_id, traits, attempt=0, pace_scale=1.0, 
                     if size != observed_bytes:
                         observed_bytes = size
                         diagnostics = (directory / "engine.log").read_text(encoding="utf-8", errors="replace")
-                        if re.search(r"SCRIPT ERROR:|(?:^|\s)ERROR:|Parse Error:", diagnostics, re.IGNORECASE):
+                        if verifier.engine_diagnostics(diagnostics):
                             raise RuntimeError("Test controller reported an engine error")
                     if stop_event is not None and stop_event.is_set():
                         raise RuntimeError("Test controller stopped by worker shutdown")
@@ -195,10 +196,8 @@ def generate(settings, document, vehicle_id, traits, attempt=0, pace_scale=1.0, 
         if stop_event is not None and stop_event.is_set():
             raise RuntimeError("Test controller stopped by worker shutdown")
         log_path = directory / "engine.log"
-        if log_path.stat().st_size > 65536 or re.search(
-            r"SCRIPT ERROR:|(?:^|\s)ERROR:|Parse Error:",
+        if log_path.stat().st_size > 65536 or verifier.engine_diagnostics(
             log_path.read_text(encoding="utf-8", errors="replace"),
-            re.IGNORECASE,
         ):
             raise RuntimeError("Test controller reported an engine error")
         if not output.is_file() or output.stat().st_size > MAX_REQUEST_BYTES:

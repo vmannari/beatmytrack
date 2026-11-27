@@ -30,7 +30,7 @@ def launch(folder, mode):
 
 
 def assert_reaped(folder):
-    for name in ("worker.ready", "publication.ready", "discovery.ready", "product.ready", "descendant.ready"):
+    for name in ("worker.ready", "publication.ready", "discovery.ready", "product.ready", "verifier.ready", "descendant.ready"):
         if (folder / name).exists():
             pid = json.loads((folder / name).read_text(encoding="utf8"))["pid"]
             with pytest.raises(ProcessLookupError):
@@ -89,7 +89,25 @@ def test_disabled_telemetry_still_launches_publication_worker(tmp_path):
         cleanup(process, output)
 
 
-@pytest.mark.parametrize("mode", ["product_fail", "worker_fail", "publication_fail", "publication_exit_zero", "discovery_fail", "discovery_exit_zero", "product_exit_zero", "launch_failure", "priority_failure"])
+def test_supervised_verifier_stays_available_through_worker_finish_grace(tmp_path):
+    process, output = launch(tmp_path, "verifier_on")
+    try:
+        wait_file(process, tmp_path, "verifier.ready")
+        wait_file(process, tmp_path, "worker.ready")
+        wait_file(process, tmp_path, "publication.ready")
+        wait_file(process, tmp_path, "discovery.ready")
+        wait_file(process, tmp_path, "product.ready")
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=3) == 0
+        worker = json.loads((tmp_path / "worker.stopped").read_text())
+        verifier = json.loads((tmp_path / "verifier.signal").read_text())
+        assert verifier["at"] >= worker["at"]
+        assert_reaped(tmp_path)
+    finally:
+        cleanup(process, output)
+
+
+@pytest.mark.parametrize("mode", ["product_fail", "worker_fail", "publication_fail", "publication_exit_zero", "discovery_fail", "discovery_exit_zero", "product_exit_zero", "launch_failure", "priority_failure", "verifier_fail", "verifier_exit_zero"])
 def test_child_exit_or_launch_failure_cannot_leave_service_healthy(tmp_path, mode):
     process, output = launch(tmp_path, mode)
     try:

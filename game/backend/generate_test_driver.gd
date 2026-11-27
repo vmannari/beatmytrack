@@ -39,12 +39,9 @@ func run() -> void:
 		trajectory_file.store_string(JSON.stringify(driver.trajectory.serialize()))
 		trajectory_file.close()
 	var session := TrackSession.new(VehicleSimulation.TICK_RATE,RaceRules.LAPS)
-	var proof = preload("res://backend/race_proof.gd").new()
-	proof.capture(sim.state,session,true)
-	var ghost := PersonalGhostRun.new()
-	var bridge := BridgeElevation.new(track)
-	ghost.capture(sim.state,session,track,bridge,sim.config,true)
 	var frames: Array = []
+	var race_path = preload("res://backend/race_proof.gd").new()
+	race_path.capture(sim.state,session,true)
 	var last_gate: int = -1
 	var last_lap: int = -1
 	var progress_tick: int = 0
@@ -65,15 +62,14 @@ func run() -> void:
 		var layer: int = int(sim.state.track_elevated)
 		sim.step(frame,track)
 		session.advance(track,before,sim.state.position,sim.state.route_index,sim.state.track_elevated,layer)
-		proof.capture(sim.state,session)
-		ghost.capture(sim.state,session,track,bridge,sim.config,session.finished)
+		race_path.capture(sim.state,session)
 		if session.next_checkpoint != last_gate or session.completed_laps != last_lap:
 			last_gate = session.next_checkpoint; last_lap = session.completed_laps; progress_tick = tick
 		if session.finished: break
 		if tick-progress_tick > 3600:
 			respond({},"Driver stalled at gate %d on lap %d (position %s, route %d, target %s, direction %s, heading %.3f, missed %d)" % [session.next_checkpoint,session.completed_laps+1,sim.state.position,sim.state.route_index,session.checkpoint_road_center(track),session.checkpoint_direction(track),sim.state.heading,session.missed_checkpoint]); return
 	if not session.finished: respond({},"Driver did not finish all five laps"); return
-	respond({"replay":{"schema":"bmt-trajectory-v1","input_count":frames.size(),"race_proof":proof.recording(session),"ghost":ghost.recording("race")},"vehicle_id":vehicle,
+	respond({"replay":{"schema":"bmt-replay-v1","frames":frames,"race_proof":race_path.recording(session)},"vehicle_id":vehicle,
 		"time_ticks":session.elapsed_ticks,"lap_ticks":session.lap_times.map(func(seconds: float) -> int: return roundi(seconds*VehicleSimulation.TICK_RATE)),
 		"mistakes":driver.mistakes,"profile_version":traits.version,"controller_version":ProfiledRouteDriver.VERSION+("/detour" if driver.obstacle_detours else ""),"manifest":compiled.manifest,
 		"telemetry":{"columns":["tick","s_m","x_m","y_m","actual_v_mps","reference_v_mps","line_error_m","steer","throttle","brake","lap"],"samples":telemetry},

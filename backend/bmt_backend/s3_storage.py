@@ -1,5 +1,4 @@
 """Bounded S3-compatible immutable objects using SigV4 and existing requests transport."""
-import gzip
 import hashlib
 import hmac
 import re
@@ -78,7 +77,7 @@ class S3BlobStore:
         body, digest = prepared.body, prepared.digest
         if len(body) > LIMIT:
             raise ValueError("Object exceeds limit")
-        compressed = gzip.compress(body,compresslevel=3,mtime=0)
+        compressed = prepared.compressed()
         for _ in range(2):
             status,_ = self._request("PUT",self._key(digest),body=compressed,extra={"if-none-match":"*"})
             if status in (200,201):

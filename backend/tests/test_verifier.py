@@ -323,6 +323,27 @@ def test_real_engine_manifest_pins_every_competitive_config(real_verifier):
 
 
 @pytest.mark.godot
+def test_ranked_verifier_uses_simulated_inputs_and_incidents(real_verifier, race_fixture):
+    from bmt_backend.replay_wire import unpack_replay
+    import base64
+    frames = race_fixture["replay"]["frames"]
+    raw = bytearray()
+    for steer, throttle, brake, *more in frames:
+        raw.extend([3+len(more), steer+127, throttle, brake, *(more+[0,0])[:2]])
+    replay = unpack_replay({"schema":"bmt-packed-input-v1", "replay_schema":"bmt-replay-v1",
+                            "frame_count":len(frames), "controls":base64.b64encode(raw).decode()})
+    track, vehicle = race_fixture["document"], race_fixture["vehicle_id"]
+    result = real_verifier.verify_run(track, replay, vehicle)
+    assert result["time_ticks"] == len(frames) and result["lap_ticks"] == [2634,2532,2531,2530,2530]
+    assert result["incident_free"] is True and result["ghost"]
+    two_laps = sum(result["lap_ticks"][:2])
+    daily = real_verifier.verify_run(track, {**replay,"frames":frames[:two_laps]}, vehicle, daily_laps=True, capture_ghost=False)
+    assert daily["lap_ticks"] == result["lap_ticks"][:2]
+    with pytest.raises(VerificationError):
+        real_verifier.verify_run(track, {"schema":"bmt-trajectory-v1"}, vehicle)
+
+
+@pytest.mark.godot
 def test_real_five_lap_race_replays_identically(real_verifier, race_fixture):
     info = real_verifier.validate_track(race_fixture["document"])
     result = real_verifier.verify_canonical_diagnostic(race_fixture["document"], race_fixture["replay"], "compact")

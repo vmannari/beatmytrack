@@ -7,8 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, or_, select, update
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import case, func, or_, select, update
+from sqlalchemy.orm import Session, aliased, defer
 
 from .contracts import current_manifest
 from .cursors import decode_cursor, encode_cursor
@@ -65,7 +65,7 @@ class Vote(BaseModel):
     score: int = Field(strict=True, ge=1, le=5)
 
 
-def track_payload(version: TrackVersion, track: Track, creator: str, base_url: str) -> dict:
+def _track_card(version: TrackVersion, track: Track, creator: str, base_url: str, canonical_hash: str | None) -> dict:
     return {
         **(version.discovery or {}),
         "track_id": track.id,
@@ -76,7 +76,7 @@ def track_payload(version: TrackVersion, track: Track, creator: str, base_url: s
         "creator_id": track.owner_id,
         "creator": creator,
         "redacted_track_hash": version.redacted_track_hash,
-        "canonical_track_hash": version.manifest.get("track_content_hash") if version.redacted_track_hash else None,
+        "canonical_track_hash": canonical_hash,
         "state": version.state,
         "hidden": track.hidden,
         "content_hash": version.content_hash,
@@ -87,8 +87,12 @@ def track_payload(version: TrackVersion, track: Track, creator: str, base_url: s
         if version.rating_count
         else None,
         "share_url": f"{base_url.rstrip('/')}/t/{version.id}",
-        "manifest": current_manifest(version.manifest),
     }
+
+
+def track_payload(version: TrackVersion, track: Track, creator: str, base_url: str) -> dict:
+    canonical_hash = version.manifest.get("track_content_hash") if version.redacted_track_hash else None
+    return {**_track_card(version, track, creator, base_url, canonical_hash), "manifest": current_manifest(version.manifest)}
 
 
 def _payload(request: Request, session: Session, version: TrackVersion) -> dict:
@@ -97,9 +101,15 @@ def _payload(request: Request, session: Session, version: TrackVersion) -> dict:
     return track_payload(version, track, owner.display_name, request.app.state.settings.public_base_url)
 
 
-def discovery_payload(request: Request, version: TrackVersion, track: Track, creator: str) -> dict:
-    result = track_payload(version, track, creator, request.app.state.settings.public_base_url)
-    result.pop("manifest")
+def discovery_select():
+    canonical_hash = case((TrackVersion.redacted_track_hash != "",
+                           TrackVersion.manifest["track_content_hash"].as_string()))
+    return select(TrackVersion, Track, Player.display_name, canonical_hash).options(
+        defer(TrackVersion.manifest, raiseload=True)).select_from(TrackVersion)
+
+
+def discovery_payload(request: Request, version: TrackVersion, track: Track, creator: str, canonical_hash: str | None) -> dict:
+    result = _track_card(version, track, creator, request.app.state.settings.public_base_url, canonical_hash)
     # Legacy projections are repaired by maintenance, never by catalog reads.
     result.update(version.discovery or {"theme": "pine", "points": []})
     return result
@@ -229,8 +239,7 @@ def discover(
     # Only newest published version of each logical track enters discovery; older share links remain usable.
     newer = aliased(TrackVersion)
     statement = (
-        select(TrackVersion, Track, Player.display_name)
-        .select_from(TrackVersion)
+        discovery_select()
         .join(Track, Track.id == TrackVersion.track_id)
         .join(Player, Player.id == Track.owner_id)
         .where(TrackVersion.state == "published", TrackVersion.published_at <= position["snapshot"],
@@ -260,7 +269,7 @@ def discover(
     rows = session.execute(
         statement.order_by(TrackVersion.published_at.desc(), TrackVersion.id).offset(offset).limit(limit + 1)
     ).all()
-    items = [discovery_payload(request, v, t, p) for v, t, p in rows[:limit]]
+    items = [discovery_payload(request, *row) for row in rows[:limit]]
     next_cursor = encode_cursor({"snapshot": position["snapshot"], "time": rows[limit-1][0].published_at, "id": rows[limit-1][0].id}) if len(rows) > limit else None
     session.commit()
     return {"items": items, "next_offset": offset + limit if len(rows) > limit else None, "next_cursor": next_cursor}
@@ -278,8 +287,7 @@ def published_version(session: Session, version_id: str) -> TrackVersion:
     return version
 
 
-def _check_viewer(request, session, version, credentials):
-    track = session.get(Track, version.track_id)
+def _check_viewer(request, session, track, credentials):
     if track.hidden:
         from .studio_case_models import StudioQuarantine
         if session.get(StudioQuarantine, track.id) is not None:
@@ -287,28 +295,33 @@ def _check_viewer(request, session, version, credentials):
     if credentials:
         from .community import check_creator
         viewer = current_player(request, credentials, session)
-        check_creator(session, viewer.id, session.get(Track, version.track_id).owner_id)
+        check_creator(session, viewer.id, track.owner_id)
 
 
 @router.get("/track-versions/{version_id}")
 def public_version(version_id: str, request: Request, session: DB, credentials=Depends(bearer)) -> dict:
     version = published_version(session, version_id)
-    _check_viewer(request, session, version, credentials)
+    _check_viewer(request, session, session.get(Track, version.track_id), credentials)
     return _payload(request, session, version)
 
 
 @router.get("/track-versions/{version_id}/document")
 def public_document(version_id: str, request: Request, session: DB, credentials=Depends(bearer)) -> Response:
-    version = published_version(session, version_id) # Always recheck account visibility.
-    _check_viewer(request, session, version, credentials)
-    owner = session.get(Player, session.get(Track, version.track_id).owner_id)
-    if owner.deleted_at is not None and version.redacted_track_hash is None:
+    # Read the current visibility and immutable identity together, including on cache hits.
+    row = session.execute(select(TrackVersion.content_hash, TrackVersion.redacted_track_hash,
+        Track, Player.deleted_at).select_from(TrackVersion).join(Track, Track.id == TrackVersion.track_id)
+        .join(Player, Player.id == Track.owner_id).where(TrackVersion.id == version_id,
+            TrackVersion.state == "published", Player.disabled.is_(False))).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Published track version not found")
+    content_hash, redacted_hash, track, deleted_at = row
+    _check_viewer(request, session, track, credentials)
+    if deleted_at is not None and redacted_hash is None:
         raise HTTPException(503, "AUTHOR_REDACTION_PENDING")
-    etag = '"' + version.content_hash + '"'
+    etag = '"' + content_hash + '"'
     headers = {"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate", "Vary": "Authorization"}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
-    content_hash = version.content_hash
     session.commit()
     body = request.app.state.immutable_payloads.get(("track", content_hash),
         lambda: canonical_json(request.app.state.blobs.get_json(content_hash)))

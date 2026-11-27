@@ -40,7 +40,7 @@ from .identity_models import Player
 from .middleware import ParsedJSONRoute, check_budget
 from .security import bearer, current_player
 from .track_models import Track, TrackVersion, now
-from .tracks import discovery_payload
+from .tracks import discovery_payload, discovery_select
 
 router = APIRouter(route_class=ParsedJSONRoute, tags=["indexed discovery"])
 PAGE = 20
@@ -57,6 +57,7 @@ class PageRequest(BaseModel):
     exclude: str = Field("", max_length=80)
     locate_version: str = Field("", max_length=36)
     preview_cache: bool = False
+    known_cards: str | None = Field(None, pattern=r"^(?:[0-9a-f]{64})?$", max_length=64)
     known_previews: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=32)
 
 
@@ -374,14 +375,14 @@ def hydrate(db, request, rows, player):
     if not rows:
         return {}
     # Recheck current authority; frozen filter/rank fields never authorize access.
-    statement = (select(TrackVersion, Track, Player.display_name).join(Track, Track.id == TrackVersion.track_id)
+    statement = (discovery_select().join(Track, Track.id == TrackVersion.track_id)
         .join(Player, Player.id == Track.owner_id).where(TrackVersion.id.in_([r["version_id"] for r in rows]),
             TrackVersion.state == "published", Track.hidden.is_(False), Player.disabled.is_(False),
             Player.deleted_at.is_(None), Player.is_test_driver.is_(False)))
     if player:
         statement = statement.where(~Track.owner_id.in_(blocked_ids(db, player.id)))
-    return {v.id: {**discovery_payload(request, v, t, name), "verified_finishers": v.verified_finishers}
-        for v, t, name in db.execute(statement)}
+    return {v.id: {**discovery_payload(request, v, t, name, canonical_hash), "verified_finishers": v.verified_finishers}
+        for v, t, name, canonical_hash in db.execute(statement)}
 
 
 def page(db, request, view, start, player, deadline):
@@ -586,8 +587,10 @@ def handle(body, request, db, credentials, random_choice):
             check_deadline(db, deadline)
             db.commit()
             if body.preview_cache:
-                from .preview_wire import compact_previews
+                from .preview_wire import compact_previews, reuse_cards
                 result = compact_previews(result, body.known_previews)
+                if body.known_cards is not None and not random_choice:
+                    result = reuse_cards(result, body.known_cards)
             return result
     except BaseException as error:
         failure = error

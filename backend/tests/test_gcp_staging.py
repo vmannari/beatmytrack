@@ -42,6 +42,7 @@ def test_retained_test_population_has_separate_runtime_secret(tmp_path):
     c.update(retain_data=True, test_drivers_enabled=True, test_drivers_secret="fixture-test-key")
     assert staging.environment(c, "api")["BMT_TEST_DRIVERS_ENABLED"] == "true"
     assert staging.environment(c, "worker")["BMT_ENVIRONMENT"] == "development"
+    assert staging.environment(c, "worker")["BMT_ENFORCE_DATABASE_PRIVILEGES"] == "true"
     assert staging.environment(c, "migrate")["BMT_DEV_AUTH_ENABLED"] == "false"
     assert staging.environment(c, "smoke")["BMT_TEST_DRIVERS_ENABLED"] == "false"
     commands = staging.deployment_commands(c, "fixture-image", tmp_path)
@@ -65,6 +66,19 @@ def test_api_and_private_studio_explicitly_select_the_bounded_http_entrypoint(tm
     assert not any("bmt_backend.http_server" in v for v in commands["worker"])
 
 
+def test_api_memory_override_only_changes_the_api_allocation(tmp_path):
+    c = config()
+    original = staging.deployment_commands(c, "fixture-image", tmp_path)
+    c["api_memory_mib"] = 512
+    staging.validate(c)
+    reduced = staging.deployment_commands(c, "fixture-image", tmp_path)
+    assert reduced.pop("api") == [arg.replace("--memory=1024Mi", "--memory=512Mi") for arg in original.pop("api")]
+    assert reduced == original
+    c["api_memory_mib"] = 256
+    with pytest.raises(ValueError, match="API memory"):
+        staging.validate(c)
+
+
 class Runner:
     def __init__(self, c):
         self.c, self.n = c, staging.names(c)
@@ -76,7 +90,7 @@ class Runner:
         if self.fail and self.fail in argv:
             raise RuntimeError("Injected cloud command failure")
         assert "--project=" + self.c["project"] in argv
-        args = argv[2:-1]
+        args = [arg for arg in argv[2:] if arg != "--quiet"]
         if "--help" in args:
             return "Fixture CLI interface available"
         if args[:2] == ["auth", "print-access-token"]:
@@ -239,9 +253,9 @@ def test_bootstrap_precedes_api_and_same_digest_is_used_everywhere(tmp_path):
     image = pinned(c)
     assert service.deploy(image) == "https://bmt-fixture.run.app"
     calls = [call for call in runner.calls if "deploy" in call or "execute" in call]
-    assert calls[0][4:6] == ["deploy", service.n["migrate"]]
-    assert calls[1][4:6] == ["execute", service.n["migrate"]]
-    assert calls[2][3:5] == ["deploy", service.n["api"]]
+    assert calls[0][calls[0].index("deploy") + 1] == service.n["migrate"]
+    assert calls[1][calls[1].index("execute") + 1] == service.n["migrate"]
+    assert calls[2][calls[2].index("deploy") + 1] == service.n["api"]
     for call in calls:
         if "deploy" in call:
             assert "--image=" + image in call
@@ -419,3 +433,28 @@ def test_warm_api_minimum_keeps_instance_and_connection_caps(tmp_path):
         c["api_min"] = value
         with pytest.raises(ValueError, match="warm API"):
             staging.validate(c, apply=True)
+
+
+def test_cloud_verifier_receives_only_bounded_local_volumes(tmp_path):
+    c = config()
+    c["admin_enabled"] = True
+    image = pinned(c)
+    commands = staging.deployment_commands(c, image, tmp_path)
+    for role in ("api", "admin"):
+        command = commands[role]
+        backend = command[command.index("--container=backend") + 1:command.index("--container=verifier")]
+        sidecar = command[command.index("--container=verifier") + 1:]
+        assert "--image=" + image in backend and "--image=" + image in sidecar
+        assert "--args=-m,bmt_backend.verifier_channel" in sidecar and "--memory=768Mi" in sidecar
+        assert not any(arg.startswith(("--set-secrets", "--env-vars", "--port=")) for arg in sidecar)
+        mounts = [arg for arg in sidecar if arg.startswith("--add-volume-mount")]
+        assert mounts == ["--add-volume-mount=volume=verifier-ipc,mount-path=/run/bmt-verifier",
+                          "--add-volume-mount=volume=verifier-tmp,mount-path=/tmp"]
+        assert mounts[0] in backend and mounts[1] not in backend
+        sql_mount = "--add-volume-mount=volume=cloudsql,mount-path=/cloudsql"
+        assert sql_mount in backend and sql_mount not in sidecar
+        assert staging.environment(c, role)["BMT_VERIFIER_SOCKET"] == "/run/bmt-verifier/engine.sock"
+    worker = commands["worker"]
+    assert "--args=-m,bmt_backend.service_worker,--with-verifier" in worker
+    assert "--container=verifier" not in worker
+    assert "--add-volume-mount=volume=cloudsql,mount-path=/cloudsql" not in worker

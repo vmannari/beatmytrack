@@ -51,6 +51,9 @@ def supervisor(folder, mode):
         "publication": (sys.executable, __file__, "child", str(folder), "publication", publication_mode),
         "discovery": (sys.executable, __file__, "child", str(folder), "discovery", discovery_mode),
         "product": (sys.executable, __file__, "child", str(folder), "product", product_mode)}
+    if mode.startswith("verifier_"):
+        verifier_mode = "fail" if mode == "verifier_fail" else "exit_zero" if mode == "verifier_exit_zero" else "normal"
+        commands["verifier"] = (sys.executable, __file__, "child", str(folder), "verifier", verifier_mode)
 
     def factory(role, command):
         if mode in ("launch_failure", "priority_failure") and role == "product":
@@ -64,6 +67,8 @@ def supervisor(folder, mode):
 
     previous = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)}
     options = {"shutdown_seconds": 0.6, "commands": commands, "child_factory": factory}
+    if mode.startswith("verifier_"):
+        options["with_verifier"] = True
     if mode != "off":
         options["telemetry_enabled"] = True
     result = supervise(**options)

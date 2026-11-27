@@ -324,6 +324,15 @@ func open(value: String) -> void:
 		return
 	_selection_serial += 1
 	var serial: int = _selection_serial
+	# Inbox rows already carry validated detail snapshots. Display the tapped
+	# race while its standings and attempt counts refresh.
+	if selected.get("code","") != code:
+		for item: Dictionary in items:
+			if item.code == code:
+				selected = item
+				selected_stage = 0
+				error = ""
+				break
 	busy = true
 	_busy_serial += 1
 	var busy_serial: int = _busy_serial

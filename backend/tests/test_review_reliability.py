@@ -3,7 +3,7 @@ import os
 from dataclasses import replace
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import event, update
 from test_domains import domain as domain_fixture
 from test_domains import headers, public_course, submit, ticket, upload
 
@@ -203,6 +203,27 @@ def test_document_etag_rechecks_disabled_owner(domain):
         session.get(Player, domain.players["Creator"]).disabled = True
         session.commit()
     assert domain.client.get(path, headers={"If-None-Match":first.headers["etag"]}).status_code == 404
+
+
+def test_public_document_reads_visibility_once_without_manifest(domain):
+    version, _ = public_course(domain)
+    path = f"/v1/track-versions/{version['version_id']}/document"
+    reads = []
+
+    def capture(_conn, _cursor, statement, *_args):
+        if statement.lstrip().upper().startswith("SELECT"):
+            reads.append(statement)
+
+    event.listen(domain.app.state.engine, "before_cursor_execute", capture)
+    try:
+        body = domain.client.get(path)
+        assert body.status_code == 200 and len(reads) == 1
+        assert "track_versions.manifest" not in reads[0]
+        reads.clear()
+        cached = domain.client.get(path, headers={"If-None-Match": body.headers["etag"]})
+        assert cached.status_code == 304 and cached.content == b"" and len(reads) == 1
+    finally:
+        event.remove(domain.app.state.engine, "before_cursor_execute", capture)
 
 
 def test_board_cache_tracks_pbs_and_restrictions_across_sessions(domain):

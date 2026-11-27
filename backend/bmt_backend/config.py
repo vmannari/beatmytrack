@@ -37,6 +37,7 @@ class Settings:
     environment: str = "production"
     dev_auth_enabled: bool = False
     test_drivers_enabled: bool = False
+    enforce_database_privileges: bool = False
     test_driver_api_url: str = ""
     purchase_simulation_enabled: bool = False
     temporary_ad_resumes_enabled: bool = False
@@ -110,6 +111,8 @@ class Settings:
     edge_limit_per_minute: int = 12000
     pre_auth_limit_per_minute: int = 600
     trusted_proxy_networks: tuple[str, ...] = field(default_factory=tuple)
+    verifier_socket: str = ""
+    verifier_sandbox: bool = False
     persistent_verifier: bool = True
     verifier_recycle_jobs: int = 100
     verifier_idle_seconds: int = 30

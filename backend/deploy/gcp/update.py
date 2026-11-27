@@ -44,22 +44,30 @@ def assert_authority_layout(service, config):
              ("migrate","migrator","admin_secret","migrator")]
     if config.get("admin_enabled"):
         roles.append(("admin","staff_runtime","staff_secret","admin"))
+    backend_names = {}
     for resource, account, secret, workload in roles:
         node = service.describe("job" if resource=="migrate" else "worker" if resource=="worker" else "api",service.n[resource])
         for _ in range(8):
             if not isinstance(node,dict) or node.get("containers"):break
             node=node.get("template") or node.get("spec")
-        require(isinstance(node,dict) and len(node.get("containers",[]))==1,
+        containers = node.get("containers", []) if isinstance(node, dict) else []
+        backends = [c for c in containers if c.get("name") != "verifier"]
+        isolates = [c for c in containers if c.get("name") == "verifier"]
+        require(len(backends) == 1 and len(isolates) <= (0 if resource == "migrate" else 1)
+                and all(not c.get("env") and not c.get("envFrom") for c in isolates),
                 "Security authority cutover required before image-only updates; see docs/SECURITY_FIXES_2026_10_24.md")
         expected=service.n[account]+"@"+config["project"]+".iam.gserviceaccount.com"
         require((node.get("serviceAccount") or node.get("serviceAccountName"))==expected,
                 "Separate runtime service accounts must be deployed before image-only updates")
-        env={value["name"]:value for value in node["containers"][0].get("env",[])}
+        backend_names[resource] = backends[0].get("name") or "backend"
+        env={value["name"]:value for value in backends[0].get("env",[])}
         binding=env.get("BMT_DATABASE_URL",{})
         reference=(binding.get("valueSource") or binding.get("valueFrom") or {}).get("secretKeyRef",{})
         actual=(reference.get("secret") or reference.get("name") or "").rsplit("/",1)[-1]
         require(actual==service.n[secret] and env.get("BMT_WORKLOAD_ROLE",{}).get("value")==workload,
                 "Separate workload credentials/configuration must be deployed before image-only updates")
+
+    return backend_names
 
 
 class Updater:
@@ -84,7 +92,7 @@ class Updater:
     def run(self):
         s = self.service
         s.preflight()
-        assert_authority_layout(s,self.config)
+        backend_names = assert_authority_layout(s,self.config)
         old = json.loads((self.directory / "deployment.json").read_text())
         self.receipt = {"started_utc": datetime.now(timezone.utc).isoformat(),
                         "owner": self.config["owner"], "old_image": old["image"],
@@ -96,7 +104,8 @@ class Updater:
             resource = s.describe(kind, name)
             require(resource is not None, "Missing owned resource: " + name)
             if kind in ("api", "worker", "job"):
-                require(staging.resource_image(resource) == old["image"],
+                expected = old.get("resource_images", {}).get(name, old["image"])
+                require(staging.resource_image(resource) == expected,
                         "Existing image mismatch; reconcile the partial rollout before retrying: " + name)
             if kind == "sql":
                 require(resource.get("settings", {}).get("deletionProtectionEnabled") is True,
@@ -134,7 +143,9 @@ class Updater:
             self.check_source()
             print("Updating " + kind, flush=True)
             http = staging.http_command("create_admin_app" if kind == "admin" else "create_app") if kind in ("api", "admin") else []
-            s.call("run", command, "update", s.n[kind], "--region=" + self.config["region"], "--image=" + image, *http)
+            args = ["run", command, "update", s.n[kind], "--region=" + self.config["region"],
+                    "--image=" + image, *http, "--update-env-vars=BMT_VERIFIER_SOCKET=/run/bmt-verifier/engine.sock"]
+            s.call(*staging.isolated_workload(args, image, worker=kind == "worker", backend_name=backend_names[kind]))
             self.receipt[kind + "_updated"] = True
             self.save()
         for job in ([s.n["smoke"], catalog] if catalog_exists else [s.n["smoke"]]):
@@ -153,7 +164,12 @@ class Updater:
             self.job_code(catalog_code(apply))
         self.check_source()
         staging.write_json(self.directory / ("deployment-before-update-" + str(matches[0]["id"]) + ".json"), old)
-        staging.write_json(self.directory / "deployment.json", {**old, "image": image})
+        updated_images = {**old.get("resource_images", {}),
+                          **{s.n[role]: image for role in ("api", "worker", "migrate", "smoke")}}
+        if self.config.get("admin_enabled"):
+            updated_images[s.n["admin"]] = image
+        staging.write_json(self.directory / "deployment.json", {**old, "image": image,
+                                                               "resource_images": updated_images})
         population = self.directory / "test-population.json"
         if population.exists():
             value = json.loads(population.read_text())

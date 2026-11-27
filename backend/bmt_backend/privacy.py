@@ -33,6 +33,10 @@ class DeleteBody(BaseModel):
         return value.lower()
 
 
+class GameDeleteBody(DeleteBody):
+    deletion_grant: str | None = Field(default=None, max_length=128)
+
+
 class WebDeleteBody(DeleteBody):
     token: str = Field(min_length=32, max_length=128)
 
@@ -127,7 +131,7 @@ def remove_account(session, player_id, credential_hash, request_id):
 
 
 @router.post("/v1/privacy/account-deletion", status_code=202)
-def delete_account(body: DeleteBody, request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+def delete_account(body: GameDeleteBody, request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
                    session=Depends(get_session)):
     if credentials is None or credentials.scheme.lower() != "bearer" or not 32 <= len(credentials.credentials) <= 256:
         raise HTTPException(401, "AUTH_REQUIRED")
@@ -143,6 +147,15 @@ def delete_account(body: DeleteBody, request: Request, credentials: HTTPAuthoriz
         if error.status_code == 401 and old:
             return confirmed_receipt(request, session, old)
         raise
+    if not body.deletion_grant:
+        raise HTTPException(403, "DELETION_VERIFICATION_REQUIRED")
+    try:
+        row, verified_player = web_identity(session, body.deletion_grant)
+    except HTTPException as error:
+        raise HTTPException(403, "DELETION_VERIFICATION_REQUIRED") from error
+    if verified_player != player.id:
+        raise HTTPException(403, "DELETION_VERIFICATION_REQUIRED")
+    row.consumed = True
     # This transaction intentionally changes the write fence into an irreversible tombstone.
     session.info.pop("privacy_actor", None)
     return confirmed_receipt(request, session, remove_account(session, player.id, credential_hash, body.request_id))
@@ -150,13 +163,14 @@ def delete_account(body: DeleteBody, request: Request, credentials: HTTPAuthoriz
 
 @router.post("/v1/privacy/preferences")
 def preferences(body: Preferences, player=Depends(current_player), session=Depends(get_session)):
-    player.analytics_enabled = body.analytics_enabled
+    session.execute(update(Player).where(Player.id == player.id).values(analytics_enabled=body.analytics_enabled))
     session.commit()
-    return {"analytics_enabled": player.analytics_enabled}
+    return {"analytics_enabled": body.analytics_enabled}
 
 
 def web_identity(session, token):
-    row = session.scalar(select(BrowserLogin).where(BrowserLogin.poll_hash == digest(token),
+    from .browser_auth import poll_hash
+    row = session.scalar(select(BrowserLogin).where(BrowserLogin.poll_hash == poll_hash(token, "delete_account"),
         BrowserLogin.expires_at > now(), BrowserLogin.consumed.is_(False)).with_for_update())
     if row is None:
         raise HTTPException(401, "LOGIN_EXPIRED")
@@ -185,15 +199,23 @@ def web_delete(body: WebDeleteBody, request: Request, session=Depends(get_sessio
     old = repeated(session, credential_hash, body.request_id)
     if old:
         return confirmed_receipt(request, session, old)
-    # Find identity before taking the owner lock, following the shared owner-first order.
-    _row, player_id = web_identity(session, body.token)
-    if player_id is None:
-        raise HTTPException(409, "SIGN_IN_PENDING")
-    session.rollback()
-    player = session.scalar(select(Player).where(Player.id == player_id).with_for_update())
-    row, confirmed_player = web_identity(session, body.token)
-    if player is None or confirmed_player != player_id:
-        raise HTTPException(401, "LOGIN_EXPIRED")
+    try:
+        # Find identity before taking the owner lock, following the shared owner-first order.
+        _row, player_id = web_identity(session, body.token)
+        if player_id is None:
+            raise HTTPException(409, "SIGN_IN_PENDING")
+        session.rollback()
+        player = session.scalar(select(Player).where(Player.id == player_id).with_for_update())
+        row, confirmed_player = web_identity(session, body.token)
+        if player is None or confirmed_player != player_id:
+            raise HTTPException(401, "LOGIN_EXPIRED")
+    except HTTPException:
+        # A competing retry may have consumed this grant while we waited.
+        session.rollback()
+        old = repeated(session, credential_hash, body.request_id)
+        if old:
+            return confirmed_receipt(request, session, old)
+        raise
     row.consumed = True
     return confirmed_receipt(request, session, remove_account(session, player_id, credential_hash, body.request_id))
 

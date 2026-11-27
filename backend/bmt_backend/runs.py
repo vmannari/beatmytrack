@@ -66,6 +66,8 @@ def _ticket_payload(ticket: RunTicket, board: Board) -> dict:
         "board_id": board.id,
         "version_id": board.version_id,
         "manifest": board.manifest,
+        "canonical_race_inputs_version": 0 if board.manifest.get("purpose") == "creator_test" else 1,
+        "tiered_race_verification_version": int(ticket.tiered_verification and board.manifest.get("purpose", "race") == "race"),
         "expires_at": ticket.expires_at,
     }
 
@@ -185,7 +187,7 @@ def validate_replay(replay: dict) -> None:
 @router.post("/runs", status_code=202)
 def submit(payload: SubmitRun, request: Request, session: DB, player: Auth, key: Key, admission: PublishedRunAdmission = Depends()) -> dict:
     from .replay_wire import unpack_replay
-    payload.replay = unpack_replay(payload.replay)
+    payload.replay = unpack_replay(payload.replay, keep_motion_controls=True)
     validate_replay(payload.replay)
     prepared = prepare_json(payload.replay)
     body = {"ticket_id": payload.ticket_id, "replay_hash": prepared.digest}
@@ -207,6 +209,15 @@ def submit(payload: SubmitRun, request: Request, session: DB, player: Auth, key:
         raise HTTPException(410, "Run ticket expired")
     from .non_improving_runs import candidate, complete, no_improvement
     proposed = candidate(payload.replay)
+    from .verifier import GodotVerifier
+    if (ticket.tiered_verification and board.manifest.get("purpose", "race") == "race"
+            and isinstance(request.app.state.verifier, GodotVerifier) and not payload.replay.get("race_proof")):
+        raise HTTPException(422, "RANKED_TRAJECTORY_REQUIRED")
+    path_only_ranked = (board.manifest.get("purpose") != "creator_test"
+                        and payload.replay.get("schema") == "bmt-trajectory-v1"
+                        and isinstance(request.app.state.verifier, GodotVerifier))
+    if path_only_ranked and not no_improvement(session, ticket, board, proposed):
+        raise HTTPException(422, "RANKED_INPUTS_REQUIRED")
     if proposed is None:
         check_capacity(session, player.id, request.app.state.settings.max_queued_runs)
     from .resumes import validate_receipts
@@ -238,6 +249,8 @@ def submit(payload: SubmitRun, request: Request, session: DB, player: Auth, key:
         validate_receipts(session, ticket.id, payload.replay, settle=True)
         run = complete(session, ticket, board, replay_hash, payload.replay, proposed)
         return commit_response(session, player.id, "submit_run", key, body, run_payload(run))
+    if path_only_ranked:
+        raise HTTPException(422, "RANKED_INPUTS_REQUIRED")
     check_capacity(session, player.id, request.app.state.settings.max_queued_runs)
     validate_receipts(session, ticket.id, payload.replay)
     admit(session, player.id, request.app.state.settings.max_queued_runs)
@@ -736,4 +749,9 @@ def ghost(board_id: str, player_id: str, request: Request, session: BoardDB, pla
     }
     replay_hash = run.replay_hash
     session.commit()  # Release the snapshot connection before storage pin/IO.
-    return {**result, "replay": request.app.state.blobs.get_json(replay_hash)}
+    from .replay_wire import unpack_replay
+    replay = unpack_replay(request.app.state.blobs.get_json(replay_hash))
+    if "ghost" in replay:
+        from .path_wire import presentation_ghost
+        replay["ghost"] = presentation_ghost(replay)
+    return {**result, "replay": replay}

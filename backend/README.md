@@ -1,3 +1,5 @@
+The November 22 security update requires a matching ranked client, API and verifier worker. Ranked scores and coin rewards use replayed driving inputs. Permanent account deletion requires a fresh Google verification for that action. [Rollout order, dependency updates and verification](../docs/SECURITY_REVIEW_2026_11_22.md).
+
 <!-- STUDIO-USAGE-DEPLOY-20261027 -->
 **Usage & costs is deployed** to the existing private Studio. Reload Studio and select the workspace for live resource headroom and Ville-only partial cost attribution. The owner-enabled EU billing export is awaiting its first provider table/data; unavailable currency totals are intentional. Existing Google/MFA access, API/worker configuration and canonical game remain. [Deployment, live validation and remaining billing limits](../docs/STUDIO_USAGE_DEPLOY_2026_10_27.md).
 <!-- /STUDIO-USAGE-DEPLOY-20261027 -->

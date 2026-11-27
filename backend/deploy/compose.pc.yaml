@@ -6,6 +6,7 @@ x-runtime: &runtime
   init: true
   working_dir: /app
   environment: &environment
+    BMT_VERIFIER_SOCKET: /run/bmt-verifier/engine.sock
     BMT_ENVIRONMENT: development
     BMT_DEV_AUTH_ENABLED: "true"
     BMT_TEST_DRIVERS_ENABLED: ${BMT_TEST_DRIVERS_ENABLED:-false}
@@ -24,11 +25,35 @@ x-runtime: &runtime
   volumes:
     - ../bmt_backend:/app/bmt_backend:ro
     - objects:/var/lib/bmt/objects
+    - verifier_ipc:/run/bmt-verifier:ro
   logging:
     driver: json-file
     options: {max-size: 5m, max-file: "2"}
 
 services:
+  verifier:
+    image: bmt-backend:local
+    command: [python, -m, bmt_backend.verifier_channel]
+    user: "10001:10001"
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - verifier_ipc:/run/bmt-verifier
+    cpus: "1.0"
+    mem_limit: 768m
+    memswap_limit: 768m
+    pids_limit: 96
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "from pathlib import Path; assert Path('/run/bmt-verifier/engine.sock').is_socket()"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
   db:
     image: postgres:17-bookworm
     restart: unless-stopped
@@ -70,6 +95,7 @@ services:
     command: [python, -m, bmt_backend.http_server, "bmt_backend.app:create_app", --factory, --host, "0.0.0.0", --port, "8080", --no-proxy-headers, --no-access-log]
     depends_on:
       migrate: {condition: service_completed_successfully}
+      verifier: {condition: service_healthy}
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3).close()"]
       interval: 3s
@@ -88,6 +114,7 @@ services:
     command: [python, -m, bmt_backend.service_worker]
     depends_on:
       migrate: {condition: service_completed_successfully}
+      verifier: {condition: service_healthy}
 
   admin:
     <<: *runtime
@@ -106,8 +133,10 @@ services:
     ports: ["127.0.0.1:18182:8080"]
     depends_on:
       migrate: {condition: service_completed_successfully}
+      verifier: {condition: service_healthy}
     restart: unless-stopped
 
 volumes:
+  verifier_ipc: {}
   postgres_data:
   objects:

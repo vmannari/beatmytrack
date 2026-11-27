@@ -59,6 +59,9 @@ def validate(config, *, apply=False, now=None):
         raise ValueError("Initial staging allows at most two API replicas")
     if type(config.get("api_min", 0)) is not int or not 0 <= config.get("api_min", 0) <= min(1, config["api_max"]):
         raise ValueError("Staging permits zero or one warm API instance within the replica cap")
+    api_memory_mib = config.get("api_memory_mib", 1024)
+    if type(api_memory_mib) is not int or api_memory_mib not in (512, 768, 1024):
+        raise ValueError("API memory must be 512, 768 or 1024 MiB")
     if type(config.get("worker_instances")) is not int or not 1 <= config["worker_instances"] <= 2:
         raise ValueError("Initial staging allows one or two workers")
     if type(config.get("telemetry_enabled", False)) is not bool:
@@ -126,6 +129,7 @@ def labels(config):
 
 def environment(config, role, public_url="https://staging.invalid"):
     result = {"BMT_WORKLOAD_ROLE": {"migrate": "migrator", "smoke": "operator"}.get(role, role),
+        "BMT_ENFORCE_DATABASE_PRIVILEGES": "true",
         "BMT_STUDIO_LEGACY_KEYS_ENABLED": "false", "BMT_STUDIO_STAFF_REQUIRE_MFA": "true",
         "BMT_TEMPORARY_AD_RESUMES_ENABLED": "false", "BMT_ENVIRONMENT": "production", "BMT_DEV_AUTH_ENABLED": "false", "BMT_TEST_DRIVERS_ENABLED": "false",
         "BMT_OBJECT_BACKEND": "gcs", "BMT_GCS_BUCKET": names(config)["bucket"], "BMT_GCS_PREFIX": "bmt/v1",
@@ -135,11 +139,13 @@ def environment(config, role, public_url="https://staging.invalid"):
         "BMT_TELEMETRY_ENABLED": str(config.get("telemetry_enabled", False)).lower(),
         "BMT_WORLD_RANKING_LAUNCH_WEEK": str(config.get("world_ranking_launch_week", 0)),
         "BMT_READINESS_CACHE_SECONDS": "2", "BMT_READINESS_STORAGE_CACHE_SECONDS": "30", "BMT_READINESS_TIMEOUT_SECONDS": "2",
-        "BMT_UPLOAD_CONCURRENCY": "2", "BMT_MAX_QUEUED_RUNS": "128", "BMT_PERSISTENT_VERIFIER": "true",
+        "BMT_UPLOAD_CONCURRENCY": "2", "BMT_MAX_QUEUED_RUNS": "128",
         "BMT_WORKER_SHUTDOWN_GRACE_SECONDS": "5", "BMT_STAGING_OWNER": config["owner"]}
     if config.get("cost_optimisation") is True:
         result.update(BMT_OBJECT_PACKING_ENABLED="true", BMT_RETENTION_DAYS="7", BMT_COST_ARCHIVE_DAYS="7",
             BMT_COST_ARCHIVE_BATCH="500", BMT_HTTP_SUCCESS_SAMPLE_PER_MILLE="10", BMT_HTTP_METRICS_INTERVAL_SECONDS="60")
+    if role in ("worker", "api", "admin"):
+        result["BMT_VERIFIER_SOCKET"] = "/run/bmt-verifier/engine.sock"
     if role == "admin":
         result["BMT_STUDIO_STAFF_AUDIENCES"] = ",".join(config.get("studio_staff_audiences", []))
         result["BMT_STUDIO_STAFF_SUBJECTS"] = json.dumps(config.get("studio_staff_subjects", {}))
@@ -168,12 +174,31 @@ def environment(config, role, public_url="https://staging.invalid"):
 
 
 def command(config, *args):
-    return [*config["gcloud"], "--project=" + config["project"], *args, "--quiet"]
+    return [*config["gcloud"], "--project=" + config["project"], "--quiet", *args]
 
 
 def http_command(factory="create_app"):
     return ["--command=python", "--args=-m,bmt_backend.http_server,bmt_backend.app:" + factory
             + ",--factory,--host,0.0.0.0,--port,8080,--no-proxy-headers,--no-access-log,--limit-concurrency,24,--timeout-keep-alive,5"]
+
+
+def isolated_workload(args, image, *, worker=False, backend_name="backend"):
+    if worker:
+        return [arg for arg in args if not arg.startswith(("--command=", "--args="))] + [
+            "--command=python", "--args=-m,bmt_backend.service_worker,--with-verifier"]
+    scoped = ("--image=", "--memory=", "--cpu=", "--command=", "--args=", "--port=",
+              "--env-vars-file=", "--set-secrets=", "--update-env-vars=", "--liveness-probe=", "--startup-probe=")
+    shared = [arg for arg in args if not arg.startswith(scoped)]
+    if not worker:
+        shared.append("--execution-environment=gen2")
+    mount = "--add-volume-mount=volume=verifier-ipc,mount-path=/run/bmt-verifier"
+    return [*shared, "--add-volume=name=verifier-ipc,type=in-memory,size-limit=1Mi",
+            "--add-volume=name=verifier-tmp,type=in-memory,size-limit=64Mi",
+            "--container=" + backend_name, *[arg for arg in args if arg.startswith(scoped)], mount,
+            "--add-volume-mount=volume=cloudsql,mount-path=/cloudsql",
+            "--container=verifier", "--image=" + image, "--cpu=1", "--memory=768Mi",
+            "--command=python", "--args=-m,bmt_backend.verifier_channel", mount,
+            "--add-volume-mount=volume=verifier-tmp,mount-path=/tmp"]
 
 
 def deployment_commands(config, image, directory):
@@ -187,10 +212,15 @@ def deployment_commands(config, image, directory):
         bindings = "BMT_DATABASE_URL=" + n[secret] + ":1"
         if config.get("test_drivers_enabled") is True and role in ("api", "worker"):
             bindings += ",BMT_DEV_AUTH_KEY=" + config["test_drivers_secret"] + ":1"
+        memory_mib = 768
+        if role == "api":
+            memory_mib = config.get("api_memory_mib", 1024)
+        elif role == "worker" and config.get("cost_optimisation") is True:
+            memory_mib = 1024
         return ["--image=" + image, "--region=" + region, "--service-account=" + account(identity),
             "--set-cloudsql-instances=" + sql, "--set-secrets=" + bindings,
             "--env-vars-file=" + str(directory / (role + "-env.json")), "--labels=" + label,
-            "--cpu=1", "--memory=" + ("1024Mi" if role == "api" or (role == "worker" and config.get("cost_optimisation") is True) else "768Mi")]
+            "--cpu=1", f"--memory={memory_mib}Mi"]
     job = ["--command=python", "--tasks=1", "--parallelism=1", "--max-retries=0", "--task-timeout=300s"]
     result = {
         "migrate": command(config, "run", "jobs", "deploy", n["migrate"], *common("migrate", "migrator", "admin_secret"),
@@ -215,6 +245,9 @@ def deployment_commands(config, image, directory):
         result["admin"] = command(config, "run", "deploy", n["admin"], *common("admin", "staff_runtime", "staff_secret"),
             *http_command("create_admin_app"),
             "--port=8080", "--concurrency=8", "--min=0", "--max=1", "--timeout=60s", "--ingress=all", "--no-allow-unauthenticated")
+    for role in ("api", "worker", "admin"):
+        if role in result:
+            result[role] = isolated_workload(result[role], image, worker=role == "worker")
     return result
 
 
@@ -269,7 +302,12 @@ def resource_image(resource):
     for _ in range(8):
         containers = node.get("containers")
         if type(containers) is list:
-            return containers[0].get("image") if len(containers) == 1 else None
+            if len(containers) == 1:
+                return containers[0].get("image")
+            if len(containers) == 2 and sum(c.get("name") == "verifier" for c in containers) == 1:
+                images = {c.get("image") for c in containers}
+                return images.pop() if len(images) == 1 else None
+            return None
         node = node.get("template") or node.get("spec")
         if type(node) is not dict:
             return None
@@ -452,7 +490,7 @@ class Staging:
                     source.update(path.read_bytes())
         for name in ("backend/Dockerfile", "backend/Dockerfile.dockerignore", "backend/README.md", "backend/requirements.lock",
                      "backend/pyproject.toml", "godot-version.txt", "backend/deploy/object_archive.py",
-                     "backend/deploy/check_godot.py", "backend/deploy/stage_verifier.py", "backend/tests/fixtures/verified_oval.json"):
+                     "backend/deploy/check_godot.py", "backend/deploy/check_verifier_isolation.py", "backend/deploy/stage_verifier.py", "backend/tests/fixtures/verified_oval.json"):
             source.update(name.encode())
             source.update((ROOT / name).read_bytes())
         receipt = self.directory / "image.json"

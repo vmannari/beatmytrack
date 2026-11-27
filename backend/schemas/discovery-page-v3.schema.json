@@ -77,6 +77,25 @@
     "total": {
       "type": "null"
     },
+    "cards_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "card_stats": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "prefixItems": [
+          {"type": "integer", "minimum": 0},
+          {"type": ["number", "null"]},
+          {"type": "integer", "minimum": 0}
+        ]
+      }
+    },
     "has_more": {
       "type": "boolean"
     },

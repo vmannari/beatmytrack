@@ -1,8 +1,25 @@
 from concurrent.futures import ThreadPoolExecutor
+import gzip
+import hashlib
+import json
+from pathlib import Path
 
 import pytest
 
-from bmt_backend.storage import LocalBlobStore
+from bmt_backend.storage import LocalBlobStore, prepare_json
+
+
+def test_ranked_input_compression_preserves_stored_identity_and_old_objects(tmp_path):
+    replay = json.loads((Path(__file__).parent / "fixtures/verified_oval.json").read_text())["replay"]
+    prepared = prepare_json(replay)
+    store = LocalBlobStore(str(tmp_path))
+    digest = store.put_json(prepared)
+    previous = gzip.compress(prepared.body, compresslevel=3, mtime=0)
+    assert digest == hashlib.sha256(prepared.body).hexdigest()
+    assert store._path(digest).stat().st_size < len(previous)
+    assert store.get_json(digest) == replay
+    store._path(digest).write_bytes(previous)
+    assert store.put_json(replay) == digest and store.get_json(digest) == replay
 
 
 def test_atomic_deduplication_and_integrity(tmp_path):

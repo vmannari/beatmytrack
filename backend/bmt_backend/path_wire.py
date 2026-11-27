@@ -9,6 +9,46 @@ from fastapi import HTTPException
 SCHEMA = "bmt-packed-path-v1"
 MAX_SAMPLES = 216000 // 6 + 12
 RECORD = struct.Struct("<IddB")
+MOTION_SCHEMA = "bmt-packed-motion-v1"
+MOTION = struct.Struct("<IffffB")
+
+
+def motion_bytes(proof):
+    """Bound the allocation before decoding the fixed-width motion records."""
+    from .verifier import VerificationError
+    count, data = proof.get("count"), proof.get("data")
+    if (set(proof) != {"schema", "count", "data"} or proof.get("schema") != MOTION_SCHEMA
+            or type(count) is not int or not 2 <= count <= MAX_SAMPLES
+            or type(data) is not str or len(data) != 4 * ((count * MOTION.size + 2) // 3)):
+        raise VerificationError("Malformed packed movement proof")
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (ValueError, binascii.Error):
+        raise VerificationError("Malformed packed movement data") from None
+    if len(raw) != count * MOTION.size:
+        raise VerificationError("Wrong packed movement length")
+    return raw
+
+
+def presentation_ghost(replay):
+    ghost = replay.get("ghost", {})
+    if type(ghost) is not dict or ghost.get("schema") != "bmt-motion-ghost-v1":
+        return ghost
+    proof, poses = replay.get("race_proof", {}), ghost.get("poses")
+    if (proof.get("schema") != MOTION_SCHEMA or type(poses) is not list
+            or len(poses) != proof.get("count") or "ticks" not in ghost):
+        return {}
+    restored = []
+    for channels, (tick, x, y, _, _, _) in zip(poses, MOTION.iter_unpack(motion_bytes(proof)), strict=True):
+        if type(channels) in (int, float):
+            restored.append([tick, x, y, 0, channels, 0, 0])
+        elif type(channels) is list and len(channels) == 4:
+            restored.append([tick, x, y, *channels])
+        elif type(channels) is list and len(channels) == 7:
+            restored.append(channels)
+        else:
+            return {}
+    return {"ticks": ghost["ticks"], "poses": restored}
 
 
 def unpack_path(value):

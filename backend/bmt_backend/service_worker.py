@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import logging
 import os
 import signal
@@ -19,11 +20,14 @@ def _product_priority():
 
 
 def _spawn(role, command):
-    environment = {k: v for k, v in os.environ.items() if not (
-        k.startswith(("BMT_ADMIN_", "BMT_STUDIO_STAFF_", "BMT_STUDIO_MONITOR_")) or
-        k in ("BMT_STUDIO_MONITOR_SOURCE_TOKENS", "BMT_STUDIO_MONITOR_WEBHOOK_KEY",
-              "BMT_API_DB_PASSWORD", "BMT_ADMIN_DB_PASSWORD", "BMT_MIGRATOR_DB_PASSWORD"))}
-    environment["BMT_WORKLOAD_ROLE"] = "worker"
+    if role == "verifier":
+        environment = {"HOME": "/tmp/bmt", "LANG": "C.UTF-8"}
+    else:
+        environment = {k: v for k, v in os.environ.items() if not (
+            k.startswith(("BMT_ADMIN_", "BMT_STUDIO_STAFF_", "BMT_STUDIO_MONITOR_")) or
+            k in ("BMT_STUDIO_MONITOR_SOURCE_TOKENS", "BMT_STUDIO_MONITOR_WEBHOOK_KEY",
+                  "BMT_API_DB_PASSWORD", "BMT_ADMIN_DB_PASSWORD", "BMT_MIGRATOR_DB_PASSWORD"))}
+        environment["BMT_WORKLOAD_ROLE"] = "worker"
     options = {"start_new_session": os.name == "posix", "env": environment}
     if role in ("product", "ranking", "packing") and sys.platform.startswith("linux"):
         options["preexec_fn"] = _product_priority
@@ -75,7 +79,7 @@ def _kill_group(child):
     return False
 
 
-def supervise(*, telemetry_enabled=False, ranking_enabled=False, packing_enabled=False, shutdown_seconds=7.0, commands=None, child_factory=_spawn):
+def supervise(*, telemetry_enabled=False, ranking_enabled=False, packing_enabled=False, with_verifier=False, shutdown_seconds=7.0, commands=None, child_factory=_spawn):
     """Fixed shipping roles; commands/factory injection is for process tests only.
 
     Normal exit requires a stop request, clean child exits and no forced cleanup.
@@ -85,6 +89,7 @@ def supervise(*, telemetry_enabled=False, ranking_enabled=False, packing_enabled
     if not 0.1 <= shutdown_seconds <= 300:
         raise ValueError("Invalid bounded service shutdown budget")
     shipping = {
+        "verifier": (sys.executable, "-m", "bmt_backend.verifier_channel"),
         "worker": (sys.executable, "-m", "bmt_backend.worker"),
         "publication": (sys.executable, "-m", "bmt_backend.publication_worker"),
         "discovery": (sys.executable, "-m", "bmt_backend.discovery_worker"),
@@ -98,6 +103,8 @@ def supervise(*, telemetry_enabled=False, ranking_enabled=False, packing_enabled
         roles += ("ranking",)
     if packing_enabled:
         roles += ("packing",)
+    if with_verifier:
+        roles = ("verifier", *roles)
     children, previous = {}, {}
     requested_at, requested_signal, failed = None, None, False
 
@@ -135,9 +142,14 @@ def supervise(*, telemetry_enabled=False, ranking_enabled=False, packing_enabled
             requested_at, requested_signal = time.monotonic(), signal.SIGTERM
         # Signal the child PID, not its whole group: the competitive worker owns
         # its verifier cancellation and retains its existing finish grace.
-        for child in children.values():
-            _signal_child(child, requested_signal)
+        for role, child in children.items():
+            if role != "verifier":
+                _signal_child(child, requested_signal)
         deadline = requested_at + shutdown_seconds
+        while any(child.poll() is None for role, child in children.items() if role != "verifier") and time.monotonic() < deadline:
+            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+        if "verifier" in children:
+            _signal_child(children["verifier"], requested_signal)
         while any(child.poll() is None for child in children.values()) and time.monotonic() < deadline:
             time.sleep(min(0.05, max(0, deadline - time.monotonic())))
         for child in children.values():
@@ -152,7 +164,7 @@ def supervise(*, telemetry_enabled=False, ranking_enabled=False, packing_enabled
                 log.error("service_child_did_not_stop role=%s", role)
                 failed = True
                 continue
-            if code != 0:
+            if code != 0 and not (role == "verifier" and code == -requested_signal):
                 failed = True
         _reap_adopted()
         for child in children.values():
@@ -166,14 +178,18 @@ def supervise(*, telemetry_enabled=False, ranking_enabled=False, packing_enabled
     return 1 if failed else 0
 
 
-def main():
+def main(argv=None):
     from .config import Settings
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--with-verifier", action="store_true")
+    args = parser.parse_args(argv)
     settings = Settings.from_env()
     logging.basicConfig(level=logging.INFO)
     return supervise(telemetry_enabled=settings.telemetry_enabled,
         ranking_enabled=bool(settings.world_ranking_launch_week),
         packing_enabled=settings.object_packing_enabled,
+        with_verifier=args.with_verifier,
         shutdown_seconds=settings.worker_shutdown_grace_seconds + 2)
 
 

@@ -93,7 +93,7 @@ def test_postgres_real_publication_upload_is_fenced_by_account_deletion(postgres
             assert reached.wait(10)
             with app.state.session_factory() as session:
                 assert session.get(PublicationUpload, (signed["player"]["id"], key)) is not None
-            removed = client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(signed))
+            removed = client.post("/v1/privacy/account-deletion", json=deletion_body(client, signed["player"]["id"]), headers=auth(signed))
             assert removed.status_code == 202, removed.text
         finally:
             resume.set()

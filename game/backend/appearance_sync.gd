@@ -88,8 +88,9 @@ func _poll_refresh() -> void:
 		return
 	refresh()
 
-func refresh_if_stale() -> void:
-	if _last_success_msec < 0 or Time.get_ticks_msec()-_last_success_msec >= 30000 or _needs_recovery(): refresh()
+func refresh_if_stale(max_age_msec: int = 30000) -> void:
+	if _last_success_msec < 0 or Time.get_ticks_msec()-_last_success_msec >= max_age_msec or _needs_recovery():
+		await refresh()
 
 func _current(epoch: int, owner: LocalRecords) -> bool:
 	return epoch == _epoch and records == owner and not _scope.is_empty() and _scope == scope()

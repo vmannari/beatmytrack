@@ -35,8 +35,11 @@ from bmt_backend.telemetry_queue import (
 )
 from bmt_backend.telemetry_queue_models import (
     TelemetryActor,
+    TelemetryControl,
     TelemetryCredit,
     TelemetryMetric,
+    TelemetryRollup,
+    TelemetryShared,
     TelemetryWork,
 )
 from bmt_backend.track_models import Track, TrackVersion, now
@@ -153,6 +156,31 @@ def test_reporting_barrier_completes_without_waiting_for_future_receipts(pipelin
         assert db.get(ProductState, 1).processed_through == stamp
         assert db.get(ProductState, 1).pending_events == 1
     assert credits(pipeline) == 1
+
+
+def test_reporting_resumes_persisted_actor_and_shared_fold_positions(pipeline):
+    factory = pipeline.state.session_factory
+    stamp = now()
+    with factory() as db:
+        db.get(TelemetryActor, 255).revision = 3
+        db.get(TelemetryShared, 0).revision = 5
+        db.commit()
+    publish(factory, stamp)
+    with factory() as db:
+        barrier = db.get(TelemetryControl, 1).barrier
+        assert barrier["metrics"] == [0] * 255 + [3, 5] + [0] * 255
+        db.get(TelemetryRollup, 255).revision = 3
+        db.get(TelemetryShared, 0).revision = 6
+        db.commit()
+    publish(factory, stamp + 1)
+    with factory() as db:
+        assert db.get(TelemetryControl, 1).barrier == barrier
+        db.get(TelemetryRollup, 256).revision = 5
+        db.commit()
+    publish(factory, stamp + 2)
+    with factory() as db:
+        assert db.get(ProductState, 1).processed_through == stamp
+        assert db.get(TelemetryControl, 1).barrier == {}
 
 
 def test_later_player_batch_waits_for_earlier_metric_contributions(pipeline):

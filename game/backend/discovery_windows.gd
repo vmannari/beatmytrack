@@ -57,12 +57,15 @@ func begin(filters: Dictionary, favorites: Array = [], raced: Array = [], fresh:
 	snapshot_cache.max_entries = 3
 	snapshot_cache.max_age_seconds = 86400
 	snapshot_cache.configure(cache_directory.path_join(scope().sha256_text()+".json") if not cache_directory.is_empty() else "",scope())
-	if not fresh and locate_version.is_empty():
-		var cached: Dictionary = snapshot_cache.read(key)
-		if _valid_page(cached) and not cached.get("anchored",false):
+	var cached: Dictionary = {}
+	if locate_version.is_empty():
+		cached = snapshot_cache.read(key)
+		if not _valid_page(cached) or cached.get("anchored",false):
+			cached = {}
+		elif not fresh:
 			_install(0,cached)
 			cursor = "" # Cached cards are a preview; establish a fresh server view.
-	await _fetch(0,locate_version)
+	await _fetch(0,locate_version,cached)
 
 func _reset_window() -> void:
 	total = -1
@@ -75,7 +78,7 @@ func _reset_window() -> void:
 	coordinate_shift = 0
 	has_more = false
 
-func _fetch(page_number: int, locate_version: String = "") -> void:
+func _fetch(page_number: int, locate_version: String = "", cached: Dictionary = {}) -> void:
 	if loading or query.is_empty() or Time.get_ticks_msec() < retry_at_msec: return
 	var body: Dictionary = {}
 	var numbers: Array = pages.keys()
@@ -95,6 +98,9 @@ func _fetch(page_number: int, locate_version: String = "") -> void:
 		preview_dictionary.configure(cache_directory.path_join("previews") if not cache_directory.is_empty() else "",scope())
 		body.preview_cache = true
 		body.known_previews = preview_dictionary.known() if page_number == 0 or pages.has(page_number) else []
+		if body.has("query") and locate_version.is_empty() and int(preview_capability.get("discovery_card_cache_version",0)) == 1:
+			var signature: Variant = cached.get("cards_hash","")
+			body.known_cards = signature if signature is String and signature.length() == 64 and signature.lstrip("0123456789abcdef").is_empty() else ""
 	loading = true
 	var serial: int = generation
 	changed.emit()
@@ -106,14 +112,15 @@ func _fetch(page_number: int, locate_version: String = "") -> void:
 		changed.emit()
 		return
 	var data: Variant = result.get("data")
-	if reusable_previews and data is Dictionary and not preview_dictionary.restore(data):
+	if reusable_previews and data is Dictionary and not _restore_cards(data,cached):
 		# A corrupt/evicted presentation cache cannot make cards unreachable.
 		loading = true
 		body.known_previews = []
+		if body.has("known_cards"): body.known_cards = ""
 		result = await client.request_discovery(body,get_instance_id())
 		if serial != generation or origin != scope(): return
 		loading = false
-		if not result.get("ok",false) or not result.get("data") is Dictionary or not preview_dictionary.restore(result.data):
+		if not result.get("ok",false) or not result.get("data") is Dictionary or not _restore_cards(result.data,{}):
 			_failed({"status":0})
 			changed.emit()
 			return
@@ -143,6 +150,24 @@ func _fetch(page_number: int, locate_version: String = "") -> void:
 		first_page_received.emit(pages[0].items)
 	changed.emit()
 	if _visible_count > 0: _prefetch_visible.call_deferred(serial)
+
+func _restore_cards(data: Dictionary, cached: Dictionary) -> bool:
+	if not data.has("card_stats"): return preview_dictionary.restore(data)
+	if cached.is_empty() or not data.get("cards_hash") is String or data.cards_hash != cached.get("cards_hash"): return false
+	if not data.get("items") is Array or not data.items.is_empty(): return false
+	var stats: Variant = data.card_stats
+	if not stats is Array or stats.is_empty() or stats.size() != cached.items.size(): return false
+	for row: Variant in stats:
+		if not row is Array or row.size() != 3: return false
+		if not preload("res://backend/backend_client.gd")._whole(row[0]) or not preload("res://backend/backend_client.gd")._whole(row[2]): return false
+		if row[1] != null and not (row[1] is int or row[1] is float): return false
+	data.items = cached.items
+	for index: int in range(stats.size()):
+		data.items[index].rating_count = stats[index][0]
+		data.items[index].rating_average = stats[index][1]
+		data.items[index].verified_finishers = stats[index][2]
+	data.erase("card_stats")
+	return true
 
 func _install(number: int, data: Dictionary) -> void:
 	cursor = str(data.page_cursor)

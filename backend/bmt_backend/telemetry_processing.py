@@ -1,10 +1,10 @@
 """Bounded independent telemetry stages; no global lock in a projection batch."""
 import time
 from collections import defaultdict
-from types import SimpleNamespace
 
-from sqlalchemy import delete, false, func, literal, or_, select, text, union_all, update
+from sqlalchemy import delete, false, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import aliased
 
 from . import network_health, quality, race_statistics
 from .identity_models import Player
@@ -145,26 +145,24 @@ def retry_stage(function, *args, **kwargs):
 
 
 def progress(session):
-    """One MVCC snapshot of fixed-size ownership metadata, never event history."""
-    statements = []
-    for name, model, fields in (
-        ("intake", TelemetryIntake, ("position", "events", "clients", "latest")),
-        ("finish", TelemetryFinish, ("position", "events", "clients", "processed")),
-        ("actor", TelemetryActor, ("revision", "first_activity", "latest_client_at", "truncated")),
-        ("shared", TelemetryShared, ("revision",)),
-        ("fold", TelemetryRollup, ("revision",)),
-    ):
-        values = [getattr(model, key) for key in fields]
-        statements.append(select(literal(name).label("kind"), model.id,
-            *values, *[literal(None) for _ in range(4 - len(values))]))
-    data = defaultdict(list)
-    keys = {"intake": ("position", "events", "clients", "latest"),
-            "finish": ("position", "events", "clients", "processed"),
-            "actor": ("revision", "first_activity", "latest_client_at", "truncated"),
-            "shared": ("revision",), "fold": ("revision",)}
-    for kind, identity, *values in session.execute(union_all(*statements).order_by("kind", "id")):
-        data[kind].append(SimpleNamespace(id=identity, **dict(zip(keys[kind], values, strict=False))))
-    return data
+    """Read the six ownership records for each partition in one MVCC snapshot."""
+    actor_fold, shared_fold = aliased(TelemetryRollup), aliased(TelemetryRollup)
+    rows = session.execute(select(
+        TelemetryIntake.position.label("intake"), TelemetryFinish.position.label("finished"),
+        (TelemetryIntake.events - TelemetryFinish.events).label("pending"), TelemetryFinish.processed,
+        TelemetryIntake.latest, TelemetryActor.first_activity, TelemetryActor.latest_client_at,
+        TelemetryActor.truncated, TelemetryActor.revision.label("actor"), TelemetryShared.revision.label("shared"),
+        actor_fold.revision.label("actor_fold"), shared_fold.revision.label("shared_fold"),
+    ).select_from(TelemetryIntake)
+        .join(TelemetryFinish, TelemetryFinish.id == TelemetryIntake.id)
+        .join(TelemetryActor, TelemetryActor.id == TelemetryIntake.id)
+        .join(TelemetryShared, TelemetryShared.id == TelemetryIntake.id)
+        .join(actor_fold, actor_fold.id == TelemetryIntake.id)
+        .join(shared_fold, shared_fold.id == TelemetryIntake.id + PARTITIONS)
+        .order_by(TelemetryIntake.id)).all()
+    if len(rows) != PARTITIONS:
+        raise RuntimeError("Incomplete telemetry partition metadata")
+    return rows
 
 
 def publish(factory, at=None, fact_days=180):
@@ -179,34 +177,33 @@ def publish(factory, at=None, fact_days=180):
         if reporting is None:
             return False
         control, state, analysis = reporting
-        metadata = progress(session)
-        intakes, finishes = metadata["intake"], metadata["finish"]
-        actors, shared, folds = metadata["actor"], metadata["shared"], metadata["fold"]
+        partitions = progress(session)
         legacy = session.scalar(select(ProductEvent.id).where(ProductEvent.partition_id.is_(None),
             ProductEvent.processed_at.is_(None)).limit(1)) is not None
         barrier = dict(control.barrier or {})
         if not barrier:
-            barrier = {"at": stamp, "input": [r.position for r in intakes]}
-        if not legacy and all(row.position >= required for row, required in zip(finishes, barrier["input"], strict=True)):
+            barrier = {"at": stamp, "input": [r.intake for r in partitions]}
+        if not legacy and all(row.finished >= required for row, required in zip(partitions, barrier["input"], strict=True)):
             if "metrics" not in barrier:
-                barrier["metrics"] = [r.revision for r in actors] + [r.revision for r in shared]
-            if all(row.revision >= required for row, required in zip(folds, barrier["metrics"], strict=True)):
+                barrier["metrics"] = [r.actor for r in partitions] + [r.shared for r in partitions]
+            folds = [r.actor_fold for r in partitions] + [r.shared_fold for r in partitions]
+            if all(revision >= required for revision, required in zip(folds, barrier["metrics"], strict=True)):
                 state.processed_through = max(state.processed_through or 0, barrier["at"])
                 control.published_at = stamp
                 barrier = {}
         control.barrier = barrier
-        state.pending_events = sum(r.events for r in intakes) - sum(r.events for r in finishes)
+        state.pending_events = sum(r.pending for r in partitions)
         state.pending_clients = session.scalar(select(func.sum(TelemetryCredit.capacity - TelemetryCredit.free))) or 0
         state.pending_capped = legacy
-        state.processed_events = control.baseline_processed + sum(r.processed for r in finishes)
-        state.truncated_profiles = control.baseline_truncated + sum(r.truncated for r in actors)
-        starts = [r.first_activity for r in actors if r.first_activity is not None]
+        state.processed_events = control.baseline_processed + sum(r.processed for r in partitions)
+        state.truncated_profiles = control.baseline_truncated + sum(r.truncated for r in partitions)
+        starts = [r.first_activity for r in partitions if r.first_activity is not None]
         if starts:
             state.collection_started_at = min(starts + ([state.collection_started_at] if state.collection_started_at is not None else []))
-        state.latest_receipt_at = max([r.latest for r in intakes] + [state.latest_receipt_at or 0]) or None
+        state.latest_receipt_at = max([r.latest for r in partitions] + [state.latest_receipt_at or 0]) or None
         state.observed_at, state.retained_from_day, state.fact_days = stamp, stamp // 86400 - fact_days, fact_days
         analysis.processed_through = state.processed_through
-        analysis.latest_client_at = max([r.latest_client_at for r in actors] + [analysis.latest_client_at or 0]) or None
+        analysis.latest_client_at = max([r.latest_client_at for r in partitions] + [analysis.latest_client_at or 0]) or None
         session.commit()
         return True
 

@@ -1,6 +1,7 @@
 """Google's browser UI hands verified identity to only the initiating game session."""
 
 import secrets
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -22,11 +23,20 @@ class HandoffToken(StrictBody):
     token: str = Field(min_length=43, max_length=128)
 
 
+class PollToken(StrictBody):
+    token: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+def poll_hash(token: str, purpose: str) -> str:
+    return digest(purpose + "/" + token)
+
+
 class BrowserCredential(HandoffToken):
     id_token: str = Field(min_length=20, max_length=16384)
 
 
 class BrowserStart(StrictBody):
+    purpose: Literal["sign_in", "delete_account"] = "sign_in"
     # Legacy callers may still supply a name; the menu now authenticates first.
     display_name: str | None = Field(default=None, min_length=1, max_length=40)
 
@@ -56,9 +66,12 @@ def configured(request):
 def start(body: BrowserStart, request: Request, session: Session = Depends(get_session)):
     settings = configured(request)
     browser, poll = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    deleting = body.purpose == "delete_account"
+    if deleting:
+        browser = "delete." + browser
     row = BrowserLogin(
         browser_hash=digest(browser),
-        poll_hash=digest(poll),
+        poll_hash=poll_hash(poll, body.purpose),
         nonce=secrets.token_urlsafe(32),
         display_name=body.display_name or "",
         expires_at=now() + 300,
@@ -92,7 +105,8 @@ def browser_row(body, session):
 def prepare(body: HandoffToken, request: Request, session: Session = Depends(get_session)):
     settings = configured(request)
     row = browser_row(body, session)
-    return {"client_id": settings.google_web_client_id, "nonce": row.nonce, "display_name": row.display_name}
+    return {"client_id": settings.google_web_client_id, "nonce": row.nonce, "display_name": row.display_name,
+            "purpose": "delete_account" if body.token.startswith("delete.") else "sign_in"}
 
 
 @router.post("/auth/google/browser/complete")
@@ -127,11 +141,12 @@ def complete(body: BrowserCredential, request: Request, session: Session = Depen
 
 
 @router.post("/auth/google/browser/poll")
-def poll(body: HandoffToken, request: Request, session: Session = Depends(get_session)):
+def poll(body: PollToken, request: Request, session: Session = Depends(get_session)):
     configured(request)
     row = session.scalar(
         select(BrowserLogin).where(
-            BrowserLogin.poll_hash == digest(body.token),
+            # A bare hash exists only on handoffs issued before purpose binding.
+            BrowserLogin.poll_hash.in_((poll_hash(body.token, "sign_in"), digest(body.token))),
             BrowserLogin.expires_at > now(),
             BrowserLogin.consumed.is_(False),
         )
@@ -156,9 +171,11 @@ def poll(body: HandoffToken, request: Request, session: Session = Depends(get_se
 
 
 @router.post("/auth/google/browser/cancel", status_code=204)
-def cancel(body: HandoffToken, session: Session = Depends(get_session)):
+def cancel(body: PollToken, session: Session = Depends(get_session)):
     session.execute(
-        update(BrowserLogin).where(BrowserLogin.poll_hash == digest(body.token)).values(consumed=True)
+        update(BrowserLogin).where(BrowserLogin.poll_hash.in_((
+            poll_hash(body.token, "sign_in"), poll_hash(body.token, "delete_account"), digest(body.token),
+        ))).values(consumed=True)
     )
     session.commit()
 
@@ -199,13 +216,16 @@ async function post(action, data) {
 async function begin() {
   try {
     const config = await post('prepare', {});
-    status.textContent = 'Continue with your Google account. New players choose their racing name in the game afterwards.';
+    if (config.purpose === 'delete_account') {
+      document.querySelector('h1').textContent = 'Verify permanent account deletion';
+      status.textContent = 'Choose the Google account whose Beat my track account you intend to delete.';
+    } else status.textContent = 'Continue with your Google account. New players choose their racing name in the game afterwards.';
     google.accounts.id.initialize({client_id:config.client_id,nonce:config.nonce,auto_select:false,
       callback:async result => {
         try {
           await post('complete', {id_token:result.credential});
           document.getElementById('google').replaceChildren();
-          status.textContent = 'Signed in. You can return to the game.';
+          status.textContent = config.purpose === 'delete_account' ? 'Identity verified for account deletion. Return to the requesting window.' : 'Signed in. You can return to the game.';
         } catch(e) { status.textContent = e.message; }
       }});
     google.accounts.id.renderButton(document.getElementById('google'), {theme:'outline',size:'large'});

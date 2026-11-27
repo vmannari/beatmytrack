@@ -10,7 +10,7 @@ from .challenge_models import (
 )
 from .rivalry_models import RivalryBest, RivalryGroup, RivalryTicket
 from .track_models import LapPersonalBest, PersonalBest, Run, now
-from .trajectory_verifier import clean_race_report, duration
+from .trajectory_verifier import duration
 
 
 def candidate(replay):
@@ -79,7 +79,6 @@ def no_improvement(session, ticket, board, result, *, submitted_at=None):
 def complete(session, ticket, board, replay_hash, replay, result, *, run=None):
     """No queue reservation, geometry, trajectory check, ghost or PB write."""
     from .challenges import accept_verified as challenge_outcome
-    from .economy import accept_verified as award_completion
     from .race_acceptance import Acceptance
     from .rivalry import accept_verified as rivalry_outcome
 
@@ -96,8 +95,6 @@ def complete(session, ticket, board, replay_hash, replay, result, *, run=None):
     acceptance = Acceptance.load(session, run)
     rivalry_outcome(session, run, acceptance=acceptance)
     challenge_outcome(session, run, acceptance=acceptance)
-    award_completion(session, run, acceptance.previous, acceptance=acceptance,
-                     incident_free=clean_race_report(replay["race_proof"], ticks))
     return run
 
 

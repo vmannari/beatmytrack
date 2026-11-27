@@ -21,6 +21,12 @@ from bmt_backend.worker import process_one
 def test_cloud_library_against_http(tmp_path):
     methods = []
     def observe(app):
+        from bmt_backend.discovery_projection import settle_for_diagnostics
+        settle_for_diagnostics(app.state.session_factory)
+        from bmt_backend.discovery_daily import step as publish_daily
+        for _ in range(64):
+            if not publish_daily(app.state.session_factory):
+                break
         original = app.state.verifier.verify_run
         def verify(*args, **kwargs):
             result = original(*args, **kwargs)
@@ -34,7 +40,7 @@ def test_cloud_library_against_http(tmp_path):
             return result
         app.state.verifier.verify_run = verify
     run_client(tmp_path, "res://tests/test_cloud_tracks.gd", prepare=observe)
-    assert "trajectory-v1" in methods, "The actual completed app race must use trajectory-only acceptance"
+    assert "canonical-replay" in methods, "The actual completed game race must replay its driving inputs"
 
 
 @pytest.mark.godot
@@ -75,6 +81,8 @@ def run_client(tmp_path, script, prepare=None, settings_overrides=None, extra_en
                     from bmt_backend.histogram_snapshots import refresh_all_for_diagnostics
                     app.state.test_rebuild_comparison_after_commit = False
                     refresh_all_for_diagnostics(app)
+                    from bmt_backend.discovery_projection import settle_for_diagnostics
+                    settle_for_diagnostics(app.state.session_factory)
             except Exception as exc:  # noqa: BLE001 - surface background test failures in the parent
                 errors.append(str(exc))
                 return
@@ -87,7 +95,7 @@ def run_client(tmp_path, script, prepare=None, settings_overrides=None, extra_en
                 break
             time.sleep(0.05)
         fixture = json.loads((root / "backend/tests/fixtures/verified_oval.json").read_text())
-        # Offline fixture preparation only; the live worker never replays controls.
+        # Keep a legacy path alongside the controls so clients can exercise both protocols.
         proof_path = tmp_path / "trajectory.json"
         prepared = subprocess.run([binary,"--headless","--path",str(root / "game"),"--script",
             "res://tests/test_lightweight_verifier.gd","--",f"--fixture={root / 'backend/tests/fixtures/verified_oval.json'}",
@@ -99,6 +107,11 @@ def run_client(tmp_path, script, prepare=None, settings_overrides=None, extra_en
         fixture_path.write_text(json.dumps(fixture))
         env = {**os.environ, "BMT_API_URL": f"http://127.0.0.1:{listener.getsockname()[1]}",
                "BMT_DEV_AUTH_KEY": key, "BMT_CLOUD_FIXTURE": str(fixture_path)}
+        if os.name == "nt":
+            for key in ("APPDATA", "LOCALAPPDATA"):
+                isolated = tmp_path / key
+                isolated.mkdir(exist_ok=True)
+                env[key] = str(isolated)
         env.update(extra_env or {})
         args = [] if env.get("BMT_CAPTURE_CLOUD") else ["--headless"]
         result = subprocess.run(

@@ -12,8 +12,8 @@ var _local_route := PackedVector2Array()
 var _kerb_near: Dictionary = {}
 var _kerb_margin: float = 0.0
 var _soft_props: Array = []
-var _jump_objects: Array = []
-var _fluid_objects: Array = []
+var _has_jumps: bool = false
+var _has_fluids: bool = false
 
 static func frozen(source: NativeTrack) -> NativeTrack:
 	var track := new()
@@ -50,8 +50,8 @@ func _build_query_index() -> void:
 			for x: int in range(-reach,reach+1): _kerb_near[key+Vector2i(x,y)] = true
 	for object: Dictionary in hazard_objects:
 		if object.kind in CreatorCatalog.SOFT: _soft_props.append(object)
-		if object.kind == "jump": _jump_objects.append(object)
-		if object.kind in CreatorObjects.GROUND_HAZARDS: _fluid_objects.append(object)
+		if object.kind == "jump": _has_jumps = true
+		if object.kind in CreatorObjects.GROUND_HAZARDS: _has_fluids = true
 
 func nearest_route(point: Vector2, previous: int = -1) -> int:
 	if previous < 0: return super.nearest_route(point,previous)
@@ -91,6 +91,14 @@ func water_depth(point: Vector2) -> float:
 	if _clear_tiles(_water,first_x,first_y,end_x,end_y): return 0.0
 	return super.water_depth(point)
 
+func may_cross_kerb(from: Vector2, to: Vector2, config: HandlingConfig) -> bool:
+	if _kerb_near.is_empty(): return false
+	if (config.wheelbase+config.track_width)*0.5 > _kerb_margin: return true
+	var bucket := Vector2i((from/RoadKerbs.BUCKET).floor())
+	# A centre sweep within one convex bucket stays inside the same expanded
+	# wheel envelope even as the chassis turns. Boundary crossings use all samples.
+	return _kerb_near.has(bucket) or bucket != Vector2i((to/RoadKerbs.BUCKET).floor())
+
 func kerb_heights(state: VehicleState, config: HandlingConfig) -> Vector4:
 	if (config.wheelbase+config.track_width)*0.5 <= _kerb_margin:
 		if not _kerb_near.has(Vector2i((state.position/RoadKerbs.BUCKET).floor())): return Vector4.ZERO
@@ -101,10 +109,8 @@ func step_props(state: VehicleState, from: Vector2, config: HandlingConfig, step
 	if not _soft_props.is_empty(): LightProps.step(state,_soft_props,_contact,from,step_seconds,config.mass,config.collision_radius)
 
 func launch_jump(state: VehicleState, previous: Vector2) -> void:
-	if not _jump_objects.is_empty(): TrackHazards.launch(state,previous,_jump_objects)
+	if _has_jumps: super.launch_jump(state,previous)
 
 func surface_factors(state: VehicleState) -> Vector2:
-	var base: Vector2 = _native_surface_factors(state)
-	if _fluid_objects.is_empty(): return base
-	var hazard: Vector2 = TrackHazards.factors(state,_fluid_objects)
-	return Vector2(base.x*hazard.x,base.y+hazard.y)
+	if _has_fluids: return super.surface_factors(state)
+	return _native_surface_factors(state)

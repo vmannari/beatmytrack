@@ -34,7 +34,7 @@ from sqlalchemy import create_engine, event, select, text
 from .app import create_app
 from .config import Settings
 from .db import make_engine
-from .load_fixtures import SyntheticVerifier, load_fixture, pack_replay, seed
+from .load_fixtures import SyntheticVerifier, golden_fixture, load_fixture, pack_replay, seed
 from .migrate import upgrade
 from .track_models import QueueCapacity, Run, now
 from .verifier import GodotVerifier
@@ -392,13 +392,13 @@ def main():
         app=app_for(config)
         try:
             upgrade(app.state.engine)
+            fixture = golden_fixture() if args.canonical else load_fixture()
             if args.canonical:
-                fixture = load_fixture()
                 verified = app.state.verifier.verify_run(fixture["document"], fixture["replay"], "compact")
                 if verified["time_ticks"] != fixture["time_ticks"]:
-                    raise ValueError("Load trajectory does not match the current verifier")
+                    raise ValueError("Recorded controls do not match the current verifier")
             print(f"Seeding {args.players} synthetic players / {args.tracks} versions in disposable {'PostgreSQL schema' if url else 'SQLite file'}",flush=True)
-            data=seed(app,players=args.players,tracks=args.tracks,actors=args.actors,tie_every=args.tie_every,memberships=args.scenario!="joins")
+            data=seed(app,players=args.players,tracks=args.tracks,actors=args.actors,tie_every=args.tie_every,memberships=args.scenario!="joins",fixture=fixture)
             # Seed preparation is outside request timing, like PB construction.
             # Real requests must exercise stored histograms, never build them.
             from .histogram_snapshots import refresh_all_for_diagnostics

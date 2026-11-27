@@ -21,8 +21,14 @@ class RedactionVerifier(FakeVerifier):
         return {**super().validate_track(document), "track_content_hash": digest(str(document.get("creator")) + str(document.get("shape")))}
 
 
-def deletion_body():
-    return {"confirmation": "DELETE", "request_id": str(uuid4())}
+def deletion_body(client=None, player_id=None):
+    body = {"confirmation": "DELETE", "request_id": str(uuid4())}
+    if client is not None:
+        with client.app.state.session_factory() as session:
+            subject = session.scalar(select(Identity.subject).where(
+                Identity.player_id == player_id, Identity.provider == "google"))
+        body["deletion_grant"] = web_login(client.app, client, subject)
+    return body
 
 
 def auth(signed):
@@ -67,7 +73,7 @@ def drain(app):
 def test_deletion_preserves_public_route_and_exact_standings(auth_app, auth_client, sign_in):
     signed = sign_in("Removed creator")
     version, board, run_id, old, replay, manifest = seed(auth_app, signed)
-    body = deletion_body()
+    body = deletion_body(auth_client, signed["player"]["id"])
     response = auth_client.post("/v1/privacy/account-deletion", json=body, headers=auth(signed))
     assert response.status_code == 202, response.text
     assert response.json()["tracks_retained"] and response.json()["standings_retained"]
@@ -109,7 +115,7 @@ def test_deletion_requires_exact_confirmation_and_operation(auth_client, sign_in
 
 def test_repeat_receipt_cannot_cross_accounts_or_requests(auth_client, sign_in):
     alice, bob = sign_in(), sign_in("bob")
-    body = deletion_body()
+    body = deletion_body(auth_client, alice["player"]["id"])
     assert auth_client.post("/v1/privacy/account-deletion", json=body, headers=auth(alice)).status_code == 202
     assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(alice)).status_code == 401
     assert auth_client.get("/v1/me", headers=auth(bob)).status_code == 200
@@ -143,7 +149,7 @@ def test_new_account_analytics_is_off_until_explicit_choice(auth_client, sign_in
 def test_erasure_ledger_reapplies_to_an_offline_backup(auth_app, auth_client, sign_in, tmp_path):
     from bmt_backend.privacy import export_ledger, reapply_ledger
     signed = sign_in()
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(signed)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, signed["player"]["id"]), headers=auth(signed)).status_code == 202
     ledger = tmp_path / "erasure.jsonl"
     export_ledger(auth_app.state.session_factory, ledger)
     assert signed["access_token"] not in ledger.read_text() and "alice" not in ledger.read_text()
@@ -160,7 +166,7 @@ def test_erasure_ledger_reapplies_to_an_offline_backup(auth_app, auth_client, si
 
 def test_write_released_for_external_io_cannot_resurrect_account(auth_app, auth_client, sign_in):
     signed = sign_in()
-    body = deletion_body()
+    body = deletion_body(auth_client, signed["player"]["id"])
     with auth_app.state.session_factory() as stale:
         stale.info["privacy_actor"] = signed["player"]["id"]
         stale.rollback()  # The upload releases its transaction before external IO.
@@ -173,16 +179,32 @@ def test_write_released_for_external_io_cannot_resurrect_account(auth_app, auth_
         assert session.scalar(select(func.count()).select_from(Identity)) == 0
 
 
-def web_login(app, client, subject):
+def web_login(app, client, subject, purpose="delete_account"):
     app.state.settings = replace(app.state.settings, google_web_client_id="test-client", public_base_url="https://game.example")
-    started = client.post("/v1/auth/google/browser/start", json={}).json()
+    started = client.post("/v1/auth/google/browser/start", json={"purpose": purpose}).json()
+    browser = started["browser_url"].split("#")[1]
+    prepare = client.post("/v1/auth/google/browser/prepare", json={"token": browser}).json()
+    assert prepare["purpose"] == purpose
     token = secrets.token_urlsafe(32)
-    with app.state.session_factory() as session:
-        session.add(BrowserLogin(browser_hash=digest(secrets.token_urlsafe(32)), poll_hash=digest(token),
-            nonce="fixture", display_name="", subject=subject, expires_at=now()+300))
-        session.commit()
-    assert "#" in started["browser_url"]
-    return token
+    app.state.identity_verifier.claims[token] = {"sub": subject, "aud": "test-client", "nonce": prepare["nonce"]}
+    assert client.post("/v1/auth/google/browser/complete", json={"token": browser, "id_token": token}).status_code == 200
+    return started["poll_token"]
+
+
+def test_deletion_requires_fresh_purpose_and_matching_identity(auth_app, auth_client, sign_in):
+    alice = sign_in()
+    sign_in("bob")
+    action = deletion_body()
+    url = "/v1/privacy/account-deletion"
+    assert auth_client.post(url, json=action, headers=auth(alice)).status_code == 403
+    login = web_login(auth_app, auth_client, "alice", "sign_in")
+    assert auth_client.post("/v1/privacy/web-delete", json={**action, "token":login}).status_code == 401
+    other = web_login(auth_app, auth_client, "bob")
+    assert auth_client.post(url, json={**action, "deletion_grant":other}, headers=auth(alice)).status_code == 403
+    grant = web_login(auth_app, auth_client, "alice")
+    assert auth_client.post("/v1/auth/google/browser/poll", json={"token":grant}).status_code == 401
+    assert auth_client.post(url, json={**action, "deletion_grant":grant}, headers=auth(alice)).status_code == 202
+    assert auth_client.post(url, json=action, headers=auth(alice)).status_code == 202
 
 
 def test_web_deletion_never_creates_an_account(auth_app, auth_client, sign_in):
@@ -238,7 +260,7 @@ def test_privacy_identity_default_and_environment_override(auth_app, auth_client
 def test_storage_failure_does_not_complete_erasure(auth_app, auth_client, sign_in, monkeypatch):
     signed = sign_in()
     seed(auth_app, signed)
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(signed)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, signed["player"]["id"]), headers=auth(signed)).status_code == 202
     monkeypatch.setattr(auth_app.state.blobs, "get_json", lambda _: (_ for _ in ()).throw(OSError("fictional unavailable storage")))
     with pytest.raises(OSError):
         for _ in range(100):
@@ -255,7 +277,7 @@ def test_later_racing_on_retained_tracks_cannot_recreate_removed_analytics(auth_
     from bmt_backend.telemetry import append_server_event
     from bmt_backend.telemetry_models import ProductProfile, ProductPublication
     removed, other = sign_in(), sign_in("other")
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(removed)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, removed["player"]["id"]), headers=auth(removed)).status_code == 202
     drain(auth_app)
     version = str(uuid4())
     with auth_app.state.session_factory() as session:
@@ -277,7 +299,7 @@ def test_shared_objects_and_active_leases_survive_cleanup(auth_app, auth_client,
         session.add(TrackVersion(track_id=track.id, number=1, name="Shared content reference", content_hash=replay,
             manifest={}, state="draft"))
         session.commit()
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(alice)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, alice["player"]["id"]), headers=auth(alice)).status_code == 202
     drain(auth_app)
     assert auth_app.state.blobs.store._path(replay).exists()
 
@@ -286,7 +308,7 @@ def test_recording_redaction_does_not_allow_future_token_issuance(auth_app, auth
     from bmt_backend.auth import issue_tokens
     from bmt_backend.identity_models import SessionFamily
     signed = sign_in()
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(signed)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, signed["player"]["id"]), headers=auth(signed)).status_code == 202
     with auth_app.state.session_factory() as session:
         player = session.get(Player, signed["player"]["id"])
         with pytest.raises(HTTPException, match="ACCOUNT_REMOVED"):
@@ -296,7 +318,7 @@ def test_recording_redaction_does_not_allow_future_token_issuance(auth_app, auth
 def test_independent_journal_survives_without_primary_database(auth_app, auth_client, sign_in, tmp_path, monkeypatch):
     from bmt_backend.erasure_journal import export_journal
     signed = sign_in()
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(signed)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, signed["player"]["id"]), headers=auth(signed)).status_code == 202
     monkeypatch.setattr(auth_app.state, "session_factory", lambda: (_ for _ in ()).throw(AssertionError("Primary database is unavailable")))
     ledger = tmp_path / "independent-ledger.jsonl"
     assert export_journal(auth_app.state.erasure_journal, ledger) == 1
@@ -305,7 +327,7 @@ def test_independent_journal_survives_without_primary_database(auth_app, auth_cl
 
 def test_journal_failure_never_acknowledges_and_same_request_recovers(auth_app, auth_client, sign_in, monkeypatch):
     signed = sign_in()
-    body = deletion_body()
+    body = deletion_body(auth_client, signed["player"]["id"])
     original = auth_app.state.erasure_journal.put_json
     monkeypatch.setattr(auth_app.state.erasure_journal, "put_json", lambda _: (_ for _ in ()).throw(OSError("fictional journal outage")))
     assert auth_client.post("/v1/privacy/account-deletion", json=body, headers=auth(signed)).status_code == 503
@@ -323,7 +345,7 @@ def test_old_manifest_is_retained_while_source_is_redacted(auth_app, auth_client
     with auth_app.state.session_factory() as session:
         session.get(TrackVersion, version).manifest = historical
         session.commit()
-    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(), headers=auth(signed)).status_code == 202
+    assert auth_client.post("/v1/privacy/account-deletion", json=deletion_body(auth_client, signed["player"]["id"]), headers=auth(signed)).status_code == 202
     drain(auth_app)
     with auth_app.state.session_factory() as session:
         assert session.get(TrackVersion, version).manifest == historical

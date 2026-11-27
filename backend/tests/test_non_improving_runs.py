@@ -43,7 +43,7 @@ def forbid_verification(d, monkeypatch):
 
 
 @pytest.mark.parametrize("laps", [(20,20,20,20,20), (24,24,24,24,24)])
-def test_tied_and_slower_runs_skip_before_queue_and_credit_once(domain, monkeypatch, laps):
+def test_tied_and_slower_runs_skip_without_credit(domain, monkeypatch, laps):
     d = domain
     version, first = prepared(d)
     with d.factory() as session:
@@ -62,14 +62,14 @@ def test_tied_and_slower_runs_skip_before_queue_and_credit_once(domain, monkeypa
              "/v1/runs/"+result["run_id"]+"/wait?timeout_ms=0&completion=true"]
     for path in paths:
         value = d.client.get(path, headers=headers(d,"Alice")).json()
-        assert value["status"] == "skipped" and value["completion"]["reward"]["amount"] == 50
+        assert value["status"] == "skipped" and value["completion"]["reward"] is None
     with d.factory() as session:
         run = session.get(Run, result["run_id"])
         assert run.attempts == 0 and run.ghost_hash is None and run.lease_token is None
         assert session.get(PersonalBest, (first["board_id"],d.players["Alice"])).run_id == first["run_id"]
         assert session.get(LapPersonalBest, (first["board_id"],d.players["Alice"])).run_id == first["run_id"]
-        assert session.get(CoinWallet, d.players["Alice"]).balance == opening+50
-        assert session.scalar(select(func.count()).select_from(CoinReward).where(CoinReward.run_id == run.id)) == 1
+        assert session.get(CoinWallet, d.players["Alice"]).balance == opening
+        assert session.scalar(select(func.count()).select_from(CoinReward).where(CoinReward.run_id == run.id)) == 0
         assert session.scalar(select(func.count()).select_from(QueueReservation)) == 0
 
 
@@ -130,7 +130,7 @@ def test_full_queue_does_not_block_non_improving_completion(domain, monkeypatch)
         assert session.scalar(select(func.count()).select_from(QueueReservation)) == 8
 
 
-def test_clean_completion_reward_uses_the_existing_incident_report_policy(domain,monkeypatch):
+def test_skipped_client_incident_report_cannot_earn_clean_reward(domain,monkeypatch):
     d = domain
     version, _ = prepared(d)
     forbid_verification(d,monkeypatch)
@@ -140,8 +140,7 @@ def test_clean_completion_reward_uses_the_existing_incident_report_policy(domain
     issued = ticket(d,version,"Alice")
     assert submit_hint(d,issued,body).json()["status"] == "skipped"
     receipt = d.client.get("/v1/economy/rewards/"+issued["ticket_id"],headers=headers(d,"Alice")).json()
-    assert receipt["amount"] == 250
-    assert {row["title"] for row in receipt["rows"]} == {"Race completed","Clean race"}
+    assert receipt == {"status":"unavailable","amount":0,"rows":[]}
 
 
 def test_worker_rechecks_queued_results_before_reading_geometry(domain,monkeypatch):
@@ -386,7 +385,7 @@ def test_explicit_challenge_reuse_verifies_the_original_and_never_credits_twice(
     with d.factory() as session:
         run = session.get(Run,skipped["run_id"])
         assert run.status == "verified" and session.get(OperationState,"verify:"+run.id) is None
-        assert session.get(CoinWallet,d.players["Alice"]).balance == opening
+        assert session.get(CoinWallet,d.players["Alice"]).balance == opening+50
         assert session.get(PersonalBest,(first["board_id"],d.players["Alice"])).run_id == first["run_id"]
     challenge = d.client.post("/v1/challenges",json={"version_id":version["version_id"],"vehicle_id":"compact",
         "mode":"beat","source_ticket_id":issued["ticket_id"]},headers=headers(d,"Alice"))

@@ -37,6 +37,14 @@ def accept(session, run):
             or ticket.player_id != run.player_id or ticket.board_id != run.board_id
             or not 2 <= len(run.lap_ticks) <= 10):
         return False
+    from .daily_fixed_limits import selection_for_version
+    chosen = session.get(TrackOfDay, day)
+    selection = selection_for_version(chosen, board.version_id) if chosen else None
+    limits = (selection or {}).get("vehicles", {}).get(board.vehicle_id, {}).get("cutoffs", [])
+    # The elimination lap itself counts. Later laps on that drive cannot score.
+    if len(limits) != 9 or any(ticks > limit["lap_ticks"]
+                               for ticks, limit in zip(run.lap_ticks[1:-1], limits)):
+        return False
     values = {"day": day, "board_id": board.id, "player_id": run.player_id,
               "run_id": run.id, "time_ticks": min(run.lap_ticks[1:]), "achieved_at": run.created_at}
     statement = insert(session, DailyBest).values(**values)

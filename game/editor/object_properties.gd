@@ -8,6 +8,7 @@ var state: Dictionary = {}
 var selected: bool = false
 var editing: String = ""
 var field: SpinBox
+var workflow: HBoxContainer
 var _revision: int = 0
 
 func show_state(values: Dictionary, is_selected: bool, property: String) -> void:
@@ -19,15 +20,18 @@ func show_state(values: Dictionary, is_selected: bool, property: String) -> void
 	for child: Node in get_children():
 		remove_child(child)
 		child.queue_free()
+	if is_instance_valid(workflow):
+		for child: Node in workflow.get_children():
+			workflow.remove_child(child)
+			child.queue_free()
 	alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_theme_constant_override("separation",6)
 	if state.has("mode") and editing == "":
 		if not selected and state.mode == "objects": return
-		if selected and not bool(state.get("multiple",false)):
-			var more: Button = _action("Add more","place_single",func() -> void: _edit("mode","place"),"ObjectPlaceMode")
-			more.custom_minimum_size.x = 82
-		var done: Button = _action("Done","confirm",func() -> void: _edit("mode","objects"),"ObjectSelectMode")
-		done.custom_minimum_size.x = 64
+		if is_instance_valid(workflow):
+			if selected and not bool(state.get("multiple",false)):
+				_workflow_action("Add more","ObjectPlaceMode","tile","place")
+			_workflow_action("Done","ObjectSelectMode","primary","objects")
 	if editing in ["scale","rotation","span"]: _adjustment()
 	else: _overview()
 
@@ -36,9 +40,30 @@ func _action(caption: String, glyph: String, action: Callable, node_name: String
 	var button: Button = EditorButton.make(caption,glyph,func() -> void:
 		if revision == _revision: action.call(),chosen)
 	button.name = node_name
-	button.custom_minimum_size = Vector2(64,56)
+	button.custom_minimum_size = Vector2(64,52)
 	button.focus_mode = Control.FOCUS_ALL
-	EditorStyle.quiet(button,chosen)
+	button.compact = true
+	EditorStyle.dock_button(button,"tile",chosen)
+	add_child(button)
+	return button
+
+func _workflow_action(caption: String, node_name: String, role: String, mode: String) -> void:
+	var revision: int = _revision
+	var button: Button = EditorStyle.button(GameText.message(caption),func() -> void:
+		if revision == _revision: _edit("mode",mode))
+	button.name = node_name
+	button.custom_minimum_size.y = 52
+	EditorStyle.dock_button(button,role)
+	workflow.add_child(button)
+
+func _value(caption: String, value: String, property: String, node_name: String) -> Button:
+	var revision: int = _revision
+	var title: String = GameText.message(caption)
+	var button: Button = EditorStyle.button(value,func() -> void:
+		if revision == _revision: editing_changed.emit(property))
+	button.name = node_name
+	button.custom_minimum_size = Vector2(maxf(72,EditorStyle.FONT.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+18),52)
+	EditorStyle.dock_value(button,title)
 	add_child(button)
 	return button
 
@@ -53,8 +78,9 @@ func _overview() -> void:
 	if not selected and not family.is_empty() and family[3].size() > 1:
 		var variant := OptionButton.new()
 		variant.name = "ObjectVariant"
-		variant.custom_minimum_size = Vector2(110,68)
-		EditorStyle.apply(variant)
+		variant.custom_minimum_size = Vector2(110,52)
+		EditorStyle.dock_button(variant)
+		EditorStyle.popup(variant.get_popup())
 		for choice: String in family[3]: variant.add_item(CreatorCatalog.label(choice))
 		variant.select(maxi(0,family[3].find(kind)))
 		var revision: int = _revision
@@ -63,21 +89,22 @@ func _overview() -> void:
 		add_child(variant)
 	if not multiple:
 		if kind == "speed_bump":
-			var width: Button = _action(GameText.message("%.1f m") % float(state.get("span",8.0)),"width",func() -> void: editing_changed.emit("span"),"ObjectWidth")
+			var width: Button = _value("Width",GameText.message("%.1f m") % float(state.get("span",8.0)),"span","ObjectWidth")
 			width.tooltip_text = "Width"
 		elif (selected and kind not in ["tyre_wall","tyre_stack"]) or (not selected and kind not in CreatorCatalog.LINES):
-			var size_button: Button = _action(GameText.message("%.2f×") % float(state.get("scale",1.0)),"size",func() -> void: editing_changed.emit("scale"),"ObjectSizeControl")
+			var size_button: Button = _value("Size",GameText.message("%.2f×") % float(state.get("scale",1.0)),"scale","ObjectSizeControl")
 			size_button.tooltip_text = GameText.message("Size")+" / "+_dimensions()
 	var automatic: bool = not selected and state.get("placement","single") != "single"
-	var orientation: Button = _action("Auto" if automatic else preload("res://editor/object_rotation.gd").angle_text(float(state.rotation)),"rotate",func() -> void: editing_changed.emit("rotation"),"ObjectOrientation")
+	var orientation: Button = _value("Orientation",GameText.message("Auto") if automatic else preload("res://editor/object_rotation.gd").angle_text(float(state.rotation)),"rotation","ObjectOrientation")
 	orientation.disabled = automatic
 	orientation.tooltip_text = "Orientation follows the run automatically." if automatic else "Orientation"
 	if not selected and kind in CreatorCatalog.LINES:
 		var placement := OptionButton.new()
 		placement.name = "ObjectPlacement"
-		placement.custom_minimum_size = Vector2(108,56)
+		placement.custom_minimum_size = Vector2(108,52)
 		placement.tooltip_text = GameText.message("Place")
-		EditorStyle.apply(placement)
+		EditorStyle.dock_button(placement)
+		EditorStyle.popup(placement.get_popup())
 		for pair: Array in [["single","Single","place_single"],["line","Line","place_line"],["curve","Curve","place_curve"],["road edge","Road edge","place_edge"]]:
 			placement.add_item(GameText.message(pair[1]))
 			if state.get("placement","single") == pair[0]: placement.select(placement.item_count-1)

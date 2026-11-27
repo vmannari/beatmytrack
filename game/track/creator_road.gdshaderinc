@@ -51,10 +51,11 @@ void fragment() {
 	vec2 map_uv = (world_position.xz + map_extent) / (map_extent * 2.0);
 	// Every painted cell wins over the procedural road, including asphalt
 	// paint used to open a junction. Obstacles keep their native footprints.
-	if (any(lessThan(map_uv, vec2(0.0))) || any(greaterThan(map_uv, vec2(1.0)))
-			|| texture(overlay_mask, map_uv).r < 0.5) { discard; }
+	if (any(lessThan(map_uv, vec2(0.0))) || any(greaterThan(map_uv, vec2(1.0)))) { discard; }
 	// Keep-road protects the road mesh, not its grass skirt or gravel fringe.
 	vec3 mask = texture(overlay_mask,map_uv).rgb;
+	// A quarter-red cell admits only the shoulder under a solid stone.
+	if (mask.r < ((grass || gravel) ? 0.125 : 0.5)) { discard; }
 	float loose_road = piece_materials && (asphalt_surface || road_marking) ? texture(road_mask,map_uv).g : 0.0;
 	if (piece_materials) { loose_road = road_material_coverage(loose_road,world_position.xz); }
 	vec2 material_metres = road_material_metres(world_position.xz,UV2);
@@ -133,10 +134,7 @@ void fragment() {
 		ALBEDO = mix(ALBEDO,painted_grass(grass_color.rgb,world_position.xz),fringe);
 		relief_weight = fringe;
 		if (grass_shoulder) {
-			// Real sloped sand replaces the old lower, flat contact strip.
-			vec2 grit_uv = world_position.xz/2.0;
-			vec3 grit = texture(desert_apron,grit_uv).rgb-texture(desert_apron,grit_uv,4.0).rgb;
-			ALBEDO = max(ALBEDO+grit*0.28*(1.0-fringe),vec3(0.0));
+			// Retain contact darkening on the sloped toe.
 			float profile_across = clamp((0.027-world_position.y)/0.065,0.0,1.0);
 			ALBEDO *= 1.0-0.16*(1.0-smoothstep(0.0,0.16,profile_across));
 			if (UV.x < -0.5) { ALBEDO = desert_join.rgb; relief_weight = 0.0; }

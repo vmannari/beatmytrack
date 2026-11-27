@@ -8,12 +8,18 @@ static func build(parent: Node3D, bridge: BridgePresentation) -> void:
 	var road_surface: RefCounted = bridge.road_surface
 	var theme: String = str(track.metadata.get("theme","pine"))
 	var bridge_phases: Array[Dictionary] = []
-	if theme == "desert":
-		var pieces: Array = track.metadata.get("creator_document",{}).get("pieces",[])
-		var phases: Dictionary = preload("res://track/desert_road_union.gd").phases(pieces,RoadPieces.topology_for(track,pieces))
+	var pieces: Array = track.metadata.get("creator_document",{}).get("pieces",[]) if not track.creator_bridges.is_empty() else []
+	var topology: Dictionary = RoadPieces.topology_for(track,pieces) if not pieces.is_empty() else {}
+	if theme == "desert" and not pieces.is_empty():
+		var phases: Dictionary = preload("res://track/desert_road_union.gd").phases(pieces,topology)
 		for i: int in range(pieces.size()):
 			if pieces[i].kind == "bridge": bridge_phases.append(phases.get(i,{}))
-	CreatorBridgeVisual.build(parent,track.creator_bridges,theme,bridge_phases,ROAD_HEIGHT.is_asphalt(track),CreatorPreviewMasks.bridge_materials(track),track.half_extent)
+	elif theme == "winter":
+		for i: int in range(pieces.size()):
+			if pieces[i].kind == "bridge":
+				bridge_phases.append({"winter_approaches":preload("res://track/winter_bridge_uv.gd").approaches(pieces,i,topology)})
+	var mouths: Array[Dictionary] = preload("res://track/bridge_mouths.gd").for_bridges(pieces,topology)
+	CreatorBridgeVisual.build(parent,track.creator_bridges,theme,bridge_phases,ROAD_HEIGHT.is_asphalt(track),CreatorPreviewMasks.bridge_materials(track),track.half_extent,mouths)
 	# Empty native decks are common in the editor. The packed-array scan is
 	# bounded native work; avoid visiting every empty grid cell twice below.
 	if not roles.has(0) and not roles.has(4): return
@@ -80,7 +86,7 @@ static func build(parent: Node3D, bridge: BridgePresentation) -> void:
 			mesh.mesh = surface.commit()
 			if kind == 0:
 				var asphalt := ShaderMaterial.new()
-				asphalt.shader = preload("res://track/storm_bridge_road.gdshader") if track.metadata.get("theme","pine") == "storm" else preload("res://track/bridge_road.gdshader")
+				asphalt.shader = preload("res://track/storm_bridge_road.gdshader") if theme in ["storm","winter"] else preload("res://track/bridge_road.gdshader")
 				if theme == "desert": asphalt.shader = preload("res://track/desert_bridge_road.gdshader")
 				asphalt.set_shader_parameter("surface_factors", preload("res://assets/textures/surface_factors_v1.png"))
 				asphalt.set_shader_parameter("road_color", palette[0])

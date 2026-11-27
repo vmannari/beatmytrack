@@ -2,38 +2,47 @@ class_name NativeTrackVisual
 extends "res://track/creator_road_geometry.gd"
 ## Original matte track kit derived solely from native surface geometry.
 
+const ART = preload("res://track/track_visual_assets.gd")
 const VERTEX_PACKING = preload("res://rendering/mesh_vertex_packing.gd")
 const STANDARD_FINISH_COLORS: Array[Color] = [Color("d4d5c5"), Color("252f32")]
 const WINTER_FINISH_COLORS: Array[Color] = [Color("d1dee5"), Color("647987")]
 const DESERT_FINISH_COLORS: Array[Color] = [Color("938267"), Color("635b4b")]
 const WORN_ASPHALT_FINISH_COLORS: Array[Color] = [Color("b8b9ad"), Color("42494a")]
-const SURFACE_FACTORS: Texture2D = preload("res://assets/textures/surface_factors_v1.png")
-const WINTER_ICE: Texture2D = preload("res://assets/textures/winter_ice_v1.png")
-const WINTER_ICE_FINISH: Texture2D = preload("res://assets/textures/winter_ice_seam_finish_v4.png")
-const WINTER_SNOW: Texture2D = preload("res://assets/textures/winter_snow_v1.png")
+static var SURFACE_FACTORS: Texture2D:
+	get: return ART.SURFACE_FACTORS
+static var WINTER_ICE: Texture2D:
+	get: return ART.WINTER_ICE
+static var WINTER_ICE_FINISH: Texture2D:
+	get: return ART.WINTER_ICE_FINISH
+static var WINTER_SNOW: Texture2D:
+	get: return ART.WINTER_SNOW
 const COLORS: Array[Color] = TrackTheme.PINE # Legacy geometry-debug palette.
-const GRASS_TEXTURE: Texture2D = preload("res://assets/textures/painted_grass_v1.png")
-const GRASS_ALBEDO: Texture2D = preload("res://assets/textures/meadow_grass_v2.png")
-const GRASS_MACRO: Texture2D = preload("res://assets/textures/grass_macro_mask.png")
-const GRASS_NORMAL: Texture2D = preload("res://assets/textures/grass_normal.png")
-const DUNE_FACTORS: Texture2D = preload("res://assets/textures/desert_dunes_v1.png")
-const DESERT_APRON: Texture2D = preload("res://assets/textures/desert_apron_v1.png")
-const DUNE_ALBEDO: Texture2D = preload("res://assets/textures/desert_sand_v2.png")
-const DESERT_ROAD_ALBEDO: Texture2D = preload("res://assets/textures/desert_compacted_road_v3.png")
-const NIGHT_GROUND_ALBEDO: Texture2D = preload("res://assets/textures/night_industrial_ground_v1.png")
-const NIGHT_ASPHALT_WEAR: Texture2D = preload("res://assets/textures/night_asphalt_wear_v1.png")
-static var desert_road_reference: Vector2 = _desert_road_reference()
-
-static func _desert_road_reference() -> Vector2:
-	var artwork: Image = DESERT_ROAD_ALBEDO.get_image()
-	if artwork.is_compressed(): artwork.decompress()
-	var reference := Vector2.ZERO
-	for y: int in range(32):
-		for x: int in range(32):
-			var color: Color = artwork.get_pixel((x*artwork.get_width()+artwork.get_width()/2)/32,(y*artwork.get_height()+artwork.get_height()/2)/32)
-			var linear: Color = color.srgb_to_linear()
-			reference += Vector2(color.r*0.2126+color.g*0.7152+color.b*0.0722,linear.r*0.2126+linear.g*0.7152+linear.b*0.0722)
-	return reference/1024.0
+static var GRASS_TEXTURE: Texture2D:
+	get: return ART.GRASS_TEXTURE
+static var GRASS_ALBEDO: Texture2D:
+	get: return ART.GRASS_ALBEDO
+static var PINE_MEADOW: Texture2D:
+	get: return ART.PINE_MEADOW
+static var GRASS_RUNOFF: Texture2D:
+	get: return ART.GRASS_RUNOFF
+static var GRASS_MACRO: Texture2D:
+	get: return ART.GRASS_MACRO
+static var GRASS_NORMAL: Texture2D:
+	get: return ART.GRASS_NORMAL
+static var DUNE_FACTORS: Texture2D:
+	get: return ART.DUNE_FACTORS
+static var DESERT_APRON: Texture2D:
+	get: return ART.DESERT_APRON
+static var DUNE_ALBEDO: Texture2D:
+	get: return ART.DUNE_ALBEDO
+static var DESERT_ROAD_ALBEDO: Texture2D:
+	get: return ART.DESERT_ROAD_ALBEDO
+static var NIGHT_GROUND_ALBEDO: Texture2D:
+	get: return ART.NIGHT_GROUND_ALBEDO
+static var NIGHT_ASPHALT_WEAR: Texture2D:
+	get: return ART.NIGHT_ASPHALT_WEAR
+static var desert_road_reference: Vector2:
+	get: return ART.desert_road_reference
 
 const TERRAIN_SHADER: Shader = preload("res://track/terrain.gdshader")
 const CREATOR_ROAD_SHADER: Shader = preload("res://track/creator_road.gdshader")
@@ -45,12 +54,17 @@ var editor_previous_track: NativeTrack
 var editor_dirty_tiles: Dictionary = {}
 var _editor_road_job: RefCounted
 var editor_objects: NativeTrackVisual
+var _editor_cover_layout: Dictionary = {}
+var _editor_mask_bindings: Dictionary = {}
+var _editor_mask_materials: Dictionary = {}
 var editor_cover: NativeTrackVisual
 var editor_scenery: NativeTrackVisual
 var _editor_scenery_sources: Array = []
 var _editor_object_revision: int = 0
 var _editor_authored_batches: RefCounted
 var _capture_editor_prop_arrays: bool = false
+var editor_entry_covered: bool = false
+var _upload_packed: bool = false
 var _road_upload_mesh: ArrayMesh
 var _road_section_key: String = ""
 var _share_road_materials: bool = false
@@ -94,23 +108,26 @@ func _bind_grass(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("industrial_ground",theme_id == "night_city")
 	if theme_id == "night_city": material.set_shader_parameter("night_ground_albedo",NIGHT_GROUND_ALBEDO)
 	material.set_shader_parameter("winter_snow",theme_id == "winter")
-	material.set_shader_parameter("snow_albedo",WINTER_SNOW)
-	material.set_shader_parameter("ice_albedo",WINTER_ICE)
 	material.set_shader_parameter("surface_factors",SURFACE_FACTORS)
-	material.set_shader_parameter("ice_finish",WINTER_ICE_FINISH)
 	material.set_shader_parameter("desert_dunes",theme_id == "desert")
 	if theme_id == "desert":
 		var sun_rotation: Vector3 = TrackTheme.DESERT_SUN_ROTATION
 		material.set_shader_parameter("desert_sun_direction",Basis.from_euler(Vector3(deg_to_rad(sun_rotation.x),deg_to_rad(sun_rotation.y),deg_to_rad(sun_rotation.z))).z)
-	material.set_shader_parameter("dune_factors",DUNE_FACTORS)
 	material.set_shader_parameter("desert_apron",DESERT_APRON)
-	material.set_shader_parameter("dune_albedo",DUNE_ALBEDO)
-	material.set_shader_parameter("desert_road_albedo",DESERT_ROAD_ALBEDO)
-	material.set_shader_parameter("desert_road_reference",desert_road_reference)
 	material.set_shader_parameter("hybrid_grass",theme_id in ["pine","storm"])
-	material.set_shader_parameter("grass_albedo",GRASS_ALBEDO)
-	material.set_shader_parameter("grass_macro_mask",GRASS_MACRO)
-	material.set_shader_parameter("grass_normal",GRASS_NORMAL)
+	if not editor_preview or theme_id == "winter":
+		material.set_shader_parameter("snow_albedo",WINTER_SNOW)
+		material.set_shader_parameter("ice_albedo",WINTER_ICE)
+		material.set_shader_parameter("ice_finish",WINTER_ICE_FINISH)
+	if not editor_preview or theme_id == "desert":
+		material.set_shader_parameter("dune_factors",DUNE_FACTORS)
+		material.set_shader_parameter("dune_albedo",DUNE_ALBEDO)
+		material.set_shader_parameter("desert_road_albedo",DESERT_ROAD_ALBEDO)
+		material.set_shader_parameter("desert_road_reference",desert_road_reference)
+	if not editor_preview or theme_id in ["pine","storm"]:
+		material.set_shader_parameter("grass_albedo",PINE_MEADOW if theme_id == "pine" else GRASS_ALBEDO)
+		material.set_shader_parameter("grass_macro_mask",GRASS_MACRO)
+		material.set_shader_parameter("grass_normal",GRASS_NORMAL)
 
 
 func build(track: NativeTrack, bridge: BridgePresentation, menu_slices: bool = false, restore_cached: bool = true) -> void:
@@ -161,9 +178,20 @@ func build(track: NativeTrack, bridge: BridgePresentation, menu_slices: bool = f
 		(get_child(get_child_count()-1) as MeshInstance3D).layers = 2
 	var editor_first: int = get_child_count()
 	build_stage = "terrain"
+	if editor_preview and _menu_slices and prepare_editor_roads and not track.metadata.get("creator_document",{}).get("pieces",[]).is_empty() and track.editor_roads.get("parts",[]).is_empty():
+		_editor_road_job = _start_editor_road_job(track)
 	await _build_terrain(track)
 	_tag_editor_children(editor_first,"terrain")
 	if _menu_slices and not _build_is_current(): return
+	# Scenery, terrain relief and roads use the same frozen track. Build the
+	# other families while the CPU road job runs behind the covered editor.
+	var staged_objects: bool = editor_preview and _editor_road_job != null and _menu_slices
+	if staged_objects:
+		await refresh_editor_objects(track,true,true)
+		if not _build_is_current(): return
+		if desert_relief != null:
+			await desert_relief.apply(self,true)
+			if not _build_is_current(): return
 	editor_first = get_child_count()
 	build_stage = "roads"
 	await _build_creator_roads(track)
@@ -177,7 +205,10 @@ func build(track: NativeTrack, bridge: BridgePresentation, menu_slices: bool = f
 	await _build_barriers(track)
 	_tag_editor_children(editor_first,"barrier")
 	if _menu_slices and not _build_is_current(): return
-	if editor_preview:
+	if staged_objects:
+		for batch: Node in [editor_objects,editor_cover,editor_scenery]:
+			if is_instance_valid(batch): move_child(batch,-1)
+	elif editor_preview:
 		await refresh_editor_objects(track,true,_menu_slices)
 	else:
 		build_stage = "cover"
@@ -218,9 +249,11 @@ func _tag_editor_children(first: int, role: String) -> void:
 	for index: int in range(first,get_child_count()): get_child(index).set_meta("editor_layer",role)
 
 func can_refresh_editor_geometry(before: NativeTrack, after: NativeTrack) -> bool:
-	# Desert relief also deforms retained props. Its complete world transaction
-	# remains the fallback until every dependent deformation can be replaced.
-	return editor_preview and world_built and before != null and theme_id != "desert" and theme_id == TrackTheme.normalized(str(after.metadata.get("theme","pine")))
+	if not editor_preview or not world_built or before == null or theme_id != TrackTheme.normalized(str(after.metadata.get("theme","pine"))): return false
+	if theme_id != "desert": return true
+	# Moving a Desert road changes the elevation under the whole scene.
+	var pieces: Array = after.metadata.get("creator_document",{}).get("pieces",[])
+	return desert_relief != null and not pieces.is_empty() and pieces == before.metadata.get("creator_document",{}).get("pieces",[]) and before.half_extent == after.half_extent
 
 func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_active: Callable = Callable()) -> bool:
 	# Prepare a transaction offscreen, keeping the actual current scene and
@@ -236,9 +269,15 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
 	stage.hide(); add_child(stage)
 	var timings: Dictionary = {}
 	var phase_started: int = Time.get_ticks_usec() if profile_build else 0
-	for child: Node in get_children():
-		if child is MeshInstance3D and child.get_meta("editor_layer","") == "road" and child.mesh != null:
-			stage.reusable_road_meshes[child.mesh.get_meta("editor_section_key","")] = child.mesh
+	var document: Dictionary = track.metadata.get("creator_document",{})
+	# Paint and prop footprints change shader masks independently of the road
+	# vertices. Use the same geometry inputs as the road preparation cache.
+	var keep_roads: bool = not document.get("pieces",[]).is_empty() and track.editor_roads.is_empty() and EDITOR_ROADS.geometry_inputs(before) == EDITOR_ROADS.geometry_inputs(track)
+	if theme_id == "desert" and not keep_roads: stage.queue_free(); return false
+	if not keep_roads:
+		for child: Node in get_children():
+			if child is MeshInstance3D and child.get_meta("editor_layer","") == "road" and child.mesh != null:
+				stage.reusable_road_meshes[child.mesh.get_meta("editor_section_key","")] = child.mesh
 	var job = preload("res://editor/work_job.gd").start(preload("res://editor/preview_ground.gd").bridge.bind(track),get_tree())
 	while not job.done:
 		await get_tree().process_frame
@@ -250,8 +289,14 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
 		timings.support_ms = (Time.get_ticks_usec()-phase_started)/1000.0
 		phase_started = Time.get_ticks_usec()
 	stage.ground_support = bridge.road_surface
-	var document: Dictionary = track.metadata.get("creator_document",{})
-	if stage.prepare_editor_roads and not document.get("pieces",[]).is_empty() and track.editor_roads.get("parts",[]).is_empty():
+	if theme_id == "desert":
+		# The field includes painted asphalt, bridge decks and the raster extent.
+		# Only unchanged elevation can support the installed road, backdrop and props.
+		stage.desert_relief = bridge.visual_relief
+		if stage.desert_relief.field != desert_relief.field or stage.desert_relief.bounds != desert_relief.bounds:
+			stage.queue_free(); return false
+		stage.desert_relief.reuse_from(self,desert_relief)
+	if not keep_roads and stage.prepare_editor_roads and not document.get("pieces",[]).is_empty() and track.editor_roads.get("parts",[]).is_empty():
 		stage._editor_road_job = stage._start_editor_road_job(track)
 	var first: int = stage.get_child_count()
 	await stage._build_terrain(track); stage._tag_editor_children(first,"terrain")
@@ -259,21 +304,24 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
 		timings.terrain_ms = (Time.get_ticks_usec()-phase_started)/1000.0
 		phase_started = Time.get_ticks_usec()
 	if not _build_is_current(): stage.queue_free(); return false
-	first = stage.get_child_count()
-	await stage._build_creator_roads(track)
-	if not _build_is_current(): stage.queue_free(); return false
-	if track.metadata.get("creator_document",{}).get("pieces",[]).is_empty(): await stage._build_kerbs(track)
-	stage._tag_editor_children(first,"road")
+	if not keep_roads:
+		first = stage.get_child_count()
+		await stage._build_creator_roads(track)
+		if not _build_is_current(): stage.queue_free(); return false
+		if document.get("pieces",[]).is_empty(): await stage._build_kerbs(track)
+		stage._tag_editor_children(first,"road")
 	if profile_build:
 		timings.roads_ms = (Time.get_ticks_usec()-phase_started)/1000.0
-		timings.road_source_pieces = stage.build_costs.get("road_source_pieces",-1)
+		timings.road_source_pieces = 0 if keep_roads else stage.build_costs.get("road_source_pieces",-1)
 		phase_started = Time.get_ticks_usec()
 	first = stage.get_child_count()
 	await stage._build_barriers(track); stage._tag_editor_children(first,"barrier")
 	if not _build_is_current(): stage.queue_free(); return false
 	first = stage.get_child_count()
-	bridge.build(stage); stage._build_finish(track); stage._build_snow_banks(track)
+	bridge.build(stage); stage._build_finish(track)
+	if not keep_roads or not has_meta("winter_smooth_sections"): stage._build_snow_banks(track)
 	stage._tag_editor_children(first,"features")
+	if stage.desert_relief != null: await stage.desert_relief.apply(stage,true)
 	if profile_build:
 		timings.features_ms = (Time.get_ticks_usec()-phase_started)/1000.0
 		phase_started = Time.get_ticks_usec()
@@ -303,26 +351,45 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
 		stage.remove_child(child); child.queue_free()
 	for child: Node in get_children():
 		var role: String = str(child.get_meta("editor_layer",""))
-		if role.is_empty(): continue
+		if role.is_empty() or (keep_roads and role == "road"): continue
 		if role == "road" and partial and child.has_meta("editor_road_tile") and not stage.editor_dirty_tiles.has(child.get_meta("editor_road_tile")): continue
 		remove_child(child); child.queue_free()
 	for child: Node in stage.get_children():
 		stage.remove_child(child); add_child(child)
 	ground_support = stage.ground_support
+	if desert_relief != null and stage.desert_relief != null and (desert_relief.field != stage.desert_relief.field or before.half_extent != track.half_extent):
+		_editor_cover_layout = {}
+	desert_relief = stage.desert_relief
 	road_uploads = stage.road_uploads; road_reuses = stage.road_reuses
 	editor_dirty_tiles = stage.editor_dirty_tiles
-	set_meta("editor_road_partial",partial)
-	for name: String in ["winter_smooth_sections","winter_deposits","desert_clod_count","desert_bank_sections"]:
-		if stage.has_meta(name): set_meta(name,stage.get_meta(name))
-		elif has_meta(name): remove_meta(name)
+	set_meta("editor_road_partial",partial or keep_roads)
+	if not keep_roads:
+		for name: String in ["winter_smooth_sections","winter_deposits","desert_clod_count","desert_bank_sections"]:
+			if stage.has_meta(name): set_meta(name,stage.get_meta(name))
+			elif has_meta(name): remove_meta(name)
 	refresh_editor_road_masks(track)
 	stage.queue_free()
 	await refresh_editor_objects(track,true,true)
 	if profile_build:
 		timings.install_and_scenery_ms = (Time.get_ticks_usec()-phase_started)/1000.0
 		build_costs.editor_refresh = timings
-	return _build_is_current()
+	# The caller needs the installed predecessor even if scenery yielded to a newer edit.
+	return true
 
+
+func _commit_prop_family(node: MeshInstance3D, tool: SurfaceTool) -> void:
+	if not _capture_editor_prop_arrays:
+		node.mesh = PropGeometry.commit(tool)
+		_spatial_prop_objects(node,tool)
+		return
+	# A placement prototype only supplies CPU corners to the final draw batch.
+	# The renderer starts its bounds with a positive epsilon at the first vertex.
+	var arrays: Array = tool.commit_to_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var bounds: AABB = tool.get_aabb().merge(AABB(vertices[0],Vector3.ONE*0.00001))
+	node.set_meta("editor_prop_arrays",arrays)
+	node.set_meta("editor_prop_hidden",tool.get_meta("prop_hidden_triangles",PackedInt32Array()))
+	node.set_meta("editor_prop_bounds",bounds)
 
 func _spatial_prop_objects(mesh: MeshInstance3D, tool: SurfaceTool) -> void:
 	if not tool.has_meta("spatial_object_ends"): return
@@ -398,7 +465,12 @@ func refresh_editor_objects(track: NativeTrack, refresh_cover: bool = true, slic
 	await objects._editor_authored_batches.refresh(objects,track,sliced,current)
 	if sliced and not is_inside_tree(): return
 	if revision != _editor_object_revision: return
-	if refresh_cover:
+	var layout: Dictionary = {}
+	if refresh_cover and theme_id != "winter":
+		var entry: Dictionary = track.editor_cover_packet
+		layout = _cover_layout(track) if entry.is_empty() else entry.layout
+	var fresh: Array[Node3D] = [objects]
+	if refresh_cover and (editor_cover == null or layout.is_empty() or layout != _editor_cover_layout):
 		var cover := NativeTrackVisual.new()
 		cover.editor_preview = true
 		cover._menu_slices = sliced
@@ -407,7 +479,7 @@ func refresh_editor_objects(track: NativeTrack, refresh_cover: bool = true, slic
 		cover.colors = colors
 		cover.visible = false
 		add_child(cover)
-		await cover._build_low_cover(track)
+		await cover._build_low_cover(track,layout)
 		if sliced and not is_inside_tree(): return
 		if revision != _editor_object_revision:
 			cover.queue_free()
@@ -416,6 +488,8 @@ func refresh_editor_objects(track: NativeTrack, refresh_cover: bool = true, slic
 			remove_child(editor_cover)
 			editor_cover.queue_free()
 		editor_cover = cover
+		_editor_cover_layout = layout
+		fresh.append(cover)
 		cover.visible = true
 	var scenery: Array = track.metadata.get("scenery_objects",[])
 	if editor_scenery == null or scenery != _editor_scenery_sources:
@@ -438,11 +512,12 @@ func refresh_editor_objects(track: NativeTrack, refresh_cover: bool = true, slic
 			remove_child(editor_scenery)
 			editor_scenery.queue_free()
 		editor_scenery = scenery_batch
+		fresh.append(scenery_batch)
 		scenery_batch.visible = true
 		_editor_scenery_sources = scenery.duplicate(true)
 	if world_built and desert_relief != null:
 		_sync_editor_relief_instances(objects)
-		for child: Node3D in [editor_objects,editor_cover,editor_scenery]:
+		for child: Node3D in fresh:
 			if is_instance_valid(child): await desert_relief.apply(child,sliced)
 
 func _sync_editor_relief_instances(objects: NativeTrackVisual) -> void:
@@ -460,53 +535,18 @@ func _sync_editor_relief_instances(objects: NativeTrackVisual) -> void:
 
 
 func _build_terrain(track: NativeTrack) -> void:
-	var low := Image.create(track.grid_width, track.grid_height, false, Image.FORMAT_RGBA8)
-	var high := Image.create(track.grid_width, track.grid_height, false, Image.FORMAT_RGBA8)
-	low.fill(Color(0,0,0,0))
-	high.fill(Color(0,0,0,0))
-	var hide_boundary: bool = _hide_creator_boundary(track)
-	var object_ground: PackedByteArray = _authored_barrier_cells(track)
-	var high_present: bool = false
-	var present: Dictionary = {}
-	var terrain_kinds := PackedByteArray()
-	terrain_kinds.resize(track.cells.size())
-	for y: int in range(track.grid_height):
-		if _menu_yield_due():
-			await get_tree().process_frame
-			if not is_inside_tree(): return
-			_slice_started = Time.get_ticks_usec()
-		for x: int in range(track.grid_width):
-			var kind: int = track.cells[y * track.grid_width + x]
-			# Object collision footprints are not concrete paving beneath foliage.
-			if kind == 4 and not object_ground.is_empty() and object_ground[y*track.grid_width+x] == 1: kind = 1
-			if hide_boundary and _boundary_cell(track,x,y): kind = 1
-			terrain_kinds[y*track.grid_width+x] = kind
-			present[kind] = true
-			var weights := Color(0,0,0,0)
-			weights[kind % 4] = 1.0
-			if kind < 4: low.set_pixel(x, y, weights)
-			else:
-				high.set_pixel(x, y, weights)
-				high_present = true
-	# Four or fewer surface kinds fit the same exact masks into one RGBA sheet.
-	# Keep all eight kinds on the original path for richer painted documents.
+	var cells: PackedInt32Array = _terrain_cells(track)
+	var present: Array[int] = []
+	for kind: int in range(8):
+		if cells.has(kind): present.append(kind)
 	var packed: bool = theme_id in ["winter","desert"] and present.size() <= 4
+	var high_present: bool = not packed and not present.is_empty() and present[-1] >= 4
 	var slots := Vector4i(-1,-1,-1,-1)
+	var low_channel := PackedInt32Array([0,1,2,3,-1,-1,-1,-1])
 	if packed:
-		var kinds: Array = present.keys()
-		kinds.sort()
-		for index: int in range(kinds.size()): slots[index] = int(kinds[index])
-		low = Image.create(track.grid_width,track.grid_height,false,Image.FORMAT_RGBA8)
-		for y: int in range(track.grid_height):
-			if _menu_yield_due():
-				await get_tree().process_frame
-				if not is_inside_tree(): return
-				_slice_started = Time.get_ticks_usec()
-			for x: int in range(track.grid_width):
-				var weights := Color(0,0,0,0)
-				weights[kinds.find(int(terrain_kinds[y*track.grid_width+x]))] = 1.0
-				low.set_pixel(x,y,weights)
-		high_present = false
+		for channel: int in range(present.size()):
+			slots[channel] = present[channel]
+			low_channel[present[channel]] = channel
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://track/storm_terrain.gdshader") if theme_id == "storm" else TERRAIN_SHADER
 	if theme_id in ["winter","desert"]: surface.render_priority = 1
@@ -516,15 +556,15 @@ func _build_terrain(track: NativeTrack) -> void:
 	surface.set_shader_parameter("packed_sand", theme_id == "desert")
 	surface.set_shader_parameter("painted_grass_texture", GRASS_TEXTURE)
 	_bind_grass(surface)
-	surface.set_shader_parameter("surface_low", ImageTexture.create_from_image(low))
-	surface.set_shader_parameter("surface_high", ImageTexture.create_from_image(high))
+	if theme_id == "pine" and present.has(2):
+		surface.set_shader_parameter("grass_runoff",true)
+		surface.set_shader_parameter("grass_runoff_albedo",GRASS_RUNOFF)
 	surface.set_shader_parameter("terrain_high_present",high_present)
 	surface.set_shader_parameter("terrain_packed",packed)
 	surface.set_shader_parameter("terrain_slots",slots)
 	surface.set_shader_parameter("map_texel", Vector2(1.0 / track.grid_width, 1.0 / track.grid_height))
-	if uniform_terrain_regions:
-		var regions: Dictionary = TerrainUniformRegions.build(terrain_kinds,track.grid_width,track.grid_height,slots if packed else Vector4i(-1,-1,-1,-1))
-		TerrainUniformRegions.bind(surface,high,regions,high_present)
+	await _bind_terrain_grid(surface,track,cells,present,slots,packed,high_present,low_channel)
+	if _menu_slices and not _build_is_current(): return
 	for i: int in range(colors.size()):
 		# Terrain sand uses the exact same theme tint as the road shoulder.
 		surface.set_shader_parameter("color_" + str(i), colors[i].darkened(0.20) if i == 2 else colors[i])
@@ -549,6 +589,52 @@ func _build_terrain(track: NativeTrack) -> void:
 		if _mask_job.result is Dictionary: _race_masks = _mask_job.result
 		_mask_job = null
 	_build_raster_roads(track,surface)
+
+func _bind_terrain_grid(surface: ShaderMaterial, track: NativeTrack, cells: PackedInt32Array, present: Array[int], slots: Vector4i, packed: bool, high_present: bool, low_channel: PackedInt32Array) -> void:
+	var native: RefCounted = preload("res://track/geometry_acceleration.gd").raster()
+	if native != null and native.has_method("terrain_masks"):
+		var result: Dictionary = native.terrain_masks(cells,Vector2i(track.grid_width,track.grid_height),low_channel,uniform_terrain_regions)
+		if not result.is_empty():
+			for bank: String in ["low","high"]:
+				var mask := Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_RGBA8,result[bank])
+				surface.set_shader_parameter("surface_"+bank,ImageTexture.create_from_image(mask))
+			if uniform_terrain_regions:
+				surface.set_shader_parameter("terrain_uniform_enabled",result.channel >= 0)
+				surface.set_shader_parameter("terrain_region_channel",result.channel)
+				surface.set_shader_parameter("terrain_region_low",result.in_low)
+				surface.set_meta("terrain_uniform_cells",result.eligible)
+				surface.set_meta("terrain_total_cells",cells.size())
+			return
+	# Write the same one-hot RGBA weights directly, including the original
+	# high channels used to choose a spare channel for the uniform-region mask.
+	var low_pixels := PackedByteArray()
+	var high_pixels := PackedByteArray()
+	var terrain_kinds := PackedByteArray()
+	low_pixels.resize(cells.size()*4)
+	high_pixels.resize(cells.size()*4)
+	terrain_kinds.resize(cells.size())
+	for y: int in range(track.grid_height):
+		if _menu_yield_due():
+			await get_tree().process_frame
+			if not is_inside_tree(): return
+			_slice_started = Time.get_ticks_usec()
+		for i: int in range(y*track.grid_width,(y+1)*track.grid_width):
+			var kind: int = cells[i]
+			terrain_kinds[i] = kind
+			if low_channel[kind] >= 0: low_pixels[i*4+low_channel[kind]] = 255
+			if kind >= 4: high_pixels[i*4+kind-4] = 255
+	var low := Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_RGBA8,low_pixels)
+	var high := Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_RGBA8,high_pixels)
+	if uniform_terrain_regions:
+		var regions: Dictionary = TerrainUniformRegions.build(terrain_kinds,track.grid_width,track.grid_height,slots if packed else Vector4i(-1,-1,-1,-1))
+		var occupied_channels: int = 0
+		for kind: int in present:
+			if low_channel[kind] >= 0: occupied_channels |= 1 << low_channel[kind]
+			if kind >= 4: occupied_channels |= 1 << kind
+		TerrainUniformRegions.bind(surface,high,regions,high_present,low,occupied_channels)
+	else:
+		surface.set_shader_parameter("surface_low",ImageTexture.create_from_image(low))
+		surface.set_shader_parameter("surface_high",ImageTexture.create_from_image(high))
 
 func _build_raster_roads(track: NativeTrack, material: Material) -> void:
 	if not ROAD_HEIGHT.is_asphalt(track): return
@@ -639,7 +725,9 @@ func _add_lit_terrain_tiles(track: NativeTrack, surface: Material, height: float
 
 
 func _start_editor_road_job(track: NativeTrack) -> RefCounted:
-	return preload("res://editor/road_preparation_job.gd").start(track,get_tree(),true,editor_previous_track,ground_support,null,self)
+	var entry: RefCounted = preload("res://editor/road_preparation_job.gd").take_entry(track)
+	if entry != null: return entry
+	return preload("res://editor/road_preparation_job.gd").start(track,get_tree(),true,editor_previous_track,ground_support,desert_relief,self)
 
 
 func _build_creator_roads(track: NativeTrack) -> void:
@@ -654,7 +742,7 @@ func _build_creator_roads(track: NativeTrack) -> void:
 	# Planning and final racing streams must never share a cache identity.
 	if editor_preview and prepare_editor_roads and not str(packet.get("key","")).begins_with("planning-2/"): packet = {}
 	var geometry_key: String = str(packet.get("key",""))
-	if editor_preview and prepare_editor_roads and geometry_key.is_empty(): geometry_key = "planning-2/"+EDITOR_ROADS.key_for(track)
+	if cache_road_meshes and not _menu_slices and editor_preview and prepare_editor_roads and geometry_key.is_empty(): geometry_key = "planning-2/"+EDITOR_ROADS.key_for(track)
 	var first_child: int = get_child_count()
 	var restored: bool = false
 	if cache_road_meshes and not (_menu_slices and editor_preview):
@@ -723,6 +811,7 @@ func _install_prepared_roads(track: NativeTrack, packet: Dictionary) -> void:
 		_road_upload_mesh = _find_road_section(str(part.get("mesh_key","")))
 		# Reusing an uploaded section consumes no upload budget.
 		if _road_upload_mesh == null and not await _budget_install(arrays[Mesh.ARRAY_VERTEX].size()): return
+		_upload_packed = bool(part.get("upload_packed",false))
 		_road_section_key = str(part.get("mesh_key",""))
 		if _road_upload_mesh != null: road_reuses += 1
 		else: road_uploads += 1
@@ -738,6 +827,7 @@ func _install_prepared_roads(track: NativeTrack, packet: Dictionary) -> void:
 			if child != null and child.mesh != null and part.has("mesh_key"): child.mesh.set_meta("editor_section_key",part.mesh_key)
 			if child != null and part.has("tile"): child.set_meta("editor_road_tile",part.tile)
 		_road_upload_mesh = null
+		_upload_packed = false
 		_road_section_key = ""
 	for name: String in packet.metadata: set_meta(name,packet.metadata[name])
 	_share_road_materials = false
@@ -764,8 +854,12 @@ func _budget_install(vertices: int) -> bool:
 	var frame: int = Engine.get_process_frames()
 	if frame != _install_frame:
 		_install_frame = frame; install_vertices = 0; _slice_started = Time.get_ticks_usec()
-	var vertex_budget: int = 12288 if editor_preview else INSTALL_VERTEX_BUDGET
-	var time_budget: int = 2000 if editor_preview else 4000
+	var editing: bool = editor_preview and not editor_entry_covered
+	var vertex_budget: int = 12288 if editing else INSTALL_VERTEX_BUDGET
+	var time_budget: int = 2000 if editing else 4000
+	if editor_entry_covered and OS.has_feature("pc"):
+		vertex_budget = 2*INSTALL_VERTEX_BUDGET
+		time_budget = 6000
 	while install_vertices > 0 and (install_vertices+vertices > vertex_budget or Time.get_ticks_usec()-_slice_started >= time_budget):
 		install_yields += 1
 		await get_tree().process_frame
@@ -778,9 +872,17 @@ func _budget_install(vertices: int) -> bool:
 	return true
 
 
+func _road_mask_uniforms(shader: Shader, bindings: Dictionary) -> Dictionary:
+	if not bindings.has(shader):
+		var names: Dictionary = {}
+		for uniform: Dictionary in shader.get_shader_uniform_list():
+			if uniform.name in [&"map_extent",&"road_mask_texel",&"overlay_mask",&"verge_blend_mask",&"road_mask",&"exclusion"]:
+				names[uniform.name] = true
+		bindings[shader] = names
+	return bindings[shader]
+
 func _rebind_road_masks(material: ShaderMaterial, track: NativeTrack, textures: Dictionary) -> void:
-	var names: Dictionary = {}
-	for uniform: Dictionary in material.shader.get_shader_uniform_list(): names[uniform.name] = true
+	var names: Dictionary = _road_mask_uniforms(material.shader,textures)
 	if names.has("map_extent"): material.set_shader_parameter("map_extent",track.half_extent)
 	if names.has("road_mask_texel"): material.set_shader_parameter("road_mask_texel",Vector2(1.0/track.grid_width,1.0/track.grid_height))
 	if names.has("overlay_mask"):
@@ -792,25 +894,54 @@ func _rebind_road_masks(material: ShaderMaterial, track: NativeTrack, textures: 
 		material.set_shader_parameter("road_mask",textures.road)
 	if names.has("exclusion"):
 		if not textures.has("exclusion"):
-			var pixels := PackedByteArray(); pixels.resize(track.cells.size())
-			for index: int in range(pixels.size()): pixels[index] = 255 if track.kerbs.blocked[index] != 0 else 0
-			textures.exclusion = ImageTexture.create_from_image(Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_R8,pixels))
+			textures.exclusion = ImageTexture.create_from_image(_exclusion_image(track))
 		material.set_shader_parameter("exclusion",textures.exclusion)
 
-func refresh_editor_road_masks(track: NativeTrack) -> void:
+func _exclusion_image(track: NativeTrack) -> Image:
+	var pixels := PackedByteArray()
+	var native: RefCounted = preload("res://track/geometry_acceleration.gd").raster()
+	if native != null and native.has_method("editor_exclusion_pixels"):
+		pixels = native.editor_exclusion_pixels(track.kerbs.blocked)
+	else:
+		pixels.resize(track.kerbs.blocked.size())
+		for i: int in range(pixels.size()): pixels[i] = 255 if track.kerbs.blocked[i] != 0 else 0
+	return Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_R8,pixels)
+
+func refresh_editor_road_masks(track: NativeTrack, previous: NativeTrack = null) -> void:
 	# Cached mesh resources/materials belong to other scenes too. Give this
 	# retained scene its own changed bindings without touching their copies.
 	var rebound: Dictionary = {}
-	var textures: Dictionary = {}
+	var retained: bool = editor_preview and not cache_road_meshes and not _editor_mask_bindings.is_empty() and _compatible_masks(previous,track)
+	var scene_materials: Dictionary = {}
+	var textures: Dictionary = _editor_mask_bindings if retained else {}
+	if retained:
+		if textures.has("overlay") and track.editor_overlay_mask.get_data() != previous.editor_overlay_mask.get_data(): textures.overlay.update(track.editor_overlay_mask)
+		if textures.has("road") and track.editor_road_mask.get_data() != previous.editor_road_mask.get_data(): textures.road.update(track.editor_road_mask)
+		if textures.has("exclusion") and track.kerbs.blocked != previous.kerbs.blocked: textures.exclusion.update(_exclusion_image(track))
 	for node: Node in find_children("*","MeshInstance3D",true,false):
 		var source: ShaderMaterial = node.material_override as ShaderMaterial
 		if source == null: continue
 		var id: int = source.get_instance_id()
+		if retained and _editor_mask_materials.has(id):
+			scene_materials[id] = true
+			continue
 		if not rebound.has(id):
-			var material: ShaderMaterial = source.duplicate()
-			_rebind_road_masks(material,track,textures)
-			rebound[id] = material
+			rebound[id] = source
+			if source.shader != null and not _road_mask_uniforms(source.shader,textures).is_empty():
+				var material: ShaderMaterial = source.duplicate()
+				_rebind_road_masks(material,track,textures)
+				rebound[id] = material
+				if editor_preview and not cache_road_meshes: scene_materials[material.get_instance_id()] = true
 		node.material_override = rebound[id]
+	if editor_preview and not cache_road_meshes:
+		_editor_mask_bindings = textures
+		_editor_mask_materials = scene_materials
+
+func _compatible_masks(previous: NativeTrack, track: NativeTrack) -> bool:
+	if previous == null or track.half_extent != previous.half_extent or track.grid_width != previous.grid_width or track.grid_height != previous.grid_height: return false
+	if track.editor_road_mask == null or previous.editor_road_mask == null or track.editor_overlay_mask == null or previous.editor_overlay_mask == null: return false
+	return track.editor_road_mask.get_format() == previous.editor_road_mask.get_format() and track.editor_overlay_mask.get_format() == previous.editor_overlay_mask.get_format()
+
 
 func _restore_road_meshes(key: Array, geometry_key: String = "", target: NativeTrack = null) -> bool:
 	for index: int in range(_road_mesh_cache.size()):
@@ -974,7 +1105,7 @@ func _submit_road(prepared_arrays: Array, color: Color, mask: Texture2D, road_ma
 	if not prepared_relief.is_empty(): mesh.set_meta("desert_road_relief",prepared_relief)
 	# Night sections still need the unindexed corner stream below. Desert's
 	# final deformation retains its indexed input and original surface layout.
-	if theme_id not in ["night_city","desert"]:
+	if theme_id not in ["night_city","desert"] and not _upload_packed:
 		mesh = await VERTEX_PACKING.pack_cooperative(mesh,_yield_build if _menu_slices else Callable(),_road_packer)
 	instance.mesh = mesh
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if theme_id == "desert" and gravel else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -994,6 +1125,9 @@ func _submit_road(prepared_arrays: Array, color: Color, mask: Texture2D, road_ma
 	material.set_shader_parameter("surface_factors", SURFACE_FACTORS)
 	material.set_shader_parameter("painted_grass_texture", GRASS_TEXTURE)
 	_bind_grass(material)
+	if theme_id == "pine" and (grass or gravel or edge_fringe):
+		material.set_shader_parameter("grass_runoff",true)
+		material.set_shader_parameter("grass_runoff_albedo",GRASS_RUNOFF)
 	material.set_shader_parameter("grass_color", colors[1])
 	material.set_shader_parameter("overlay_mask",mask)
 	material.set_shader_parameter("verge_blend_mask",mask)
@@ -1063,53 +1197,25 @@ func _add_lit_road_parts(source: MeshInstance3D) -> void:
 
 
 func _authored_barrier_cells(track: NativeTrack) -> PackedByteArray:
-	var mask := PackedByteArray()
-	# Low bridge undersides already have their ramp/fascia mesh. Never add
-	# generic 65 cm barrier blocks that protrude through the ramp asphalt.
-	if not track.creator_bridges.is_empty():
-		mask.resize(track.cells.size())
-		for y: int in range(track.grid_height):
-			for x: int in range(track.grid_width):
-				if track.cells[y*track.grid_width+x] != 4: continue
-				var point := Vector2((x+0.5)*track.cell_size-track.half_extent.x,track.half_extent.y-(y+0.5)*track.cell_size)
-				for span: Dictionary in track.creator_bridges:
-					if CreatorBridges.blocks_ground(span,point): mask[y*track.grid_width+x] = 1
-	if _hide_creator_boundary(track):
-		# The finite creator perimeter still blocks the car, but an empty map
-		# is presented as open terrain rather than a walled enclosure.
-		mask.resize(track.cells.size())
-		for y: int in range(track.grid_height):
-			for x: int in range(track.grid_width):
-				if _boundary_cell(track,x,y): mask[y*track.grid_width+x] = 1
-	for object: Dictionary in track.metadata.get("creator_document",{}).get("objects",[])+track.metadata.get("scenery_objects",[]):
-		if object.kind == "gravel_trap" or CreatorCatalog.family(object.kind).is_empty() or object.kind in CreatorCatalog.DECORATIVE or object.kind in CreatorCatalog.SOFT: continue
-		if mask.is_empty(): mask.resize(track.cells.size())
-		var center := Vector2(object.position[0],object.position[1])
-		var reach: float = CreatorObjects.size_of(object).length()*0.5
-		for y: int in range(maxi(0,floori((track.half_extent.y-center.y-reach)/track.cell_size)),mini(track.grid_height,ceili((track.half_extent.y-center.y+reach)/track.cell_size))):
-			for x: int in range(maxi(0,floori((center.x-reach+track.half_extent.x)/track.cell_size)),mini(track.grid_width,ceili((center.x+reach+track.half_extent.x)/track.cell_size))):
-				var point := Vector2((x+0.5)*track.cell_size-track.half_extent.x,track.half_extent.y-(y+0.5)*track.cell_size)
-				if CreatorObjects.solid_contains(object,point): mask[y*track.grid_width+x] = 1
-	return mask
+	return preload("res://track/terrain_uniform_regions.gd").authored_barrier_cells(track,editor_preview)
 
-
-func _hide_creator_boundary(track: NativeTrack) -> bool:
-	var document: Dictionary = track.metadata.get("creator_document",{})
-	return editor_preview and not document.is_empty() and document.get("base_track","") == "" and document.get("layout",{}).is_empty()
-
-
-func _boundary_cell(track: NativeTrack, x: int, y: int) -> bool:
-	return x < 2 or y < 2 or x >= track.grid_width-2 or y >= track.grid_height-2
-
+func _terrain_cells(track: NativeTrack) -> PackedInt32Array:
+	return preload("res://track/terrain_uniform_regions.gd").terrain_cells(track,editor_preview)
 
 func _build_barriers(track: NativeTrack) -> void:
 	if _menu_slices and not _build_is_current(): return
+	var authored: PackedByteArray = _authored_barrier_cells(track)
+	# New drafts usually contain only the hidden perimeter and authored props.
+	# A native search skips the open terrain before allocating barrier surfaces.
+	var barrier: int = track.cells.find(4)
+	while barrier >= 0 and not authored.is_empty() and authored[barrier] != 0:
+		barrier = track.cells.find(4,barrier+1)
+	if barrier < 0: return
 	var cap := SurfaceTool.new()
 	var sides := SurfaceTool.new()
 	cap.begin(Mesh.PRIMITIVE_TRIANGLES)
 	sides.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count: int = 0
-	var authored: PackedByteArray = _authored_barrier_cells(track)
 	# Merged top faces and exposed perimeter only: no interior wall seams.
 	for r: Array in track.rectangles:
 		if _menu_yield_due():
@@ -1162,10 +1268,28 @@ func _build_barriers(track: NativeTrack) -> void:
 		_commit(sides, colors[4].darkened(0.16))
 
 
-func _build_low_cover(track: NativeTrack) -> void:
+func _build_low_cover(track: NativeTrack, layout: Dictionary = {}) -> void:
 	if theme_id == "winter":
 		WinterScenery.build_cover(self,track)
 		return
+	if layout.is_empty(): layout = _cover_layout(track)
+	var packet: Dictionary = track.editor_cover_packet
+	if not packet.is_empty() and packet.layout == layout:
+		track.editor_cover_packet = {}
+		for key: String in packet.counts: set_meta(key,packet.counts[key])
+		scenic_count = packet.scenic_count
+		if packet.uploads.is_empty(): return
+		var mesh := ArrayMesh.new()
+		for upload: Dictionary in packet.uploads:
+			if not await _budget_install(upload.arrays[Mesh.ARRAY_VERTEX].size()): return
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,upload.arrays)
+		mesh.set_meta("desert_road_relief",packet.relief_version)
+		_install_low_cover(mesh)
+		return
+	var scenery: SurfaceTool = await _make_low_cover(track,layout)
+	if scenery != null: _install_low_cover(scenery.commit())
+
+func _make_low_cover(track: NativeTrack, layout: Dictionary) -> SurfaceTool:
 	# Owner rejected standing grass blades; meadow uses the static surface only.
 	var scenery := SurfaceTool.new()
 	scenery.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1174,8 +1298,8 @@ func _build_low_cover(track: NativeTrack) -> void:
 		# Refreshes replace the batch, so its diagnostics describe this build only.
 		for key: String in ["desert_stones","desert_large_stones","desert_scrub","desert_roadside_stones"]:
 			set_meta(key,0)
-		await _desert_roadside_cover(scenery,track)
-		if _menu_slices and not _build_is_current(): return
+		await _desert_roadside_cover(scenery,layout.roadside)
+		if _menu_slices and not _build_is_current(): return null
 	var foliage: Color = TrackTheme.foliage(theme_id)
 	var stone: Color = TrackTheme.stone(theme_id)
 	# Jittered sites are visited in deterministic mixed order across the map,
@@ -1184,17 +1308,13 @@ func _build_low_cover(track: NativeTrack) -> void:
 	# Baked vertex colors reduce the entire prop kit to one mesh/material.
 	var stride: int = maxi(1, ceili(3.7 / track.cell_size))
 	var jitter: int = maxi(1,floori(stride*0.4))
-	var accepted_sites: int = 0
-	for site: Vector2i in _scenery_sites(track,stride):
+	for site: Vector2i in layout.sites:
 		if _menu_yield_due():
 			await get_tree().process_frame
-			if not is_inside_tree(): return
+			if not is_inside_tree(): return null
 			_slice_started = Time.get_ticks_usec()
-		if accepted_sites >= 480: break
 		var seed_value: int = (site.x * 73856093 ^ site.y * 19349663) & 0x7fffffff
 		var cell := Vector2i(site.x+(seed_value%(jitter*2+1))-jitter,site.y+((seed_value/11)%(jitter*2+1))-jitter)
-		if not _cover_clear(track, cell, 1.2 if theme_id == "desert" else 1.3): continue
-		accepted_sites += 1
 		# Preserve the original site budget and stone population while replacing grass.
 		if theme_id in ["pine","storm"] and seed_value % 4 != 0: continue
 		var center := Vector3((cell.x+0.5)*track.cell_size-track.half_extent.x, 0.014, (cell.y+0.5)*track.cell_size-track.half_extent.y)
@@ -1212,22 +1332,47 @@ func _build_low_cover(track: NativeTrack) -> void:
 		scenic_count += 1
 	if scenic_count or int(get_meta("desert_roadside_stones",0)) > 0:
 		scenery.generate_normals()
-		var instance := MeshInstance3D.new()
-		instance.name = "DesertLowCover" if theme_id == "desert" else "LowCover"
-		instance.mesh = scenery.commit()
-		var material := VisualGeometry.material(Color.WHITE)
-		material.vertex_color_use_as_albedo = true
-		# Tiny rocks and stems need soft diffuse planes, not black toon dots.
-		if theme_id == "desert": material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-		if theme_id != "desert": VisualGeometry.ink(material)
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		instance.material_override = material
-		if theme_id == "desert":
-			var mineral := ShaderMaterial.new()
-			mineral.shader = preload("res://track/desert_pebbles.gdshader")
-			mineral.set_shader_parameter("surface_factors",SURFACE_FACTORS)
-			instance.material_override = mineral
-		add_child(instance)
+		return scenery
+	return null
+
+func _install_low_cover(mesh: ArrayMesh) -> void:
+	var instance := MeshInstance3D.new()
+	instance.name = "DesertLowCover" if theme_id == "desert" else "LowCover"
+	instance.mesh = mesh
+	var material := VisualGeometry.material(Color.WHITE)
+	material.vertex_color_use_as_albedo = true
+	# Tiny rocks and stems need soft diffuse planes, not black toon dots.
+	if theme_id == "desert": material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+	if theme_id != "desert": VisualGeometry.ink(material)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	instance.material_override = material
+	if theme_id == "desert":
+		var mineral := ShaderMaterial.new()
+		mineral.shader = preload("res://track/desert_pebbles.gdshader")
+		mineral.set_shader_parameter("surface_factors",SURFACE_FACTORS)
+		instance.material_override = mineral
+	add_child(instance)
+
+static func prepare_entry_cover(track: NativeTrack, cancelled: Callable) -> Dictionary:
+	var builder := NativeTrackVisual.new()
+	builder.theme_id = "desert"
+	var layout: Dictionary = builder._cover_layout(track)
+	# The unattached CPU builder has slicing disabled and never suspends.
+	var generate: Callable = builder._make_low_cover
+	var scenery: SurfaceTool = generate.call(track,layout)
+	var counts: Dictionary = {}
+	for key: String in ["desert_stones","desert_large_stones","desert_scrub","desert_roadside_stones"]:
+		counts[key] = builder.get_meta(key,0)
+	var packet: Dictionary = {"layout":layout,"counts":counts,"scenic_count":builder.scenic_count,"uploads":[]}
+	builder.free()
+	if cancelled.call(): return {}
+	if scenery != null:
+		var relief: RefCounted = preload("res://track/desert_road_relief.gd").new(track)
+		var arrays: Array = EDITOR_ROADS.unpack_intermediate(scenery.commit_to_arrays(),true)
+		packet.uploads = relief.prepare_uploads(cancelled,[arrays],Transform3D.IDENTITY,true,true)
+		packet.relief_version = relief.VERSION
+		if packet.uploads.is_empty(): return {}
+	return packet
 
 
 func _desert_cover(tool: SurfaceTool, center: Vector3, seed_value: int, turn: float) -> void:
@@ -1255,14 +1400,35 @@ func _desert_cover(tool: SurfaceTool, center: Vector3, seed_value: int, turn: fl
 		set_meta("desert_scrub",int(get_meta("desert_scrub",0))+1)
 
 
-func _desert_roadside_cover(tool: SurfaceTool, track: NativeTrack) -> void:
-	# Uniform route stations distribute at most 768 small weathered pebbles. Check
-	# full footprints against roads, decks, hazards and authored solid scenery.
+func _cover_layout(track: NativeTrack) -> Dictionary:
+	var desert: bool = theme_id == "desert"
+	var native: RefCounted = preload("res://track/geometry_acceleration.gd").raster()
+	var selected: Array = []
+	if native != null and native.has_method("editor_cover_sites"):
+		var objects := PackedVector2Array()
+		for object: Dictionary in track.metadata.get("creator_document",{}).get("objects",[])+track.metadata.get("scenery_objects",[]):
+			objects.append(Vector2(object.position[0],object.position[1]))
+		var result: Dictionary = native.editor_cover_sites(track.cells,track.deck_cells,Vector2i(track.grid_width,track.grid_height),track.half_extent,track.cell_size,desert,objects)
+		if result.has("sites"): selected = result.sites
+		else: selected = _portable_cover_sites(track,desert)
+	else: selected = _portable_cover_sites(track,desert)
+	return {"theme":theme_id,"extent":track.half_extent,"spacing":track.cell_size,"sites":selected,"roadside":_desert_roadside_sites(track) if desert else []}
+
+func _portable_cover_sites(track: NativeTrack, desert: bool) -> Array:
+	var stride: int = maxi(1,ceili(3.7/track.cell_size))
+	var jitter: int = maxi(1,floori(stride*0.4))
+	var selected: Array = []
+	for site: Vector2i in _scenery_sites(track,stride):
+		var seed_value: int = (site.x*73856093 ^ site.y*19349663)&0x7fffffff
+		var cell := Vector2i(site.x+(seed_value%(jitter*2+1))-jitter,site.y+((seed_value/11)%(jitter*2+1))-jitter)
+		if _cover_clear(track,cell,1.2 if desert else 1.3): selected.append(site)
+		if selected.size() == 480: break
+	return selected
+
+func _desert_roadside_sites(track: NativeTrack) -> Array:
+	var accepted: Array = []
 	var count: int = mini(track.route.size(),192)
 	for station: int in range(count):
-		if _menu_yield_due():
-			await _yield_build()
-			if not is_inside_tree(): return
 		var index: int = station*track.route.size()/count
 		var point: Vector2 = track.route[index]
 		var tangent: Vector2 = (track.route[(index+1)%track.route.size()]-track.route[(index-1+track.route.size())%track.route.size()]).normalized()
@@ -1273,12 +1439,21 @@ func _desert_roadside_cover(tool: SurfaceTool, track: NativeTrack) -> void:
 			var center: Vector2 = point+normal*side*(width+0.85+float(seed_value%11)*0.10)
 			var cell := Vector2i(floori((center.x+track.half_extent.x)/track.cell_size),floori((track.half_extent.y-center.y)/track.cell_size))
 			if not _cover_clear(track,cell,0.48): continue
-			for stone_index: int in range(1+(seed_value>>11)%2):
-				var radius: float = 0.07+float((seed_value>>(stone_index*4))%7)*0.011
-				var origin: Vector3 = VisualGeometry.world(center+tangent*(float(stone_index)*0.24-0.12))+Vector3.UP*0.014
-				var color: Color = Color("b1aa9d").lerp(Color("c1bbad"),float((seed_value>>4)%9)/8.0).srgb_to_linear()
-				_desert_rock(tool,origin,Vector3(radius*1.2,radius*0.48,radius*0.76),float(seed_value%31)*0.2,seed_value+stone_index*23,color)
-				set_meta("desert_roadside_stones",int(get_meta("desert_roadside_stones",0))+1)
+			accepted.append([center,tangent,seed_value])
+	return accepted
+
+func _desert_roadside_cover(tool: SurfaceTool, sites: Array) -> void:
+	for site: Array in sites:
+		if _menu_yield_due() and not await _yield_build(): return
+		var center: Vector2 = site[0]
+		var tangent: Vector2 = site[1]
+		var seed_value: int = site[2]
+		for stone_index: int in range(1+(seed_value>>11)%2):
+			var radius: float = 0.07+float((seed_value>>(stone_index*4))%7)*0.011
+			var origin: Vector3 = VisualGeometry.world(center+tangent*(float(stone_index)*0.24-0.12))+Vector3.UP*0.014
+			var color: Color = Color("b1aa9d").lerp(Color("c1bbad"),float((seed_value>>4)%9)/8.0).srgb_to_linear()
+			_desert_rock(tool,origin,Vector3(radius*1.2,radius*0.48,radius*0.76),float(seed_value%31)*0.2,seed_value+stone_index*23,color)
+			set_meta("desert_roadside_stones",int(get_meta("desert_roadside_stones",0))+1)
 
 
 func _desert_rock(tool: SurfaceTool, center: Vector3, dimensions: Vector3, turn: float, seed_value: int, color: Color) -> void:
@@ -1359,11 +1534,16 @@ func _cover_clear(track: NativeTrack, cell: Vector2i, radius: float) -> bool:
 	return preload("res://track/scenery_placement.gd").clear(track,cell,radius)
 
 func _build_placed_objects(track: NativeTrack) -> void:
-	ContactShading.build_props(self,track)
+	# Captured prop prototypes contribute only their geometry. The final editor
+	# batch builds the same contact shadows once, in their spatial groups.
+	if not _capture_editor_prop_arrays: ContactShading.build_props(self,track)
 	if theme_id == "winter": WinterScenery.build_authored(self,track)
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count: int = 0
+	var stone_tool := SurfaceTool.new()
+	stone_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stone_count: int = 0
 	var ink_tool := SurfaceTool.new()
 	ink_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var ink_count: int = 0
@@ -1374,7 +1554,9 @@ func _build_placed_objects(track: NativeTrack) -> void:
 		winter_craft_tool.set_meta("scenery_lods_enabled",true)
 		ink_tool.set_meta("scenery_lods_enabled",true)
 		for object: Dictionary in track.metadata.get("creator_document",{}).get("objects",[])+track.metadata.get("scenery_objects",[]):
-			if object.kind == "container": tool.set_meta("scenery_lods_enabled",true); break
+			if object.kind == "container" or (theme_id == "pine" and object.kind == "tree"):
+				tool.set_meta("scenery_lods_enabled",true)
+				break
 	var winter_craft_count: int=0
 	var night_tool:=SurfaceTool.new(); night_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var night_count: int=0
@@ -1435,7 +1617,15 @@ func _build_placed_objects(track: NativeTrack) -> void:
 				_finish_prop_mesh(prop_tool,node)
 			light_instances.append(node)
 			continue
-		if object.kind in ["tree","broadleaf","bush","barrier","rock","boulder","slate","cliff"]:
+		if object.kind == "tree" and theme_id == "pine":
+			_pine(tool,center,1.25*object_scale,-deg_to_rad(float(object.rotation)),TrackTheme.foliage(theme_id))
+			count += 1
+			continue
+		if object.kind in PropNature.STONES:
+			CreatorPropVisual.append(stone_tool,self,object.kind,center,object_scale,deg_to_rad(float(object.rotation)))
+			stone_count += 1
+			continue
+		if object.kind in ["tree","barrier"]:
 			if object.kind == "tree": _pine(ink_tool,center,1.25*object_scale,-deg_to_rad(float(object.rotation)),TrackTheme.foliage(theme_id))
 			else: CreatorPropVisual.append(ink_tool,self,object.kind,center,object_scale,deg_to_rad(float(object.rotation)),float(object.get("length",-1.0)))
 			ink_count += 1
@@ -1465,22 +1655,14 @@ func _build_placed_objects(track: NativeTrack) -> void:
 	if night_count>0:
 		night_tool.index()
 		var night_mesh:=MeshInstance3D.new(); night_mesh.name="NightFurniture"
-		night_mesh.mesh=PropGeometry.commit(night_tool)
-		_spatial_prop_objects(night_mesh,night_tool)
-		if _capture_editor_prop_arrays:
-			night_mesh.set_meta("editor_prop_arrays",night_tool.commit_to_arrays())
-			night_mesh.set_meta("editor_prop_hidden",night_tool.get_meta("prop_hidden_triangles",PackedInt32Array()))
+		_commit_prop_family(night_mesh,night_tool)
 		night_mesh.material_override=PropNight.material()
 		add_child(night_mesh)
 	if night_sources: NightPropEffects.build(self,track.metadata.get("creator_document",{}).get("objects",[])+track.metadata.get("scenery_objects",[]))
 	if winter_craft_count>0:
 		winter_craft_tool.index()
 		var winter_mesh:=MeshInstance3D.new(); winter_mesh.name="WinterCraft"
-		winter_mesh.mesh=PropGeometry.commit(winter_craft_tool)
-		_spatial_prop_objects(winter_mesh,winter_craft_tool)
-		if _capture_editor_prop_arrays:
-			winter_mesh.set_meta("editor_prop_arrays",winter_craft_tool.commit_to_arrays())
-			winter_mesh.set_meta("editor_prop_hidden",winter_craft_tool.get_meta("prop_hidden_triangles",PackedInt32Array()))
+		_commit_prop_family(winter_mesh,winter_craft_tool)
 		winter_mesh.material_override=PropWinterCraft.material()
 		add_child(winter_mesh)
 	if egypt_count > 0:
@@ -1488,22 +1670,22 @@ func _build_placed_objects(track: NativeTrack) -> void:
 		egypt_tool.index()
 		var egypt_mesh := MeshInstance3D.new()
 		egypt_mesh.name = "EgyptianStonework"
-		egypt_mesh.mesh = PropGeometry.commit(egypt_tool)
-		_spatial_prop_objects(egypt_mesh,egypt_tool)
-		if _capture_editor_prop_arrays:
-			egypt_mesh.set_meta("editor_prop_arrays",egypt_tool.commit_to_arrays())
-			egypt_mesh.set_meta("editor_prop_hidden",egypt_tool.get_meta("prop_hidden_triangles",PackedInt32Array()))
+		_commit_prop_family(egypt_mesh,egypt_tool)
 		egypt_mesh.material_override = PropEgypt.material()
 		add_child(egypt_mesh)
+	if stone_count > 0:
+		stone_tool.generate_normals()
+		stone_tool.index()
+		var outcrop := MeshInstance3D.new()
+		outcrop.name = "Outcrops"
+		_commit_prop_family(outcrop,stone_tool)
+		outcrop.material_override = preload("res://track/outcrop_surface.tres")
+		add_child(outcrop)
 	if count > 0:
 		tool.generate_normals()
 		tool.index()
 		var mesh := MeshInstance3D.new()
-		mesh.mesh = PropGeometry.commit(tool)
-		_spatial_prop_objects(mesh,tool)
-		if _capture_editor_prop_arrays:
-			mesh.set_meta("editor_prop_arrays",tool.commit_to_arrays())
-			mesh.set_meta("editor_prop_hidden",tool.get_meta("prop_hidden_triangles",PackedInt32Array()))
+		_commit_prop_family(mesh,tool)
 		var material := VisualGeometry.material(Color.WHITE)
 		material.vertex_color_use_as_albedo = true
 		# Small roof seams and foliage use their silhouettes, not intersecting ink hulls.
@@ -1516,11 +1698,7 @@ func _build_placed_objects(track: NativeTrack) -> void:
 		ink_tool.generate_normals()
 		ink_tool.index()
 		var ink_mesh := MeshInstance3D.new()
-		ink_mesh.mesh = PropGeometry.commit(ink_tool)
-		_spatial_prop_objects(ink_mesh,ink_tool)
-		if _capture_editor_prop_arrays:
-			ink_mesh.set_meta("editor_prop_arrays",ink_tool.commit_to_arrays())
-			ink_mesh.set_meta("editor_prop_hidden",ink_tool.get_meta("prop_hidden_triangles",PackedInt32Array()))
+		_commit_prop_family(ink_mesh,ink_tool)
 		var ink_material := VisualGeometry.material(Color.WHITE)
 		ink_material.vertex_color_use_as_albedo = true
 		ink_material.vertex_color_is_srgb = true
@@ -1729,12 +1907,7 @@ func _submit_kerbs(track: NativeTrack, prepared_arrays: Array) -> void:
 		material.set_shader_parameter("sand_berm",true)
 		material.set_shader_parameter("red",Color("ad8955"))
 		material.set_shader_parameter("pale_color",Color("bbae91"))
-	var mask := Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_R8,track.kerbs.blocked)
-	# Canonical bytes are 0/1; shader samples normalized bytes.
-	for y: int in range(track.grid_height):
-		for x: int in range(track.grid_width):
-			if track.kerbs.blocked[y*track.grid_width+x] != 0: mask.set_pixel(x,y,Color.WHITE)
-	material.set_shader_parameter("exclusion",ImageTexture.create_from_image(mask))
+	material.set_shader_parameter("exclusion",ImageTexture.create_from_image(_exclusion_image(track)))
 	material.set_shader_parameter("map_extent",track.half_extent)
 	if _share_road_materials: _road_materials["kerb"] = material
 	mesh.material_override = material

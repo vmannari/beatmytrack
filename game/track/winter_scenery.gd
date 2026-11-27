@@ -22,7 +22,7 @@ static func mesh_for(kind: String, length: float = -1.0, lods: bool = true) -> A
 	var cache_key: String = kind+":"+str(length)+":"+str(lods)
 	if meshes.has(cache_key): return meshes[cache_key]
 	var kit: Node3D = load("res://track/native_track_visual.gd").new()
-	kit.theme_id = "pine"
+	kit.theme_id = "winter" if kind in PropNature.STONES else "pine"
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Snow's authored tonal variation uses source vertex ordinals. Retain those
@@ -43,11 +43,12 @@ static func mesh_for(kind: String, length: float = -1.0, lods: bool = true) -> A
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	for i: int in range(vertices.size()):
-		var cover: float = smoothstep(0.13,0.62,normals[i].y) * smoothstep(0.15,0.50,vertices[i].y)
-		if kind == "marker" or kind == "twig": cover = 0.0
-		var snow := Color("d7e2ed").darkened(0.025*(i%5))
-		colors[i] = colors[i].lerp(snow,cover*0.96)
+	if kind not in PropNature.STONES:
+		for i: int in range(vertices.size()):
+			var cover: float = smoothstep(0.13,0.62,normals[i].y) * smoothstep(0.15,0.50,vertices[i].y)
+			if kind == "marker" or kind == "twig": cover = 0.0
+			var snow := Color("d7e2ed").darkened(0.025*(i%5))
+			colors[i] = colors[i].lerp(snow,cover*0.96)
 	arrays[Mesh.ARRAY_COLOR] = colors
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -73,7 +74,7 @@ static func batch(parent: Node3D, groups: Dictionary) -> void:
 		instances.instance_count = poses.size()
 		for i: int in range(poses.size()): instances.set_instance_transform(i,poses[i])
 		node.multimesh = instances
-		node.material_override = material()
+		node.material_override = preload("res://track/outcrop_surface.tres") if kind in PropNature.STONES else material()
 		if poses[0].basis.get_scale().x < 0.5 or kind == "twig":
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(node)

@@ -10,18 +10,28 @@ func run_new_document(app: Node) -> void:
 func run_start_new_document(app: Node) -> void:
 	app._flush_editor_writes()
 	app._finish_preview_thread()
+	_reset_creation_document(app,TrackDocument.THEMES[0])
+	if app.screen == "biome" and is_instance_valid(app.content) and app.content.has_meta("biome_theme"):
+		# The picker may still be sliding in with the previous draft selected.
+		run_update_creation_biome(app,app.content,str(app.document.theme))
+	else:
+		app._navigate_menu_page("biome")
+	app.object_browser = null
+	app.object_browser_state.clear()
+
+func _reset_creation_document(app: Node, biome: String) -> void:
 	app.editor_view.clear()
 	app.object_browser_state.clear()
 	app.canvas = null
 	app.document = TrackDocument.create_blank()
 	app.document.id = TrackLibrary.unique_id()
+	app.document.theme = biome
 	app.editor_saved_snapshot = {}
+	app.editor_saved_store = null
+	app.editor_saved_disk_hash = ""
 	app._stamp_creator()
 	app.history.clear()
 	app.redo_history.clear()
-	app._navigate_menu_page("biome")
-	app.object_browser = null
-	app.object_browser_state.clear()
 
 func run_choose_biome(app: Node, parent: VBoxContainer = null, preview: bool = false) -> void:
 	if parent == null: parent = app.content
@@ -215,9 +225,8 @@ func run_update_creation_biome(app: Node, parent: VBoxContainer, biome: String) 
 
 func run_select_creation_biome(app: Node, biome: String) -> void:
 	if app.screen != "biome" or biome not in TrackDocument.THEMES: return
-	app.document.theme = biome
-	app.history.clear()
-	app.redo_history.clear()
+	# Returning from the draft browser can leave its last document in memory.
+	_reset_creation_document(app,biome)
 	app._show_screen("create")
 	app._notify_creation_slots(str(app.document.id))
 
@@ -228,3 +237,29 @@ func run_notify_creation_slots(app: Node, id: String) -> void:
 	if app.screen == "create" and str(app.document.get("id","")) == id and app.lifecycle.scope() == owner_scope and app.lifecycle.no_publishing_slots():
 		app._notice(TrackLifecycle.NO_SLOTS)
 
+func run_drafts(app: Node) -> void:
+	var browser: VBoxContainer = load("res://ui/draft_browser.gd").new()
+	browser.name = "DraftBrowser"
+	browser.set("library",app.library)
+	browser.set("lifecycle",app.lifecycle)
+	if app.editor_return_draft_view.get("directory","") == app.library.directory:
+		browser.set("restore_view",app.editor_return_draft_view.duplicate())
+	app.editor_return_draft_view = {}
+	browser.connect("fork_requested",app._fork_track_draft)
+	browser.connect("edit_requested",app._load_saved_document)
+	browser.connect("test_requested",app._test_saved_draft)
+	browser.connect("publish_requested",app._publish_saved_draft)
+	browser.connect("store_requested",app._navigate_menu_page.bind("store"))
+	browser.connect("back_requested",func() -> void:
+		if app.draft_return_screen == "create" and not app.document.is_empty(): app._show_screen("create")
+		else: app._navigate_menu_page("biome"))
+	browser.connect("delete_requested",app._confirm_delete_draft)
+	var bounds: Vector2 = app.get_viewport().get_visible_rect().size
+	if bounds.x < 1100 or bounds.y < 620:
+		var scroll = ScrollContainer.new()
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		app.content.add_child(scroll)
+		browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(browser)
+	else: app.content.add_child(browser)

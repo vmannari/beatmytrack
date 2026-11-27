@@ -2,6 +2,8 @@ class_name RoadEdges
 extends RefCounted
 ## Pure road-edge construction shared by contact geometry and rendering.
 
+const MIN_BEND_SQUARED: float = 0.0001
+
 static func section_contours(pieces: Array, index: int, margin: float = 0.0, topology: Dictionary = {}) -> Array[PackedVector2Array]:
 	if topology.is_empty(): topology = RoadPieces.prepare_endpoints(pieces)
 	if pieces[index].kind != "spline": return [_trim_join_outline(RoadPieces.section_outline(pieces,index,margin,topology),_join_cuts(pieces,index,topology))]
@@ -131,6 +133,15 @@ static func _edge_miter(polygon: PackedVector2Array, index: int, area: float = N
 	return normal / maxf(absf(normal.dot(after)),0.5)
 
 
+static func _inward_turn(points: PackedVector2Array, index: int) -> Vector2:
+	return (points[index+1]-points[index]).normalized()-(points[index]-points[index-1]).normalized()
+
+static func has_kerb_bend(points: PackedVector2Array) -> bool:
+	# No probe can select an inside kerb unless an interior sample turns.
+	for i: int in range(1,points.size()-1):
+		if _inward_turn(points,i).length_squared() >= MIN_BEND_SQUARED: return true
+	return false
+
 static func _inner_bend_distance(point: Vector2, points: PackedVector2Array) -> float:
 	# Curbs only on the inside of locally curved sections, never straight ends.
 	var nearest: int = 0
@@ -145,9 +156,32 @@ static func _inner_bend_distance(point: Vector2, points: PackedVector2Array) -> 
 			nearest = i
 			nearest_distance = distance
 	if nearest == 0 or nearest == points.size()-1: return -1.0
-	var inward: Vector2 = (points[nearest+1]-points[nearest]).normalized()-(points[nearest]-points[nearest-1]).normalized()
-	if inward.length_squared() < 0.0001 or (point-points[nearest]).dot(inward) <= 0.0: return -1.0
+	var inward: Vector2 = _inward_turn(points,nearest)
+	if inward.length_squared() < MIN_BEND_SQUARED or (point-points[nearest]).dot(inward) <= 0.0: return -1.0
 	return nearest_distance
+
+static func nearby_outlines(contours: Array[PackedVector2Array], index: int, outlines: Array[Dictionary]) -> Array[Dictionary]:
+	# Every exposure probe lies within 0.425 m of the sampled contours.
+	# Keep intersecting holes and solids in their original document order.
+	var result: Array[Dictionary] = []
+	var bounds := Rect2()
+	var started: bool = false
+	for polygon: PackedVector2Array in contours:
+		if polygon.is_empty(): continue
+		if not started:
+			bounds = Rect2(polygon[0],Vector2.ZERO)
+			started = true
+		for point: Vector2 in polygon: bounds = bounds.expand(point)
+	bounds = bounds.grow(0.5)
+	for outline: Dictionary in outlines:
+		if outline.index != index and bounds.intersects(outline.bounds,true): result.append(outline)
+	return result
+
+static func kerb_exposed(p: Vector2, q: Vector2, midpoint: Vector2, polygon: PackedVector2Array, hole: bool, index: int, neighbours: Array[Dictionary], pieces: Array, topology: Dictionary) -> bool:
+	if neighbours.is_empty(): return true
+	var outward: Vector2 = (q-p).normalized().orthogonal()*0.425
+	if Geometry2D.is_point_in_polygon(midpoint+outward,polygon) != hole: outward = -outward
+	return _road_edge_exposed(midpoint+outward,index,neighbours,pieces,topology)
 
 
 static func _road_edge_exposed(point: Vector2, index: int, outlines: Array[Dictionary], pieces: Array = [], topology: Dictionary = {}) -> bool:

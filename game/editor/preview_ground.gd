@@ -8,15 +8,7 @@ static func key_for(track: NativeTrack) -> String:
 	return digest.finish().hex_encode()
 
 static func fields(track: NativeTrack) -> Array:
-	var kit := NativeTrackVisual.new()
-	kit.editor_preview = true
-	var authored: PackedByteArray = kit._authored_barrier_cells(track)
-	var hide_boundary: bool = kit._hide_creator_boundary(track)
-	var kinds: PackedInt32Array = track.cells.duplicate()
-	for i: int in range(kinds.size()):
-		if kinds[i] == 4 and not authored.is_empty() and authored[i] == 1: kinds[i] = 1
-		if hide_boundary and kit._boundary_cell(track,i%track.grid_width,i/track.grid_width): kinds[i] = 1
-	kit.free()
+	var kinds: PackedInt32Array = preload("res://track/terrain_uniform_regions.gd").terrain_cells(track,true)
 	var doc: Dictionary = track.metadata.get("creator_document",{}).duplicate(true)
 	for field: String in ["id","name","creator","objects","hidden_scenery"]: doc.erase(field)
 	var finish: Array = [track.finish_center,track.finish_forward,track.finish_half_width,track.cell_at(track.finish_center)]

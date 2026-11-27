@@ -1,11 +1,19 @@
 extends RefCounted
 ## Cheap, recognizable planning meshes. Coordinates fit a unit box centred at zero.
 static func color(kind: String, biome: String, object: Dictionary) -> Color:
+	if kind in PropNature.STONES: return TrackTheme.stone(biome)
 	if kind == "container": return Color(ContainerPaint.value(object))
 	if kind in ["tree","broadleaf","bush","grass_clump","flowers","firefly_bush"]: return TrackTheme.foliage(biome).lightened(0.10)
 	return Color("d8e3e7") if biome == "winter" else Color("d28b31") if kind == "cone" else Color("899b90") if kind == "parked_car" else Color("b4b5a1") if kind == "van" else Color("815842") if kind == "car_wreck" else Color("6e807d") if kind in ["barrel","burning_barrel"] else Color("997b56") if kind in ["crate","pallet","hut","shed"] else Color("aaa18c")
 
 static func height(kind: String) -> float:
+	match kind:
+		"cliff": return 3.94
+		"boulder": return 2.08
+		"rock": return 0.72
+		"slate": return 0.88
+		"pebbles": return 0.12
+		"log": return 0.81
 	return 5.0 if kind == "tree" else 4.0 if kind == "broadleaf" else 3.0 if kind in ["shed","hut"] else 2.6 if kind == "container" else 2.12 if kind == "van" else 1.55 if kind == "parked_car" else 1.15 if kind == "car_wreck" else 0.85 if kind == "cone" else 0.5 if kind in ["grass_clump","flowers","pallet"] else 1.2
 
 static func mesh(kind: String, tint: Color) -> ArrayMesh:
@@ -36,7 +44,32 @@ static func mesh(kind: String, tint: Color) -> ArrayMesh:
 	elif kind == "tree":
 		PropGeometry.tube(tool,Vector3(0,-0.5,0),Vector3(0,0.15,0),0.07,0.05,Color("71644d"),6)
 		for tier: int in range(3): PropGeometry.tube(tool,Vector3(0,-0.30+tier*0.22,0),Vector3(0,0.12+tier*0.19,0),0.48-tier*0.09,0.02,tint.lightened(tier*0.035),7)
-	elif kind in ["broadleaf","bush","rock","boulder","slate","snowman","firefly_bush"]:
+	elif kind in ["broadleaf","bush","firefly_bush"]:
+		var tree: bool = kind == "broadleaf"
+		var fork := Vector3(0,-0.16 if tree else -0.47,0)
+		PropGeometry.tube(tool,Vector3(0,-0.5,0),fork,0.05,0.03,Color("6e5740"),6)
+		for i: int in range(6):
+			var angle: float = i*2.4
+			var radial := Vector3(cos(angle),0,sin(angle))
+			var p: Vector3 = radial*(0.20+0.045*sin(i*1.7))+Vector3.UP*(-0.12+0.06*i)
+			if not tree: p.y -= 0.14
+			PropGeometry.tube(tool,fork,p,0.025,0.013,Color("6e5740"),4)
+			var shade: Color = tint.lerp(Color("a3af66"),0.18+0.045*i)
+			PropGeometry.tube(tool,p,p+Vector3.UP*0.14,0.18,0.23,shade,7)
+			PropGeometry.tube(tool,p+Vector3.UP*0.14,p+Vector3.UP*0.28,0.23,0.09,shade.lightened(0.06),7)
+	elif kind in PropNature.STONES:
+		PropNature.OUTCROP.overview(tool,kind,tint)
+	elif kind in ["grass_clump","flowers"]:
+		for i: int in range(13):
+			var radial := Vector3(cos(i*2.4),0,sin(i*2.4))
+			var base: Vector3 = radial*0.15-Vector3.UP*0.49
+			var tip: Vector3 = base+radial*0.24+Vector3.UP*(0.60+0.30*cos(i))
+			PropNature.LEAVES.leaf(tool,base,tip,0.054,tint)
+			if kind == "flowers" and i%2 == 0:
+				PropGeometry.tube(tool,tip,tip+Vector3.UP*0.06,0.07,0.045,Color("e6cca1"),5)
+	elif kind == "log":
+		PropGeometry.tube(tool,Vector3(-0.49,0.0,0),Vector3(0.49,-0.07,0),0.46,0.36,Color("795d43"),8)
+	elif kind == "snowman":
 		PropGeometry.tube(tool,Vector3(0,-0.5,0),Vector3(0,-0.10,0),0.12,0.08,dark,6)
 		PropGeometry.tube(tool,Vector3(0,-0.22,0),Vector3(0,0.16,0),0.48,0.37,tint,7)
 		PropGeometry.tube(tool,Vector3(0,0.16,0),Vector3(0,0.46,0),0.37,0.12,tint.lightened(0.12),7)

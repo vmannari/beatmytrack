@@ -1,6 +1,6 @@
 extends RefCounted
-const VERSION: String = "track-kit-220-finite-join-caps"
-const PROP_VERSION: String = "authored-props-20-rally-furniture"
+const VERSION: String = "track-kit-227-biome-spans"
+const PROP_VERSION: String = "authored-props-24-weathered-outcrops"
 const PREPARED_WORLDS = preload("res://track/prepared_world_cache.gd")
 static func race_roads_need_preparation(track: NativeTrack) -> bool:
 	if track.metadata.get("creator_document",{}).get("pieces",[]).is_empty(): return false

@@ -237,6 +237,8 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
 	for index: int in range(pieces.size()):
 		if yield_budget.is_valid() and not await yield_budget.call(): return []
 		if pieces[index].kind in ["bridge","spline"]: continue
+		var points: PackedVector2Array = RoadPieces.samples(pieces[index])
+		if not RoadEdges.has_kerb_bend(points): continue
 		var shape: Dictionary = build(pieces,index,-0.2,topology)
 		var cache_key: String = ""
 		if section_cache != null:
@@ -252,7 +254,7 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
 				continue
 		var first_segment: int = segments.size()
 		var cuts: Array[Dictionary] = shape.cuts
-		var points: PackedVector2Array = RoadPieces.samples(pieces[index])
+		var nearby: Array[Dictionary] = RoadEdges.nearby_outlines(shape.contours,index,outlines)
 		for polygon: PackedVector2Array in shape.contours:
 			var hole: bool = shape.swept and Geometry2D.is_polygon_clockwise(polygon)
 			var distance: float = 0
@@ -267,6 +269,7 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
 				if shape.swept:
 					na = SplineBorders.kerb_normal(polygon,edge,na)
 					nb = SplineBorders.kerb_normal(polygon,(edge+1)%polygon.size(),nb)
+				var join_plane: bool = RoadEdges._on_join_plane(a,b,cuts)
 				var steps: int = maxi(1,ceili(a.distance_to(b)/0.2))
 				for step: int in range(steps):
 					var p: Vector2 = a.lerp(b,float(step)/steps)
@@ -275,12 +278,10 @@ static func kerb_triangles(document: Dictionary, yield_budget: Callable = Callab
 					var nq: Vector2 = na.lerp(nb,float(step+1)/steps)
 					var start: float = distance
 					distance += (p+np*0.375).distance_to(q+nq*0.375)
+					if join_plane: continue
 					var middle: Vector2 = (p+q)*0.5
-					var outward: Vector2 = (q-p).normalized().orthogonal()*0.425
-					if Geometry2D.is_point_in_polygon(middle+outward,polygon) != hole: outward = -outward
-					if not RoadEdges._road_edge_exposed(middle+outward,index,outlines,pieces,topology): continue
-					var curved: bool = RoadEdges._inner_bend_distance(middle,points) >= 0
-					if RoadEdges._on_join_plane(a,b,cuts) or not curved: continue
+					if RoadEdges._inner_bend_distance(middle,points) < 0: continue
+					if not RoadEdges.kerb_exposed(p,q,middle,polygon,hole,index,nearby,pieces,topology): continue
 					segments.append({"a":p,"b":q,"outer_a":p+np*0.75,"outer_b":q+nq*0.75,"start":start,"end":distance,"piece":index})
 		if section_cache != null: section_cache.write(cache_key,segments.slice(first_segment))
 	# Splines keep exactly the same swept contours, curvature classification

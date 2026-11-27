@@ -54,6 +54,10 @@ func run() -> void:
 	await _hairpin_straights()
 	await _all_preview_handles()
 	await _attached_editing()
+	await _wait_preview()
+	var shutdown_deadline: int = Time.get_ticks_msec()+15000
+	while app.editor_world._building and Time.get_ticks_msec()<shutdown_deadline: await process_frame
+	check(not app.editor_world._building,"editor scenery settles before shutdown")
 	app.queue_free()
 	GameSoundtrack.instance().queue_free()
 	for i: int in range(3): await process_frame
@@ -378,7 +382,7 @@ func _objects_and_issues() -> void:
 	var shape: Button = _button(app.get("root_ui"),"Shape")
 	check(shape == null, "selected hairpin exposes direct dots instead of a Shape action")
 	if shape != null: shape.pressed.emit()
-	check("radius" in canvas.geometry_keys(doc.pieces[1]), "hairpin radius is directly adjustable on the placed road")
+	check("curvature" in canvas.geometry_keys(doc.pieces[1]), "hairpin squareness is directly adjustable on the placed road")
 	await _capture("geometry")
 	app.call("_editor_category","objects")
 	canvas.mode = "run"
@@ -576,6 +580,20 @@ func _hairpin_straights() -> void:
 	app.call("_change_piece","length",-120.0)
 	check(is_zero_approx(float(canvas.ghost.length)) and RoadPieces.validate(canvas.ghost).is_empty(),"straight arms can be removed completely")
 	await _capture("hairpin-zero-straights")
+	canvas.confirm_piece()
+	await _wait_preview()
+	var doc: Dictionary = canvas.document
+	var legacy: Dictionary = doc.pieces[0].duplicate(true)
+	check(not legacy.has("curvature") and "curvature" in canvas.geometry_keys(legacy),"saved hairpin without a curvature field exposes Squareness")
+	canvas.selected_piece = 0
+	app.call("_change_piece","curvature",0.65)
+	await _wait_preview()
+	var stored: Dictionary = (app.get("library") as TrackLibrary).load_wip(doc.id)
+	check(is_equal_approx(float(stored.pieces[0].get("curvature",0.0)),0.65),"squared hairpin persists in the editable draft")
+	check(RoadPieces.end_pose(stored.pieces[0]) == RoadPieces.end_pose(legacy),"squaring a placed hairpin preserves its exit")
+	app.call("_undo")
+	check(canvas.document.pieces[0] == legacy,"Undo restores the original hairpin exactly")
+	await _wait_preview()
 
 func _all_preview_handles() -> void:
 	for kind: String in RoadPieces.KINDS:
@@ -587,7 +605,22 @@ func _all_preview_handles() -> void:
 		if kind != "bridge":
 			check(not "heading" in canvas.geometry_keys(canvas.ghost),kind+" uses endpoint dots for rotation")
 			check(_button(app.get("root_ui"),"Rotate") == null and _button(app.get("root_ui"),"Shape") == null,kind+" omits separate shape and rotation buttons")
-		if kind == "s_bend": check(not "length" in canvas.geometry_keys(canvas.ghost),"S end straights have no adjustable handle")
+		if kind == "s_bend":
+			check(not "length" in canvas.geometry_keys(canvas.ghost),"S end straights have no adjustable handle")
+			for flipped: bool in [false,true]:
+				var bend: Dictionary = canvas.ghost.duplicate(true)
+				bend.heading = 37.0
+				bend.flip = flipped
+				var forward := Vector2.RIGHT.rotated(deg_to_rad(37.0))
+				var across := Vector2(-forward.y,forward.x)
+				var dimensions: Dictionary = canvas._handle_geometry(bend)
+				var span_axis: Vector2 = dimensions.radius.increased-dimensions.radius.anchor
+				var offset_axis: Vector2 = dimensions.height.increased-dimensions.height.anchor
+				check(span_axis.normalized().dot(forward)>0.999,"S forward handle follows the entry heading")
+				check(offset_axis.normalized().dot(across*(-1 if flipped else 1))>0.999,"S side handle follows lateral displacement")
+				var displacement: Vector2 = RoadPieces.end_pose(bend).position-Vector2(bend.position[0],bend.position[1])
+				check(canvas.geometry_caption(bend,"radius")==GameText.message("Forward span")+" "+GameText.message("%.1f m") % displacement.dot(forward),"S span label measures end-to-end forward distance")
+				check(canvas.geometry_caption(bend,"height")==GameText.message("Side offset")+" "+GameText.message("%.1f m") % absf(displacement.dot(across)),"S offset label measures sideways distance")
 		if kind != "bridge":
 			var controls: Dictionary = canvas.geometry_controls(canvas.ghost)
 			for key: String in controls:
@@ -602,7 +635,8 @@ func _all_preview_handles() -> void:
 			if kind == "s_bend" and key == "radius": increased.height = RoadPieces.height(before)
 			var axis: Vector2 = canvas._geometry_anchor(increased,key)-canvas._geometry_anchor(before,key)
 			var start: Vector2 = canvas.to_screen(canvas._geometry_handle(before,key))
-			var change: float = 0.2 if key == "curvature" else 30.0 if kind == "curve" and key == "angle" else 4.0
+			var change: float = 30.0 if kind == "curve" and key == "angle" else 4.0
+			if key == "curvature": change = 0.6 if kind == "hairpin" else 0.2
 			var finish: Vector2 = start+canvas.to_screen(axis*change)-canvas.to_screen(Vector2.ZERO)
 			if kind == "curve" and key == "angle":
 				increased.angle = value+change
@@ -616,7 +650,7 @@ func _all_preview_handles() -> void:
 			check(canvas.ghost.position == before.position,kind+" dimension preserves placement")
 			if key == "curvature":
 				check(RoadPieces.end_pose(canvas.ghost) == RoadPieces.end_pose(before),"curvature keeps end position and heading for joined roads")
-				await _capture("curve-curvature")
+				await _capture(kind+"-curvature")
 		if kind == "spline":
 			var nodes: PackedVector2Array = SplineRoad.points(canvas.ghost)
 			var point_handle: Vector2 = canvas.to_screen(nodes[2])

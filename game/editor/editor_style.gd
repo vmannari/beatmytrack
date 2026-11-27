@@ -8,6 +8,100 @@ const SHELL := Color("121d22")
 const TILE := Color("1c2b32")
 const HOVER := Color("263a43")
 const EDGE := Color("354851")
+const DOCK_TITLE: Font = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
+const DOCK_BASE := Color("131d25")
+const DOCK_TILE := Color("1e2b36")
+const DOCK_LINE := Color("334451")
+const DOCK_ACTIVE := Color("8ddbd1")
+
+static func dock_panel() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = DOCK_BASE
+	style.border_color = DOCK_LINE
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(10)
+	style.shadow_color = Color(0.025,0.04,0.05,0.38)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0,3)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	return style
+
+static func dock_button(control: Button, role: String = "tile", selected: bool = false) -> void:
+	apply(control,selected)
+	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var primary: bool = role == "primary"
+	var ink: Color = DOCK_BASE if primary else Color("f1aaa2") if role == "danger" else INK
+	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		var style: StyleBoxFlat = control.get_theme_stylebox(state).duplicate()
+		var highlighted: bool = state in ["hover","pressed","hover_pressed"]
+		var active: bool = selected or (control.toggle_mode and state in ["pressed","hover_pressed"])
+		style.bg_color = Color("d9e6eb") if primary else DOCK_TILE if role in ["tile","danger"] else Color.TRANSPARENT
+		style.border_color = DOCK_LINE if role in ["tile","danger"] else Color.TRANSPARENT
+		if role == "danger": style.border_color = Color("6a494c")
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(6)
+		style.content_margin_left = 10
+		style.content_margin_right = 10
+		if highlighted: style.bg_color = Color("f1f7f9") if primary else Color("2c3d49")
+		if active:
+			style.bg_color = Color("244049")
+			style.border_color = DOCK_ACTIVE
+			style.border_width_bottom = 2
+		if role == "tab" and active: style.border_width_left = 0; style.border_width_right = 0; style.border_width_top = 0
+		if state == "disabled":
+			style.bg_color = Color(style.bg_color,style.bg_color.a*0.45)
+			style.border_color = Color(style.border_color,style.border_color.a*0.35)
+		if state == "focus":
+			style.bg_color = Color.TRANSPARENT
+			style.border_color = INK
+			style.set_border_width_all(2)
+		control.add_theme_stylebox_override(state,style)
+	if control is EditorButton: return
+	for state: String in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
+		control.add_theme_color_override(state,ink)
+	control.add_theme_color_override("font_disabled_color",MUTED)
+
+static func dock_label(text: String, size: int, color: Color = INK, font: Font = FONT) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_override("font",font)
+	label.add_theme_font_size_override("font_size",size)
+	label.add_theme_color_override("font_color",color)
+	return label
+
+static func dock_value(button: Button, title: String) -> void:
+	button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	button.accessibility_name = title+" "+button.text
+	button.tooltip_text = title
+	dock_button(button)
+	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		var style: StyleBoxFlat = button.get_theme_stylebox(state)
+		style.content_margin_top = 20
+		style.content_margin_bottom = 4
+	button.add_theme_font_size_override("font_size",18)
+	var label: Label = dock_label(title,13,MUTED)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	label.offset_top = 5
+	label.offset_bottom = 21
+
+static func dock_divider() -> VSeparator:
+	var line := VSeparator.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = DOCK_LINE
+	style.content_margin_left = 0.5
+	style.content_margin_right = 0.5
+	line.add_theme_stylebox_override("separator",style)
+	line.add_theme_constant_override("separation",9)
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.custom_minimum_size.y = 32
+	return line
 
 static func box(selected: bool = false, hover: bool = false, radius: int = 6) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()

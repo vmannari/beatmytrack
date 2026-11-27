@@ -71,6 +71,20 @@ void fragment() { ALBEDO = vec3(1.0); ALPHA = surface_sample ? dust_bridge_surfa
 	track.deck_cells.fill(0)
 	var state := VehicleState.new()
 	state.velocity = Vector2(0,12)
+	for theme: String in ["desert","pine"]:
+		track = NativeTrack.read("res://resources/tracks/ellipse.json")
+		track.metadata.theme = theme
+		track.cells.fill(2)
+		track.deck_cells.fill(0)
+		track.creator_bridges = [
+			{"kind":"bridge","position":[-10.0,-9.0],"heading":0.0,"length":32.0,"width":10.0,"bridge_style":"desert"},
+			{"kind":"bridge","position":[-10.0,9.0],"heading":0.0,"length":32.0,"width":10.0,"bridge_style":"night_city"},
+		]
+		state.position = Vector2(6.0,9.0)
+		dust.sample(state,DriveFrame.new(),track,BridgePresentation.new(track))
+		bind_mask(false)
+		await pixel(Vector3(-1.0,2.68,9.0),false,theme+" dust stops at the selected sandstone soffit")
+		await pixel(Vector3(-1.0,2.68,-9.0),true,theme+" dust remains visible below the selected cable-stayed deck")
 	for angle: float in [0.0,37.0,90.0,213.0]:
 		var span: Dictionary = {"kind":"bridge","position":[-10.0,-6.0],"heading":angle,"length":32.0,"width":10.0}
 		track = NativeTrack.read("res://resources/tracks/ellipse.json")

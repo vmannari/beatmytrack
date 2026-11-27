@@ -4,7 +4,8 @@ const RADIUS: float = 0.005
 const SIDE_SHADE: float = 0.80
 const STEPS: int = 3
 
-static func append(tool: SurfaceTool, a: Vector3, b: Vector3, outward_a: Vector3, outward_b: Vector3, bottom_a: float, bottom_b: float, uv_a: Vector2 = Vector2.ZERO, uv_b: Vector2 = Vector2.ZERO, uv2: Vector2 = Vector2.RIGHT, wall: bool = true, across_uv: Vector2 = Vector2.ZERO, up: Vector3 = Vector3.UP) -> void:
+static func append(tool: SurfaceTool, a: Vector3, b: Vector3, outward_a: Vector3, outward_b: Vector3, bottom_a: float, bottom_b: float, uv_a: Vector2 = Vector2.ZERO, uv_b: Vector2 = Vector2.ZERO, uv2: Vector2 = Vector2.RIGHT, wall: bool = true, across_uv: Vector2 = Vector2.ZERO, up: Vector3 = Vector3.UP, end_up: Vector3 = Vector3.ZERO) -> void:
+	if end_up == Vector3.ZERO: end_up = up
 	for step: int in range(STEPS):
 		var first: float = PI*0.5*step/STEPS
 		var last: float = PI*0.5*(step+1)/STEPS
@@ -13,9 +14,9 @@ static func append(tool: SurfaceTool, a: Vector3, b: Vector3, outward_a: Vector3
 		var y0: float = RADIUS*(cos(first)-1.0)
 		var y1: float = RADIUS*(cos(last)-1.0)
 		var na0: Vector3 = (outward_a.normalized()*sin(first)+up*cos(first)).normalized()
-		var nb0: Vector3 = (outward_b.normalized()*sin(first)+up*cos(first)).normalized()
+		var nb0: Vector3 = (outward_b.normalized()*sin(first)+end_up*cos(first)).normalized()
 		var na1: Vector3 = (outward_a.normalized()*sin(last)+up*cos(last)).normalized()
-		var nb1: Vector3 = (outward_b.normalized()*sin(last)+up*cos(last)).normalized()
+		var nb1: Vector3 = (outward_b.normalized()*sin(last)+end_up*cos(last)).normalized()
 		var shade0: float = lerpf(SIDE_SHADE,1.0,cos(first))
 		var shade1: float = lerpf(SIDE_SHADE,1.0,cos(last))
 		_quad(tool,[a+outward_a*d0+Vector3.UP*y0,b+outward_b*d0+Vector3.UP*y0,b+outward_b*d1+Vector3.UP*y1,a+outward_a*d1+Vector3.UP*y1],

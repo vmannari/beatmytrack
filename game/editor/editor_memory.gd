@@ -104,6 +104,9 @@ func tick(app: Node) -> void:
 		if caches.effects != null: caches.effects.trim_to(app,maxi(0,caches.effects.cache_bytes(app)-excess))
 		if retained(app).retained_bytes <= RETAINED_BUDGET: _finished(app,retry,force); return
 	if caches.worlds != null: caches.worlds.trim_cache(0 if force else maxi(0,caches.worlds.bytes_used()-(retained(app).retained_bytes-RETAINED_BUDGET)))
+	var programs := _race_programs(app)
+	if programs != null:
+		programs.trim_to(0 if force else maxi(0,programs.retained_bytes-maxi(0,retained(app).retained_bytes-RETAINED_BUDGET)))
 	if force and caches.snow != null: caches.snow.trim_cache()
 	if not force and retained(app).retained_bytes <= RETAINED_BUDGET: _finished(app,retry,force); return
 	if caches.props != null: retry = not caches.props.trim_cache() or retry
@@ -139,9 +142,11 @@ static func retained(app: Node) -> Dictionary:
 	else: compiled = app.EDITOR_COMPILED_BUDGET
 	var raster: int = int(app.editor_raster_cache.get("prepared_bytes",0))+int(app.editor_raster_cache.get("auxiliary_bytes",0)) if app.editor_preview_thread == null else 24*1024*1024
 	var scenes: int = app.editor_world.visual_cache_bytes if is_instance_valid(app.editor_world) else 0
+	var programs := _race_programs(app)
 	var props: int = caches.props.cache_bytes if caches.props != null else 0
 	var other: Dictionary = {"read_bytes":caches.reads.bytes if caches.reads != null else 0,"encoding_bytes":caches.encoding.bytes if caches.encoding != null else 0,
 		"race_world_bytes":maxi(0,caches.worlds.bytes_used()-shared_roads) if caches.worlds != null else 0,
+		"race_shader_bytes":programs.retained_bytes if programs != null else 0,
 		"checkpoint_layout_bytes":caches.gates.bytes_used() if caches.gates != null else 0,
 		"road_support_bytes":caches.support.bytes_used() if caches.support != null else 0,
 		"effect_preparation_bytes":caches.effects.cache_bytes(app) if caches.effects != null else 0,"front_fitting_bytes":caches.front.front_cache_bytes if caches.front != null else 0,
@@ -173,3 +178,6 @@ static func _option_texture_bytes(icons: Script) -> int:
 			seen[texture.get_instance_id()] = true
 			total += texture.get_width()*texture.get_height()*4
 	return total
+
+static func _race_programs(app: Node) -> Node:
+	return app.get_tree().root.get_node_or_null("BundledRacePrograms") if app.is_inside_tree() else null

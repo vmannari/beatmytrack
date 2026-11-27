@@ -98,11 +98,18 @@ float shoulder_fringe(float coverage, vec2 p) {
 	float settled = smoothstep(0.60,0.94,coverage+(texture(surface_factors,p/16.0).g-0.5)*0.04);
 	return mix(settled,grass_fringe(coverage,p),0.5);
 }
-// Matte sand shared by terrain paint and roadside shoulders. Grain is
-// isotropic (no grass-like diagonal strokes), with filtered fine minerals.
+uniform bool grass_runoff = false;
+uniform sampler2D grass_runoff_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float grass_runoff_tile_metres = 36.0;
+
+// World-space sampling carries the same grain across paint and road meshes.
 vec3 sand_detail(vec3 base, vec2 p) {
 	if (winter_snow) return snow_detail(p);
 	if (desert_dunes) return dune_sand(p);
+	if (grass_runoff) {
+		vec2 rotated = vec2(0.96*p.x-0.28*p.y,0.28*p.x+0.96*p.y);
+		return texture(grass_runoff_albedo,rotated/grass_runoff_tile_metres).rgb;
+	}
 	return base * (0.8 + texture(surface_factors,p/32.0).b * 0.4);
 }
 
@@ -364,8 +371,8 @@ float winter_edge_frost(vec2 uv, vec2 p, float half_width) {
 	return shoulder_fringe(mix(0.48,1.05,edge),p);
 }
 
-vec3 winter_wear_width(vec2 uv, vec2 p, float half_width) {
-	vec2 ice_uv = winter_road_uv(uv);
+vec3 winter_wear_mapped(vec2 ice_metres, vec2 uv, vec2 p, float half_width) {
+	vec2 ice_uv = winter_road_uv(ice_metres);
 	vec3 artwork = texture(ice_albedo,ice_uv).rgb;
 	vec3 local_ice = texture(ice_albedo,ice_uv,3.0).rgb;
 	// Fine crystalline abrasion adds ice detail without strengthening broad threads.
@@ -384,6 +391,8 @@ vec3 winter_wear_width(vec2 uv, vec2 p, float half_width) {
 	vec3 powder = mix(snow_detail(p),vec3(0.80,0.83,0.85),0.40);
 	return mix(ice,powder,min(dust*0.20+edge_snow,1.0));
 }
+
+vec3 winter_wear_width(vec2 uv, vec2 p, float half_width) { return winter_wear_mapped(uv,uv,p,half_width); }
 
 vec3 winter_wear(vec3 base, vec2 uv, vec2 p) { return winter_wear_width(uv,p,5.0); }
 

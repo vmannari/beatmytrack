@@ -87,7 +87,7 @@ func _capture(key: String) -> void:
 		sunlight.light_energy = source_world.sunlight.light_energy
 	else:
 		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		TrackTheme.apply_lighting(kit.theme_id,environment,sunlight)
+		preload("res://presentation/circuit_lighting.gd").apply(kit.theme_id,environment,sunlight)
 	var ambient := WorldEnvironment.new()
 	ambient.environment = environment
 	_viewport.add_child(ambient); _viewport.add_child(sunlight)

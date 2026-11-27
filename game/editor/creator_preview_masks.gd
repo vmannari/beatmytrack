@@ -23,16 +23,40 @@ static func overlay(track: NativeTrack, paint: Array) -> Image:
 	for stroke: Dictionary in overlays: stroke.protect_road = false
 	TrackCompiler._paint(overlays,painted,Vector2i(track.grid_width,track.grid_height),track.half_extent,track.cell_size,paint_mask)
 	var native: RefCounted = preload("res://track/geometry_acceleration.gd").raster()
-	if native != null:
-		var packed: PackedByteArray = native.call("raster_pixels",painted,excluded,true)
-		if packed.size() == track.cells.size()*3: return Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_RGB8,packed)
 	var pixels := PackedByteArray()
-	pixels.resize(track.cells.size()*3)
-	for index: int in range(track.cells.size()):
-		pixels[index*3] = 255 if excluded[index] == 0 else 0
-		pixels[index*3+1] = 255 if painted[index] in [-1,1] else 0
-		pixels[index*3+2] = 255 if painted[index] == 2 else 0
+	if native != null:
+		pixels = native.call("raster_pixels",painted,excluded,true)
+	if pixels.size() != track.cells.size()*3:
+		pixels.resize(track.cells.size()*3)
+		for index: int in range(track.cells.size()):
+			pixels[index*3] = 255 if excluded[index] == 0 else 0
+			pixels[index*3+1] = 255 if painted[index] in [-1,1] else 0
+			pixels[index*3+2] = 255 if painted[index] == 2 else 0
+	_mark_stone_shoulders(track,painted,pixels)
 	return Image.create_from_data(track.grid_width,track.grid_height,false,Image.FORMAT_RGB8,pixels)
+
+static func _solid_stones(track: NativeTrack) -> Array:
+	var stones: Array = []
+	var document: Dictionary = track.metadata.get("creator_document",{})
+	for object: Dictionary in document.get("objects",[])+track.metadata.get("scenery_objects",[]):
+		if object.kind in PropNature.STONES and object.kind not in CreatorCatalog.DECORATIVE: stones.append(object)
+	return stones
+
+static func _mark_stone_shoulders(track: NativeTrack, painted: PackedInt32Array, pixels: PackedByteArray) -> void:
+	# A stone can overlap the road's verge. Carry its finish underneath the
+	# sculpt so the larger collision stamp cannot expose the pale kerb raster.
+	for object: Dictionary in _solid_stones(track):
+		var center := Vector2(object.position[0],object.position[1])
+		var reach: float = CreatorObjects.size_of(object).length()*0.5
+		var grid_center := Vector2(center.x+track.half_extent.x,track.half_extent.y-center.y)
+		var first := Vector2i(((grid_center-Vector2.ONE*reach)/track.cell_size).floor()).max(Vector2i.ZERO)
+		var end := Vector2i(((grid_center+Vector2.ONE*reach)/track.cell_size).ceil()).min(Vector2i(track.grid_width,track.grid_height))
+		for y: int in range(first.y,end.y):
+			for x: int in range(first.x,end.x):
+				var i: int = y*track.grid_width+x
+				if track.cells[i] != 4 or painted[i] != -1 or pixels[i*3] != 0: continue
+				var point := Vector2((x+0.5)*track.cell_size-track.half_extent.x,track.half_extent.y-(y+0.5)*track.cell_size)
+				if CreatorObjects.solid_contains(object,point): pixels[i*3] = 64
 
 static func road(track: NativeTrack) -> Image:
 	var document: Dictionary = track.metadata.get("creator_document",{})
@@ -160,7 +184,7 @@ static func _material_weights(cells: PackedInt32Array, coverage: PackedInt32Arra
 	return result
 
 static func prepare(track: NativeTrack, paint: Array, cache: Dictionary) -> void:
-	var overlay_key: Array = [track.half_extent,track.cell_size,track.grid_width,track.grid_height,track.kerbs.blocked,paint]
+	var overlay_key: Array = [track.half_extent,track.cell_size,track.grid_width,track.grid_height,track.kerbs.blocked,paint,_solid_stones(track)]
 	if cache.get("overlay_key",[]) != overlay_key:
 		cache.overlay_key = overlay_key.duplicate(true); cache.overlay_image = overlay(track,paint)
 	var road_key: Array = ["compacted-blend-1",track.grid_width,track.grid_height,track.cells,track.metadata.get("creator_document",{}).get("pieces",[]),track.metadata.get("creator_document",{}).get("surface","asphalt"),track.metadata.get("theme","pine")]

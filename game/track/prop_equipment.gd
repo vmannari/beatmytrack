@@ -33,23 +33,36 @@ static func append(tool: SurfaceTool, kit: Node, kind: String, center: Vector3, 
 	return true
 
 static func _barrier(tool: SurfaceTool, span: float) -> void:
-	# Jersey profile keeps the original one-metre solid footprint and height.
-	var profile: Array[Vector2] = [Vector2(-0.5,0),Vector2(-0.5,0.17),Vector2(-0.24,0.55),Vector2(-0.22,0.88),Vector2(-0.18,0.93),Vector2(0.18,0.93),Vector2(0.22,0.88),Vector2(0.24,0.55),Vector2(0.5,0.17),Vector2(0.5,0)]
-	var lo: Array[Vector3] = []; var hi: Array[Vector3] = []
-	for p: Vector2 in profile:
-		lo.append(Vector3(-span*0.5,p.y,p.x)); hi.append(Vector3(span*0.5,p.y,p.x))
+	# Paint runs over the crown and down both faces of the existing concrete section.
+	var profile: Array[Vector2] = [Vector2(-0.5,0),Vector2(-0.5,0.17),Vector2(-0.24,0.55),Vector2(-0.2376,0.59),Vector2(-0.22,0.88),Vector2(-0.18,0.93),Vector2(0.18,0.93),Vector2(0.22,0.88),Vector2(0.2376,0.59),Vector2(0.24,0.55),Vector2(0.5,0.17),Vector2(0.5,0)]
+	const BANDS: Array[float] = [-0.50,-0.386,-0.254,-0.066,0.066,0.254,0.386,0.50]
+	var concrete := Color("b7b5a7")
+	var oxide := Color("aa4638")
 	for i: int in range(profile.size()):
-		var j: int = (i+1)%profile.size()
-		PropGeometry.face(tool,[lo[i],lo[j],hi[j],hi[i]],Color("a6aaa0").lightened(0.13 if i in [3,4,5] else 0).darkened(0.12 if i in [0,8] else 0))
-	PropGeometry.face(tool,lo,Color("969d92")); hi.reverse(); PropGeometry.face(tool,hi,Color("969d92"))
-	for x: float in [-span*0.33,0,span*0.33]:
-		for side: float in [-1.0,1.0]:
-			PropGeometry.face(tool,[Vector3(x-span*0.055,0.59,side*0.241),Vector3(x+span*0.09,0.59,side*0.241),Vector3(x+span*0.035,0.87,side*0.225),Vector3(x-span*0.11,0.87,side*0.225)],Color("ac4936"))
-		PropGeometry.box(tool,Vector3(x,0.935,0),Vector3(span*0.12,0.009,0.34),Color("bf5940"),0.002)
+		var a: Vector2 = profile[i]
+		var b: Vector2 = profile[(i+1)%profile.size()]
+		var left := Vector3(-span*0.5,a.y,a.x)
+		var right := Vector3(span*0.5,a.y,a.x)
+		var edge := Vector3(0.0,b.x-a.x,a.y-b.y)
+		PropGeometry.face(tool,[left,Vector3(left.x,b.y,b.x),Vector3(left.x,0.47,0.0)],concrete.darkened(0.15),Vector3.LEFT)
+		PropGeometry.face(tool,[right,Vector3(right.x,b.y,b.x),Vector3(right.x,0.47,0.0)],concrete.darkened(0.15),Vector3.RIGHT)
+		if i < 3 or i > 7:
+			var foot: Color = concrete.darkened(0.31 if i in [0,10,11] else 0.14)
+			PropGeometry.face(tool,[left,right,Vector3(right.x,b.y,b.x),Vector3(left.x,b.y,b.x)],foot,edge)
+			continue
+		var shift_a: float = clampf((0.93-a.y)*0.13,0.0,0.045)
+		var shift_b: float = clampf((0.93-b.y)*0.13,0.0,0.045)
+		for band: int in range(BANDS.size()-1):
+			var x0: float = BANDS[band]
+			var x1: float = BANDS[band+1]
+			var shift_lo: float = 0.0 if band == 0 else 1.0
+			var shift_hi: float = 0.0 if band == BANDS.size()-2 else 1.0
+			var paint: Color = oxide if band%2 == 1 else concrete
+			if i == 5: paint = paint.lightened(0.11)
+			PropGeometry.face(tool,[Vector3((x0+shift_a*shift_lo)*span,a.y,a.x),Vector3((x1+shift_a*shift_hi)*span,a.y,a.x),Vector3((x1+shift_b*shift_hi)*span,b.y,b.x),Vector3((x0+shift_b*shift_lo)*span,b.y,b.x)],paint,edge)
 	for x: float in [-span*0.22,span*0.22]:
-		PropGeometry.box(tool,Vector3(x,0.939,0),Vector3(minf(0.14,span*0.07),0.008,0.08),DARK,0.015)
-	for side: float in [-1.0,1.0]:
-		PropGeometry.box(tool,Vector3(0,0.10,side*0.493),Vector3(maxf(0.02,span-0.08),0.06,0.017),Color("7a827a"),0.003)
+		var half: float = minf(0.07,span*0.035)
+		PropGeometry.face(tool,[Vector3(x-half,0.933,-0.038),Vector3(x+half,0.933,-0.038),Vector3(x+half,0.933,0.038),Vector3(x-half,0.933,0.038)],DARK,Vector3.UP)
 
 static func _fence(tool: SurfaceTool, kind: String, span: float, continuous: bool) -> void:
 	if kind == "guardrail":
@@ -145,56 +158,84 @@ static func _gantry(tool: SurfaceTool) -> void:
 		PropGeometry.box(tool,Vector3(x,0.15,0),Vector3(0.60,0.30,1),Color("8c968a"),0.045)
 		for z: float in [-0.34,0.34]: PropGeometry.beam(tool,Vector3(x,0.3,z),Vector3(x,4.8,z),0.18,0.18,METAL)
 		for i: int in range(4): PropGeometry.beam(tool,Vector3(x,0.5+i,z_sign(i)*0.34),Vector3(x,1.5+i,-z_sign(i)*0.34),0.075,0.075,DARK)
+		for z: float in [-0.3,0.3]: PropGeometry.beam(tool,Vector3(x,4.45,z),Vector3(x,5.18,z),0.12,0.12,METAL)
+		PropGeometry.beam(tool,Vector3(x,5.18,-0.3),Vector3(x,5.18,0.3),0.10,0.10,METAL)
 	for z: float in [-0.3,0.3]:
 		for h: float in [4.45,5.18]: PropGeometry.beam(tool,Vector3(-5.7,h,z),Vector3(5.7,h,z),0.12,0.12,METAL)
 		for i: int in range(12): PropGeometry.beam(tool,Vector3(-5.7+i*0.95,4.45,z),Vector3(-4.75+i*0.95,5.18,z),0.065,0.065,DARK)
-	PropGeometry.box(tool,Vector3(0,4.79,-0.37),Vector3(10.8,0.54,0.10),DARK,0.03)
-	for i: int in range(20):
-		for row: int in range(2):
-			if (i+row)%2 == 0: PropGeometry.box(tool,Vector3(-5.13+i*0.54,4.65+row*0.27,-0.426),Vector3(0.53,0.26,0.012),Color("d2d4c3"),0.002)
+	PropGeometry.box(tool,Vector3(0,4.79,-0.37),Vector3(10.8,0.54,0.10),Color("303c3e"),0.03)
+	# Flat paint sits inside the folded metal edge, on both approaches.
+	for side: float in [-1.0,1.0]:
+		var z: float = -0.37+side*0.052
+		for i: int in range(20):
+			var left: float = -5.32+i*0.532
+			var right: float = left+0.532
+			for row: int in range(2):
+				if (i+row)%2 != 0: continue
+				var bottom: float = 4.57+row*0.22
+				PropGeometry.face(tool,[Vector3(left,bottom,z),Vector3(right,bottom,z),Vector3(right,bottom+0.22,z),Vector3(left,bottom+0.22,z)],Color("e2dfcc"),Vector3.BACK*side)
 	for x: float in [-0.68,0,0.68]:
 		PropGeometry.box(tool,Vector3(x,4.07,-0.15),Vector3(0.42,0.41,0.29),Color("263332"),0.045)
-		PropGeometry.tube(tool,Vector3(x,4.07,-0.31),Vector3(x,4.07,-0.34),0.13,0.13,Color("7b4435"),16)
+		PropGeometry.tube(tool,Vector3(x,4.07,-0.294),Vector3(x,4.07,-0.34),0.13,0.105,Color("5f6d66"),12)
+		PropGeometry.tube(tool,Vector3(x,4.07,-0.338),Vector3(x,4.07,-0.351),0.092,0.092,Color("8a493b"),10)
 
 static func z_sign(i: int) -> float: return -1.0 if i%2 == 0 else 1.0
 
 static func _crate(tool: SurfaceTool) -> void:
-	PropGeometry.box(tool,Vector3(0,0.5,0),Vector3(1.02,0.96,1.02),WOOD.darkened(0.46),0.025)
-	for side: float in [-1.0,1.0]:
+	var cedar := Color("a68864")
+	PropGeometry.box(tool,Vector3(0,0.5,0),Vector3(1.02,0.96,1.02),WOOD.darkened(0.34),0.025)
+	for normal: Vector3 in [Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT]:
+		var across: Vector3 = Vector3.UP.cross(normal)
 		for i: int in range(5):
 			var x: float = -0.43+i*0.215
-			PropGeometry.box(tool,Vector3(x,0.50,side*0.522),Vector3(0.197,0.94,0.04),WOOD.lightened((i%3)*0.065),0.008)
-			PropGeometry.box(tool,Vector3(side*0.522,0.50,x),Vector3(0.04,0.94,0.197),WOOD.lightened(((i+1)%3)*0.060),0.008)
-			var grain: Color = WOOD.darkened(0.23)
-			PropGeometry.face(tool,[Vector3(x-0.051,0.21,side*0.543),Vector3(x-0.031,0.50,side*0.543),Vector3(x-0.056,0.78,side*0.543),Vector3(x-0.049,0.51,side*0.543)],grain,Vector3.BACK*side)
+			var middle: Vector3 = across*x+normal*0.506+Vector3.UP*0.50
+			var tint: Color = cedar.darkened(float((i+1)%3)*0.055)
+			_crate_plank(tool,middle,normal,across,0.198,0.94,0.037,tint)
+			var face: Vector3 = middle+normal*0.038
+			var split: float = 0.032 if i%2 == 0 else -0.042
+			PropGeometry.face(tool,[face+across*(split-0.009)-Vector3.UP*0.29,face+across*split+Vector3.UP*0.05,face+across*(split-0.017)+Vector3.UP*0.29],tint.darkened(0.17),normal)
 		for h: float in [0.12,0.88]:
-			PropGeometry.box(tool,Vector3(0,h,side*0.56),Vector3(1.10,0.13,0.07),WOOD.lightened(0.12),0.012)
-			PropGeometry.box(tool,Vector3(side*0.56,h,0),Vector3(0.07,0.13,1.10),WOOD.lightened(0.12),0.012)
-		PropGeometry.face(tool,[Vector3(-0.49,0.23,side*0.583),Vector3(-0.39,0.20,side*0.583),Vector3(0.49,0.77,side*0.583),Vector3(0.39,0.80,side*0.583)],WOOD.lightened(0.21),Vector3.BACK*side)
-		PropGeometry.face(tool,[Vector3(-0.49,0.23,side*0.583),Vector3(-0.39,0.20,side*0.583),Vector3(-0.39,0.20,side*0.542),Vector3(-0.49,0.23,side*0.542)],WOOD.darkened(0.15),Vector3.LEFT)
-		PropGeometry.face(tool,[Vector3(-0.39,0.20,side*0.542),Vector3(-0.39,0.20,side*0.583),Vector3(0.49,0.77,side*0.583),Vector3(0.49,0.77,side*0.542)],WOOD.darkened(0.12),Vector3.DOWN)
-		PropGeometry.face(tool,[Vector3(-0.49,0.23,side*0.583),Vector3(-0.49,0.23,side*0.542),Vector3(0.39,0.80,side*0.542),Vector3(0.39,0.80,side*0.583)],WOOD.lightened(0.30),Vector3.UP)
-		PropGeometry.face(tool,[Vector3(0.39,0.80,side*0.542),Vector3(0.49,0.77,side*0.542),Vector3(0.49,0.77,side*0.583),Vector3(0.39,0.80,side*0.583)],WOOD.darkened(0.15),Vector3.RIGHT)
-		for x: float in [-0.42,0.42]:
-			for h: float in [0.12,0.88]:
-				var head: Array[Vector3] = []
-				for index: int in range(6):
-					var rim: Vector2 = Vector2.from_angle(index*TAU/6.0)*0.020
-					head.append(Vector3(x+rim.x,h+rim.y,side*0.596))
-				PropGeometry.face(tool,head,DARK,Vector3.BACK*side)
+			_crate_plank(tool,normal*0.535+Vector3.UP*h,normal,across,1.10,0.13,0.06,cedar.darkened(0.20))
+			for x: float in [-0.43,0.43]:
+				var head: Vector3 = normal*0.596+across*x+Vector3.UP*h
+				PropGeometry.face(tool,[head-across*0.022,head-Vector3.UP*0.019,head+across*0.022,head+Vector3.UP*0.019],Color("514a40"),normal)
+		if normal.z != 0.0:
+			var diagonal: Vector3 = (across*0.85+Vector3.UP*0.54).normalized()
+			_crate_plank(tool,normal*0.535+Vector3.UP*0.50,normal,diagonal,1.04,0.115,0.048,cedar.lightened(0.15))
 	for i: int in range(5):
 		var x: float = -0.43+i*0.215
-		PropGeometry.box(tool,Vector3(x,0.99,0),Vector3(0.197,0.055,1.05),WOOD.lightened(0.055+(i%3)*0.047),0.008)
-		var grain: Color = WOOD.darkened(0.18+(i%2)*0.07)
-		PropGeometry.face(tool,[Vector3(x-0.02,1.018,-0.38),Vector3(x-0.034,1.018,0.16),Vector3(x-0.008,1.018,0.41),Vector3(x-0.023,1.018,0.16)],grain,Vector3.UP)
+		var tint: Color = cedar.darkened(float(i%3)*0.055)
+		_crate_plank(tool,Vector3(x,0.974,0),Vector3.UP,Vector3.RIGHT,0.198,1.05,0.043,tint)
+		PropGeometry.face(tool,[Vector3(x-0.02,1.018,-0.38),Vector3(x-0.034,1.018,0.16),Vector3(x-0.008,1.018,0.41),Vector3(x-0.023,1.018,0.16)],tint.darkened(0.16),Vector3.UP)
 	for x: float in [-0.44,0.44]:
-		var strap := Color("565b55")
+		var strap := Color("64675c")
 		PropGeometry.face(tool,[Vector3(x-0.052,1.030,-0.526),Vector3(x+0.052,1.030,-0.526),Vector3(x+0.052,1.030,0.526),Vector3(x-0.052,1.030,0.526)],strap,Vector3.UP)
 		for side: float in [-1.0,1.0]:
 			var edge: float = x+side*0.052
 			PropGeometry.face(tool,[Vector3(edge,1.018,-0.526),Vector3(edge,1.030,-0.526),Vector3(edge,1.030,0.526),Vector3(edge,1.018,0.526)],strap.darkened(0.15),Vector3.RIGHT*side)
 			var z: float = side*0.42
 			PropGeometry.face(tool,[Vector3(x-0.022,1.032,z),Vector3(x,1.032,z-0.023),Vector3(x+0.022,1.032,z),Vector3(x,1.032,z+0.023)],Color("a8a593"),Vector3.UP)
+
+static func _crate_plank(tool: SurfaceTool, origin: Vector3, normal: Vector3, across: Vector3, width: float, height: float, depth: float, color: Color) -> void:
+	# The dark core closes the hidden back of each plank. Keep the front, the
+	# bevel that catches light, and the four exposed edges between planks.
+	const CORNERS: Array[Vector2] = [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]
+	const BEVEL: float = 0.007
+	var up: Vector3 = normal.cross(across)
+	var foot: Array[Vector3] = []
+	var rim: Array[Vector3] = []
+	var front: Array[Vector3] = []
+	for corner: Vector2 in CORNERS:
+		var offset: Vector3 = across*corner.x*width*0.5+up*corner.y*height*0.5
+		foot.append(origin+offset)
+		rim.append(origin+offset+normal*(depth-BEVEL))
+		front.append(origin+offset+normal*depth-(across*corner.x+up*corner.y)*BEVEL)
+	PropGeometry.face(tool,front,color,normal)
+	for i: int in range(4):
+		var next: int = (i+1)%4
+		var edge: Vector3 = (rim[i]+rim[next])*0.5-origin-normal*(depth-BEVEL)
+		PropGeometry.face(tool,[foot[i],foot[next],rim[next],rim[i]],color.darkened(0.19),edge)
+		PropGeometry.face(tool,[rim[i],rim[next],front[next],front[i]],color.lightened(0.10),edge+normal*0.5)
 
 static func _foam_block(tool: SurfaceTool) -> void:
 	# Three scored foam sections, a broad contrast band and two moulded grips.

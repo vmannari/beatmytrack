@@ -22,9 +22,8 @@ func build(track: NativeTrack, paint_exclusion: PackedByteArray = PackedByteArra
 	var document: Dictionary = track.metadata.get("creator_document",{})
 	blocked = paint_exclusion.duplicate() if paint_exclusion.size() == track.cells.size() else exclusion_mask(track,document.get("paint",[]),cancelled)
 	if blocked.size() != track.cells.size(): return
-	for index: int in range(track.cells.size()):
-		if index % 256 == 0 and _cancelled(cancelled): return
-		if track.cells[index] in [4,7]: blocked[index] = 1
+	block_solids(track.cells,cancelled)
+	if _cancelled(cancelled): return
 	var segments: Array[Dictionary] = creator_segments(document,"",false,cancelled)
 	var first: int = 0
 	while first < segments.size():
@@ -80,6 +79,16 @@ func build(track: NativeTrack, paint_exclusion: PackedByteArray = PackedByteArra
 			_add(a,b,center,_native_vertex_height(nodes[edge],selected),_native_vertex_height(nodes[(edge+1)%4],selected),HEIGHT,Vector2((a.x-a.y)*0.8,-1),Vector2((b.x-b.y)*0.8,-1),Vector2((center.x-center.y)*0.8,-1))
 
 
+func block_solids(cells: PackedInt32Array, cancelled: Callable) -> void:
+	for kind: int in [4,7]:
+		var index: int = cells.find(kind)
+		var visited: int = 0
+		while index >= 0:
+			if visited % 256 == 0 and _cancelled(cancelled): return
+			blocked[index] = 1
+			index = cells.find(kind,index+1)
+			visited += 1
+
 func _native_vertex_height(node: Vector2i, selected: PackedByteArray) -> float:
 	# Adjacent cells share a level crown. Only the outside boundary slopes down.
 	for offset: Vector2i in [Vector2i(-1,-1),Vector2i(0,-1),Vector2i(-1,0),Vector2i.ZERO]:
@@ -93,6 +102,16 @@ static func creator_segments(document: Dictionary, selected_kind: String = "", p
 	var result: Array[Dictionary] = []
 	if document.get("surface","asphalt") == "dirt" and not RoadPieces.has_materials(document): return result
 	var pieces: Array = document.get("pieces",[])
+	# Straight-only layouts have no exposed bend to stripe. Determine the
+	# emitting pieces first, before constructing their complete cutter set.
+	var emitting: Dictionary = {}
+	for index: int in range(pieces.size()):
+		if _cancelled(cancelled): return []
+		if pieces[index].kind == "bridge" or RoadPieces.material(pieces[index],document) == "gravel": continue
+		if not selected_kind.is_empty() and pieces[index].kind != selected_kind: continue
+		var samples: PackedVector2Array = RoadPieces.samples(pieces[index])
+		if pieces[index].kind == "spline" or RoadEdges.has_kerb_bend(samples): emitting[index] = samples
+	if emitting.is_empty(): return result
 	var topology: Dictionary = RoadPieces.prepare_endpoints(pieces)
 	var outlines: Array[Dictionary] = []
 	for index: int in range(pieces.size()):
@@ -107,16 +126,15 @@ static func creator_segments(document: Dictionary, selected_kind: String = "", p
 			var bounds := Rect2(polygon[0],Vector2.ZERO)
 			for point: Vector2 in polygon: bounds = bounds.expand(point)
 			outlines.append({"index":index,"polygon":polygon,"bounds":bounds,"hole":pieces[index].kind == "spline" and Geometry2D.is_polygon_clockwise(polygon)})
-	for index: int in range(pieces.size()):
-		if pieces[index].kind == "bridge": continue
-		if RoadPieces.material(pieces[index],document) == "gravel": continue
-		if not selected_kind.is_empty() and pieces[index].kind != selected_kind: continue
+	for index: int in emitting:
 		if _cancelled(cancelled): return []
-		var points: PackedVector2Array = RoadPieces.samples(pieces[index])
+		var points: PackedVector2Array = emitting[index]
+		var spline: bool = pieces[index].kind == "spline"
 		var cuts: Array[Dictionary] = RoadEdges._join_cuts(pieces,index,topology)
 		var border_contours: Array[PackedVector2Array] = RoadEdges.presentation_contours(pieces,index,-0.20,topology) if presentation else RoadEdges.section_contours(pieces,index,-0.20,topology)
+		var neighbours: Array[Dictionary] = RoadEdges.nearby_outlines(border_contours,index,outlines)
 		for polygon: PackedVector2Array in border_contours:
-			var hole: bool = pieces[index].kind == "spline" and Geometry2D.is_polygon_clockwise(polygon)
+			var hole: bool = spline and Geometry2D.is_polygon_clockwise(polygon)
 			var distance: float = 0.0
 			for edge: int in range(polygon.size()):
 				if edge % 32 == 0 and _cancelled(cancelled): return []
@@ -126,9 +144,10 @@ static func creator_segments(document: Dictionary, selected_kind: String = "", p
 				var na: Vector2 = RoadEdges._roadside_miter(polygon,edge,cuts,presentation)
 				var nb: Vector2 = RoadEdges._roadside_miter(polygon,(edge+1)%polygon.size(),cuts,presentation)
 				if hole: na = -na; nb = -nb
-				if pieces[index].kind == "spline":
+				if spline:
 					na = SplineBorders.kerb_normal(polygon,edge,na)
 					nb = SplineBorders.kerb_normal(polygon,(edge+1)%polygon.size(),nb)
+				var eligible: bool = not RoadEdges._on_join_plane(a,b,cuts) and (not spline or SplineBorders.curved_edge(polygon,edge,points))
 				var steps: int = maxi(1,ceili(a.distance_to(b)/0.20))
 				for step: int in range(steps):
 					if step % 32 == 0 and _cancelled(cancelled): return []
@@ -138,13 +157,11 @@ static func creator_segments(document: Dictionary, selected_kind: String = "", p
 					var nq: Vector2 = na.lerp(nb,float(step+1)/steps)
 					var start: float = distance
 					distance += (p+np*0.375).distance_to(q+nq*0.375)
+					if not eligible: continue
 					var midpoint: Vector2 = (p+q)*0.5
-					var outward: Vector2 = (q-p).normalized().orthogonal()*0.425
-					if Geometry2D.is_point_in_polygon(midpoint+outward,polygon) != hole: outward = -outward
-					if not RoadEdges._road_edge_exposed(midpoint+outward,index,outlines,pieces,topology): continue
-					var curved: bool = SplineBorders.curved_edge(polygon,edge,points) if pieces[index].kind == "spline" else RoadEdges._inner_bend_distance(midpoint,points) >= 0.0
-					if not RoadEdges._on_join_plane(a,b,cuts) and curved:
-						result.append({"a":p,"b":q,"outer_a":p+np*0.75,"outer_b":q+nq*0.75,"start":start,"end":distance,"piece":index})
+					if not spline and RoadEdges._inner_bend_distance(midpoint,points) < 0.0: continue
+					if not RoadEdges.kerb_exposed(p,q,midpoint,polygon,hole,index,neighbours,pieces,topology): continue
+					result.append({"a":p,"b":q,"outer_a":p+np*0.75,"outer_b":q+nq*0.75,"start":start,"end":distance,"piece":index})
 	return result
 
 

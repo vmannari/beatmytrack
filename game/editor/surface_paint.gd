@@ -24,6 +24,30 @@ static func prepared(stroke: Dictionary) -> Dictionary:
 	for p: Vector2 in contour(stroke.points,str(stroke.get("mode","free"))): result.points.append([p.x,p.y])
 	return result
 
+## The rasterizer measures X/Y distance from the nearest point on the segment.
+## Its square end caps meet the side band at the perpendicular through each end.
+static func square_segment(start: Vector2, end: Vector2, radius: float) -> PackedVector2Array:
+	if start.is_equal_approx(end):
+		return PackedVector2Array([start+Vector2(-radius,-radius),start+Vector2(radius,-radius),
+				start+Vector2(radius,radius),start+Vector2(-radius,radius)])
+	var axis: Vector2 = (end-start).normalized()
+	var normal := Vector2(-axis.y,axis.x)
+	var side: Vector2 = normal * (radius/maxf(absf(normal.x),absf(normal.y)))
+	var cap := PackedVector2Array([side])
+	var upper := Vector2.ZERO
+	var lower := Vector2.ZERO
+	for corner: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+		if corner.dot(axis) >= -0.00001: continue
+		if corner.dot(normal) >= 0.0: upper = corner*radius
+		else: lower = corner*radius
+	if upper != Vector2.ZERO: cap.append(upper)
+	if lower != Vector2.ZERO: cap.append(lower)
+	cap.append(-side)
+	var polygon := PackedVector2Array()
+	for offset: Vector2 in cap: polygon.append(start+offset)
+	for offset: Vector2 in cap: polygon.append(end-offset)
+	return polygon
+
 static func cell_bounds(polygon: PackedVector2Array, extent: Vector2, cell_size: float, grid: Vector2i) -> Rect2i:
 	var low: Vector2 = polygon[0]
 	var high: Vector2 = low

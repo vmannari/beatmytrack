@@ -1,5 +1,6 @@
 extends RefCounted
 const Strip = preload("res://editor/editor_icon_strip.gd")
+const BridgePicker = preload("res://editor/bridge_style_picker.gd")
 ## Editor presentation: a shared header, navigation rail and one contextual dock.
 ## Authoring state and commands belong to the editor controller and EditorCanvas.
 
@@ -93,7 +94,7 @@ static func install(editor: Node, overlay: Control) -> void:
 	for button: Button in [editor.editor_state.undo,editor.editor_state.redo,close]: button.custom_minimum_size = Vector2(48,48)
 	var dock := PanelContainer.new()
 	dock.name = "EditorToolDock"
-	dock.add_theme_stylebox_override("panel",EditorStyle.workspace_panel())
+	dock.add_theme_stylebox_override("panel",EditorStyle.dock_panel())
 	overlay.add_child(dock)
 	dock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	dock.offset_left = 16; dock.offset_right = -16; dock.offset_bottom = -12
@@ -104,13 +105,6 @@ static func install(editor: Node, overlay: Control) -> void:
 	heading.name = "EditorDockHeading"
 	heading.add_theme_constant_override("separation",14)
 	column.add_child(heading)
-	var title := Label.new()
-	title.name = "EditorDockTitle"
-	title.add_theme_font_override("font",EditorStyle.FONT)
-	title.add_theme_font_size_override("font_size",18)
-	title.add_theme_color_override("font_color",EditorStyle.INK)
-	heading.add_child(title)
-	title.hide()
 	editor.editor_state.status.reparent(heading); _reset(editor.editor_state.status)
 	editor.editor_state.status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	editor.editor_state.status.custom_minimum_size = Vector2(0,22)
@@ -120,14 +114,6 @@ static func install(editor: Node, overlay: Control) -> void:
 	editor.editor_state.status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	editor.editor_state.status.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	editor.editor_state.status.add_theme_color_override("font_color",EditorStyle.MUTED)
-	var browse: Button = EditorStyle.button("Objects",func() -> void:
-		set_picker(editor,not bool(overlay.get_meta("object_picker_open",false))))
-	browse.name = "EditorBrowseObjects"
-	browse.custom_minimum_size = Vector2(116,48)
-	browse.clip_text = true
-	browse.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	EditorStyle.quiet(browse)
-	heading.add_child(browse)
 	editor.editor_state.save_button.reparent(heading); _reset(editor.editor_state.save_button)
 	var workspace := HBoxContainer.new()
 	workspace.name = "EditorWorkspace"
@@ -145,10 +131,20 @@ static func install(editor: Node, overlay: Control) -> void:
 	tool_column.resized.connect(arrange.bind(editor))
 	var body := HBoxContainer.new()
 	body.name = "EditorDockBody"
-	body.add_theme_constant_override("separation",12)
+	body.add_theme_constant_override("separation",8)
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	tool_column.add_child(body)
+	_install_object_identity(editor,body)
+	var object_divider: VSeparator = EditorStyle.dock_divider()
+	object_divider.name = "ObjectDockDivider"
+	body.add_child(object_divider)
+	editor.editor_state.object_controls_panel.reparent(body); _reset(editor.editor_state.object_controls_panel)
+	editor.editor_state.object_controls_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	var snap_slot := HBoxContainer.new()
+	snap_slot.name = "ObjectDockSnap"
+	snap_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	body.add_child(snap_slot)
 	var old_palette: Control = editor.editor_state.palette
 	var palette := HBoxContainer.new()
 	palette.name = "EditorPalette"
@@ -162,6 +158,21 @@ static func install(editor: Node, overlay: Control) -> void:
 	(editor.editor_state.palette.get_child(0) as PanelContainer).add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	(editor.editor_state.context.get_parent() as ScrollContainer).horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	(editor.editor_state.context.get_parent() as ScrollContainer).custom_minimum_size.y = 56
+	var spring := Control.new()
+	spring.name = "ObjectDockSpring"
+	spring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(spring)
+	body.move_child(spring,palette.get_index())
+	var tool_divider: VSeparator = EditorStyle.dock_divider()
+	tool_divider.name = "DockToolDivider"
+	body.add_child(tool_divider)
+	var workflow := HBoxContainer.new()
+	workflow.name = "ObjectWorkflow"
+	workflow.add_theme_constant_override("separation",6)
+	workflow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	body.add_child(workflow)
+	editor.editor_state.object_controls.workflow = workflow
 	install_menu_panel(editor.editor_state.tools_panel,editor.editor_state.inspector,"Surfaces")
 	var map_scroll: ScrollContainer = editor.editor_state.map_panel.get_child(0)
 	install_menu_panel(editor.editor_state.map_panel,map_scroll,"Track")
@@ -176,12 +187,18 @@ static func install(editor: Node, overlay: Control) -> void:
 	editor.editor_state.surface_toolbar.size_flags_horizontal = Control.SIZE_FILL
 	editor.editor_state.surface_actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	editor.editor_state.surface_toolbar.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	editor.editor_state.object_controls_panel.reparent(body); _reset(editor.editor_state.object_controls_panel)
-	editor.editor_state.object_controls_panel.size_flags_horizontal = Control.SIZE_FILL
-	editor.editor_state.object_controls_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	editor.editor_state.object_browser.reparent(tool_column); _reset(editor.editor_state.object_browser)
 	editor.editor_state.object_browser.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	editor.editor_state.object_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	editor.editor_state.object_browser.close_requested.connect(set_picker.bind(editor,false))
+	var bridge_picker := BridgePicker.new()
+	bridge_picker.name = "BridgeStylePicker"
+	bridge_picker.hide()
+	tool_column.add_child(bridge_picker)
+	bridge_picker.close_requested.connect(set_bridge_picker.bind(editor,false))
+	bridge_picker.style_chosen.connect(func(style: String) -> void:
+		set_bridge_picker(editor,false)
+		editor.run_set_bridge_style(style))
 	# Loading is a compact status in the same dock, never a centre-screen card.
 	editor.editor_state.loading.reparent(heading); _reset(editor.editor_state.loading)
 	editor.editor_state.loading.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
@@ -190,15 +207,115 @@ static func install(editor: Node, overlay: Control) -> void:
 	set_picker(editor,false,false)
 	arrange.call_deferred(editor)
 
+static func _install_object_identity(editor: Node, body: HBoxContainer) -> void:
+	var browse: Button = EditorStyle.button("",set_picker.bind(editor,true))
+	browse.name = "EditorBrowseObjects"
+	browse.custom_minimum_size = Vector2(224,58)
+	browse.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	EditorStyle.dock_button(browse)
+	body.add_child(browse)
+	var title: Label = EditorStyle.dock_label("",21,EditorStyle.INK,EditorStyle.DOCK_TITLE)
+	title.name = "ObjectDockName"
+	var hint: Label = EditorStyle.dock_label("",14,EditorStyle.MUTED)
+	hint.name = "ObjectDockHint"
+	for label: Label in [title,hint]:
+		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		browse.add_child(label)
+		label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		label.offset_left = 65; label.offset_right = -27
+		label.offset_top = 5 if label == title else 29
+		label.offset_bottom = 29 if label == title else 50
+	var arrow := EditorButton.new()
+	arrow.glyph = "next"
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrow.focus_mode = Control.FOCUS_NONE
+	arrow.modulate = EditorStyle.MUTED
+	EditorStyle.transparent_button(arrow)
+	browse.add_child(arrow)
+	arrow.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	arrow.offset_left = -28; arrow.offset_right = -6
+	arrow.scale = Vector2(0.7,0.7)
+	arrow.pivot_offset = Vector2(10,29)
+
+static func _refresh_object_identity(editor: Node, browse: Button, selected: bool, placing: bool) -> void:
+	var canvas: EditorCanvas = editor.editor_state.canvas
+	var group_count: int = canvas.object_indices().size() if selected else 0
+	var object: Dictionary = editor.editor_state.document.objects[canvas.selected_object] if selected else {}
+	var kind: String = str(object.kind) if selected else canvas.stamp_kind if placing else ""
+	var biome: String = editor.editor_state.object_browser.biome
+	if kind == "jump":
+		var profile: String = JumpProfiles.id(object) if selected else canvas.stamp_jump_profile
+		kind = CreatorCatalog.jump_asset(profile,biome)
+	var color: String = str(object.get("color",ContainerPaint.DEFAULT)) if selected else canvas.stamp_container_color
+	var title: Label = browse.get_node("ObjectDockName")
+	var hint: Label = browse.get_node("ObjectDockHint")
+	title.text = GameText.message("Browse objects" if kind.is_empty() else "Objects" if group_count > 1 else CreatorCatalog.label(kind))
+	hint.text = GameText.message("Select on the track" if kind.is_empty() else "Selected" if selected else "Draw to place" if canvas.mode == "run" else "Tap to place")
+	if group_count > 1: hint.text = GameText.message("%d selected") % group_count
+	browse.tooltip_text = GameText.message("Browse objects")
+	browse.accessibility_name = browse.tooltip_text if kind.is_empty() else browse.tooltip_text+" · "+title.text+" · "+hint.text
+	if group_count != 1 and not placing: kind = ""
+	var key: Array = [kind,biome,color if kind == "container" else ""]
+	if key == browse.get_meta("preview_key",[]): return
+	browse.set_meta("preview_key",key)
+	var previous: Control = browse.find_child("ObjectDockPreview",false,false)
+	if previous != null:
+		browse.remove_child(previous)
+		previous.queue_free()
+	var preview: Control
+	if kind.is_empty():
+		var graphic := TextureRect.new()
+		graphic.texture = EditorButton.ILLUSTRATIONS["objects"]
+		graphic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		graphic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		preview = graphic
+	else:
+		var thumbnail: ObjectThumbnail = ObjectThumbnail.preview(kind,biome,key[2])
+		EditorStyle.transparent_button(thumbnail)
+		thumbnail.focus_mode = Control.FOCUS_NONE
+		preview = thumbnail
+	preview.name = "ObjectDockPreview"
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	browse.add_child(preview)
+	preview.position = Vector2(5,4)
+	preview.size = Vector2(57,50)
+
 static func set_picker(editor: Node, opened: bool, rebuild: bool = true) -> void:
 	if not is_instance_valid(editor.editor_state.canvas): return
 	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
 	if overlay == null: return
 	editor.editor_state.canvas.cancel_gesture(false)
-	if opened: editor.editor_state.canvas.navigation_override = false
+	if opened:
+		editor.editor_state.canvas.navigation_override = false
+		editor.editor_state.tools_panel.hide()
 	overlay.set_meta("object_picker_open",opened)
-	if opened: editor.editor_state.object_browser.reveal_current()
 	if rebuild: editor.run_build_editor_tools()
+
+static func bridge_style_button(editor: Node, style: String) -> Button:
+	var label: String = GameText.message(RoadPieces.CATALOG.BRIDGE_STYLES[style])
+	var button: Button = EditorStyle.button(label,set_bridge_picker.bind(editor,true))
+	button.name = "BridgeStyle"
+	button.custom_minimum_size = Vector2(136,56)
+	button.set_meta("bridge_style",style)
+	EditorStyle.dock_value(button,GameText.message("Bridge style"))
+	return button
+
+static func set_bridge_picker(editor: Node, opened: bool) -> void:
+	var dock: Control = editor.mount.find_child("EditorToolDock",true,false)
+	var body: Control = dock.find_child("EditorDockBody",true,false)
+	var picker: Control = dock.find_child("BridgeStylePicker",true,false)
+	var button: Control = body.find_child("BridgeStyle",true,false)
+	if opened:
+		if button == null: return
+		editor.editor_state.canvas.cancel_gesture(false)
+		editor.editor_state.tools_panel.hide()
+		editor.editor_state.map_panel.hide()
+		picker.show_selection(button.get_meta("bridge_style"))
+	else: picker.hide()
+	body.visible = not opened
+	editor.editor_state.canvas.tool_picker_open = opened
+	arrange.call_deferred(editor)
 
 static func selection_changed(editor: Node) -> void:
 	if is_instance_valid(editor.editor_state.canvas) and editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.selected_object >= 0:
@@ -210,74 +327,65 @@ static func refresh(editor: Node, category: String) -> void:
 	var dock: Control = editor.mount.find_child("EditorToolDock",true,false)
 	if dock == null: return
 	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
-	var picker: bool = category == "objects" and bool(overlay.get_meta("object_picker_open",false))
-	editor.editor_state.object_browser.visible = picker
-	var selected: bool = editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.selected_object >= 0
-	var placing: bool = editor.editor_state.canvas.mode in ["place","run"]
-	editor.editor_state.object_controls_panel.visible = category == "objects" and not picker and (selected or placing)
-	editor.editor_state.palette.visible = category != "objects" or (not picker and editor.editor_state.canvas.selected_object >= 0)
-	editor.editor_state.surface_toolbar.visible = category == "paint"
-	var browse: Button = dock.find_child("EditorBrowseObjects",true,false)
-	var adjusting: bool = category == "objects" and editor.editor_state.object_property != ""
-	browse.visible = category == "objects" and not adjusting
-	if adjusting: editor.editor_state.palette.hide()
-	browse.text = GameText.message("Close") if picker else GameText.message("Objects")+" ▾"
-	browse.custom_minimum_size.x = 64 if picker else 116
-	if category == "objects" and not picker:
-		var kind: String = str(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object].kind) if selected else editor.editor_state.canvas.stamp_kind
-		var label: String = CreatorCatalog.label(kind)
-		if kind == "jump":
-			var profile: String = JumpProfiles.id(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object]) if selected else editor.editor_state.canvas.stamp_jump_profile
-			label = JumpProfiles.label(profile if not profile.is_empty() else JumpProfiles.default_for(str(editor.editor_state.document.theme)))
-		browse.text = GameText.message(label)+" ▾" if selected or placing else GameText.message("Objects")+" +"
-		browse.tooltip_text = GameText.message("Objects")
+	var objects: bool = category == "objects"
+	if not objects: overlay.set_meta("object_picker_open",false)
+	var picker: bool = objects and bool(overlay.get_meta("object_picker_open",false))
+	var bridge_picker: Control = dock.find_child("BridgeStylePicker",true,false)
+	var bridge_button: Button = editor.editor_state.context.find_child("BridgeStyle",false,false)
+	var bridge_open: bool = category == "road" and bridge_picker.visible and bridge_button != null
+	if not bridge_open: bridge_picker.hide()
+	var canvas: EditorCanvas = editor.editor_state.canvas
+	canvas.tool_picker_open = picker or bridge_open
+	var selected: bool = canvas.mode == "objects" and canvas.selected_object >= 0 and canvas.selected_object < editor.editor_state.document.objects.size()
+	var placing: bool = canvas.mode in ["place","run"]
+	var adjusting: bool = objects and editor.editor_state.object_property != ""
+	var active: bool = objects and not picker and (selected or placing)
 	var body: Control = dock.find_child("EditorDockBody",true,false)
-	var browse_parent: Control = editor.editor_state.object_browser.find_child("ObjectBrowserNavigation",true,false) if picker else body
-	if browse.get_parent() != browse_parent:
-		browse.reparent(browse_parent)
-		browse_parent.move_child(browse,browse_parent.get_child_count()-1)
-	body.visible = not picker
-	var title: Label = dock.find_child("EditorDockTitle",true,false)
-	if title.get_parent() != body:
-		title.reparent(body); _reset(title)
-		title.custom_minimum_size.x = 108
-		title.clip_text = true
-		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		title.add_theme_font_size_override("font_size",16)
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		body.move_child(title,0)
-	title.hide() # The asset/library button identifies the object once.
-	title.text = GameText.message({"road":"Road","paint":"Surfaces","objects":"Objects"}[category])
-	if category == "objects" and not picker:
-		var kind: String = str(editor.editor_state.document.objects[editor.editor_state.canvas.selected_object].kind) if selected else editor.editor_state.canvas.stamp_kind
-		title.text = GameText.message(CreatorCatalog.label(kind))
-		if selected and editor.editor_state.canvas.object_indices().size() > 1: title.text = GameText.message("Objects")
-	if category == "objects":
-		if browse.get_parent() == body: body.move_child(browse,0)
-		editor.editor_state.object_controls_panel.get_parent().move_child(editor.editor_state.object_controls_panel,1)
-		for button: Button in editor.editor_state.context.get_children():
-			if button.text == "Palette": button.hide()
-			elif button.get_meta("workflow_secondary",false): button.reparent(editor.editor_state.inspector)
-			else:
-				button.custom_minimum_size = Vector2(64 if not button.caption.is_empty() else 48,56)
-				(button as EditorButton).compact = true
-				EditorStyle.card(button)
-	elif category == "paint":
-		for button: Button in editor.editor_state.context.get_children():
-			button.custom_minimum_size = Vector2(maxf(76,EditorStyle.FONT.get_string_size(GameText.message(button.text),HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+20),56)
-			EditorStyle.card(button,button.button_pressed)
-			if button is OptionButton: EditorStyle.popup(button.get_popup())
-	_compact_controls(editor.editor_state.object_controls_panel)
-	_compact_controls(editor.editor_state.surface_toolbar)
-	if category == "road": _compact_controls(editor.editor_state.palette)
+	var browse: Button = body.get_node("EditorBrowseObjects")
+	var workflow: HBoxContainer = body.get_node("ObjectWorkflow")
+	var snap_slot: HBoxContainer = body.get_node("ObjectDockSnap")
+	var browser: ObjectBrowser = editor.editor_state.object_browser
+	var snap_parent: Control = snap_slot if active and not adjusting else browser.snap_slot
+	if browser.snapping.get_parent() != snap_parent: browser.snapping.reparent(snap_parent)
+	snap_slot.visible = snap_parent == snap_slot
+	browser.visible = picker
+	body.visible = not picker and not bridge_open
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL if objects and not adjusting else Control.SIZE_SHRINK_CENTER
+	body.get_node("ObjectDockSpring").visible = objects and not adjusting
+	browse.visible = objects and not picker and not adjusting
+	if browse.visible: _refresh_object_identity(editor,browse,selected,placing)
+	body.get_node("ObjectDockDivider").visible = browse.visible and active
+	workflow.visible = active and not adjusting and workflow.get_child_count() > 0
+	editor.editor_state.object_controls_panel.visible = active
+	editor.editor_state.palette.visible = not objects or (active and selected and not adjusting)
+	editor.editor_state.surface_toolbar.visible = category == "paint"
+	body.get_node("DockToolDivider").visible = category == "paint" or (workflow.visible and selected)
+	var object_menu_anchor: Control
+	if objects:
+		for button: EditorButton in editor.editor_state.context.get_children():
+			if button.get_meta("workflow_secondary",false):
+				button.reparent(editor.editor_state.inspector)
+				continue
+			button.custom_minimum_size = Vector2(66,52)
+			button.compact = true
+			button.focus_mode = Control.FOCUS_ALL
+			EditorStyle.dock_button(button,"danger" if button.glyph == "trash" else "quiet")
+		if active and selected and not adjusting:
+			object_menu_anchor = editor.editor_state.context.find_child("ObjectOptions",false,false)
+	else:
+		_compact_controls(editor.editor_state.palette)
+		_compact_controls(editor.editor_state.surface_toolbar)
 	EditorStyle.menu_tree(editor.editor_state.inspector)
 	var commands: ScrollContainer = editor.editor_state.map_panel.find_child("EditorMenuScroll",true,false)
 	if commands != null and commands.get_child_count() > 0 and not editor.editor_state.map_panel.has_meta("strip_source"): EditorStyle.menu_tree(commands.get_child(0))
+	if object_menu_anchor == null and editor.editor_state.tools_panel.has_meta("object_menu_anchor"):
+		editor.editor_state.tools_panel.remove_meta("object_menu_anchor")
+		if objects: editor.editor_state.tools_panel.hide()
+	if object_menu_anchor != null: editor.editor_state.tools_panel.set_meta("object_menu_anchor",object_menu_anchor)
 	Strip.refresh(editor.editor_state.tools_panel)
 	Strip.refresh(editor.editor_state.map_panel)
 	for key: String in editor.editor_state.mode_buttons:
 		EditorStyle.card(editor.editor_state.mode_buttons[key],key == category)
-	EditorStyle.popup((editor.editor_state.object_browser.find_child("ObjectSnap",true,false) as OptionButton).get_popup())
 	editor.editor_state.status.tooltip_text = editor.editor_state.status.text
 	arrange.call_deferred(editor)
 
@@ -313,6 +421,13 @@ static func arrange(editor: Node) -> void:
 	var body: Control = dock.find_child("EditorDockBody",true,false)
 	# Use the intended viewport width, never an overflowing container's size.
 	var available: float = maxf(200,overlay.size.x-32-dock.get_theme_stylebox("panel").get_minimum_size().x)
+	if editor.editor_state.context.has_node("BridgeStyle"):
+		for control: Control in editor.editor_state.context.get_children():
+			if control is not EditorButton: continue
+			control.clip_text = true
+			var caption: String = GameText.message(control.caption)
+			var caption_width: float = EditorStyle.FONT.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+			control.custom_minimum_size.x = maxf(66 if available < 1000 else 80,caption_width+10)
 	var palette_width: float = editor.editor_state.context.get_combined_minimum_size().x if editor.editor_state.palette.visible else 0.0
 	var fixed: float = 0
 	var count: int = 0
@@ -330,17 +445,13 @@ static func arrange(editor: Node) -> void:
 		var scroll: ScrollContainer = editor.editor_state.context.get_parent()
 		scroll.custom_minimum_size.x = minf(palette_width,maxf(140,room))
 		editor.editor_state.palette.size_flags_horizontal = Control.SIZE_FILL
-	var navigation: HBoxContainer = editor.editor_state.object_browser.find_child("ObjectBrowserNavigation",true,false)
-	navigation.alignment = BoxContainer.ALIGNMENT_CENTER
-	editor.editor_state.object_browser.tiles.alignment = BoxContainer.ALIGNMENT_CENTER
+	editor.editor_state.object_browser.set_available_width(available)
 	var brush_scroll: ScrollContainer = editor.editor_state.tools_panel.find_child("EditorMenuScroll",true,false)
 	fit_menu_panel(overlay,editor.editor_state.tools_panel,brush_scroll,editor.editor_state.inspector)
 	var map_scroll: ScrollContainer = editor.editor_state.map_panel.find_child("EditorMenuScroll",true,false)
 	if map_scroll != null and map_scroll.get_child_count() > 0:
 		fit_menu_panel(overlay,editor.editor_state.map_panel,map_scroll,map_scroll.get_child(0))
 	update_document_name(editor)
-	# Keep the same dock width and alignment across tools and selections.
-	body.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	editor.editor_state.canvas.queue_redraw()
 
 static func dismiss_layer(editor: Node) -> bool:
@@ -350,6 +461,10 @@ static func dismiss_layer(editor: Node) -> bool:
 			panel.hide()
 			return true
 	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+	var bridge_picker: Control = overlay.find_child("BridgeStylePicker",true,false) if overlay != null else null
+	if bridge_picker != null and bridge_picker.is_visible_in_tree():
+		set_bridge_picker(editor,false)
+		return true
 	if overlay != null and bool(overlay.get_meta("object_picker_open",false)):
 		set_picker(editor,false)
 		return true
@@ -370,13 +485,16 @@ static func update_document_name(editor: Node) -> void:
 
 static func _compact_controls(parent: Node) -> void:
 	for control: Node in parent.get_children():
+		if control.has_meta("bridge_style"): continue
 		if control is EditorButton:
 			control.compact = true
 			control.custom_minimum_size.y = 56 if not control.caption.is_empty() else 48
+			if control.glyph in EditorButton.ROAD_ACTIONS:
+				control.custom_minimum_size = Vector2(maxf(control.custom_minimum_size.x,80),68)
 			if control.glyph.begins_with("terrain_"):
 				control.custom_minimum_size.x = maxf(76,EditorStyle.FONT.get_string_size(GameText.message(control.caption),HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+20)
 		elif control is OptionButton: control.custom_minimum_size.y = 56
-		if control is BaseButton: EditorStyle.card(control,control.button_pressed)
+		if control is Button: EditorStyle.dock_button(control,"tile" if control.button_pressed or control is OptionButton else "quiet",control.button_pressed)
 		if control is Label: control.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if control is OptionButton: EditorStyle.popup(control.get_popup())
 		_compact_controls(control)

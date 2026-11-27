@@ -80,6 +80,8 @@ struct Clip {
     std::map<std::array<int,4>,std::vector<int>> candidates;
     Object *geometry;
     Stop *stop;
+    double cell_size=4.0;
+    std::vector<std::array<int,4>> coarse_bounds;
     bool load(const Array &input) {
         if (input.size()>2000000) return false;
         triangles.reserve(input.size());
@@ -92,39 +94,54 @@ struct Clip {
             if (t.polygon.size()!=3) return false;
             t.gradient=data.get("gradient",Vector2()); t.offset=data.get("offset",0.0);
             t.bounds=data.get("bounds",Rect2());
-            const Vector2 *v=t.polygon.ptr();
-            t.bounded=true;
-            for (int j=0;j<3;++j) {
-                if (std::max(std::abs(v[j].x),std::abs(v[j].y))>32768) t.bounded=false;
-                Vector2 edge=v[(j+1)%3]-v[j];
-                Vector2 normal=Vector2(-edge.y,edge.x).normalized();
-                float inside=normal.dot(v[(j+2)%3]-v[j]);
-                t.outward[j]=std::abs(inside)<0.125f?Vector2():(inside>0?-normal:normal);
-            }
             t.has_height=data.has("height_gradient");
             t.height_gradient=data.get("height_gradient",Vector2()); t.height_offset=data.get("height_offset",0.0);
-            if (!t.bounds.position.is_finite() || !t.bounds.size.is_finite() || !t.gradient.is_finite() || !std::isfinite(t.offset)) return false;
-            auto rect=rectangle(t.bounds);
-            if (int64_t(rect[2]-rect[0]+1)*(rect[3]-rect[1]+1)>1000000) return false;
-            for (int y=rect[1];y<=rect[3];++y) for (int x=rect[0];x<=rect[2];++x) bins[{x,y}].push_back(int(i));
-            triangles.push_back(t);
+            if (!add_triangle(std::move(t))) return false;
         }
         return true;
     }
-    static std::array<int,4> rectangle(Rect2 r) {
+    bool add_triangle(Triangle t) {
+        const Vector2 *v=t.polygon.ptr();
+        t.bounded=true;
+        for (int j=0;j<3;++j) {
+            if (std::max(std::abs(v[j].x),std::abs(v[j].y))>32768) t.bounded=false;
+            Vector2 edge=v[(j+1)%3]-v[j];
+            Vector2 normal=Vector2(-edge.y,edge.x).normalized();
+            float inside=normal.dot(v[(j+2)%3]-v[j]);
+            t.outward[j]=std::abs(inside)<0.125f?Vector2():(inside>0?-normal:normal);
+        }
+        if (!t.bounds.position.is_finite() || !t.bounds.size.is_finite() || !t.gradient.is_finite() || !std::isfinite(t.offset)) return false;
+        auto rect=rectangle(t.bounds,cell_size);
+        if (int64_t(rect[2]-rect[0]+1)*(rect[3]-rect[1]+1)>1000000) return false;
+        if (cell_size!=4.0) coarse_bounds.push_back(rectangle(t.bounds));
+        for (int y=rect[1];y<=rect[3];++y) for (int x=rect[0];x<=rect[2];++x) bins[{x,y}].push_back(int(triangles.size()));
+        triangles.push_back(std::move(t));
+        return true;
+    }
+    static std::array<int,4> rectangle(Rect2 r,double cell=4.0) {
         Vector2 end=r.position+r.size;
-        return {int(std::floor(r.position.x/4.0)),int(std::floor(r.position.y/4.0)),
-                int(std::floor(end.x/4.0)),int(std::floor(end.y/4.0))};
+        return {int(std::floor(r.position.x/cell)),int(std::floor(r.position.y/cell)),
+                int(std::floor(end.x/cell)),int(std::floor(end.y/cell))};
     }
     std::vector<Polygon> fragments(int index) {
         const Triangle &source=triangles[index];
-        auto key=rectangle(source.bounds);
+        auto key=rectangle(source.bounds,cell_size);
         auto found=candidates.find(key);
         if (found==candidates.end()) {
             std::set<int> seen;
             std::vector<int> list;
             for (int y=key[1];y<=key[3];++y) for (int x=key[0];x<=key[2];++x) {
                 for (int other:bins[{x,y}]) if (seen.insert(other).second) list.push_back(other);
+            }
+            if (cell_size!=4.0) {
+                // Clipping is ordered. Restore the row, column and insertion
+                // index of the first common original 4 m bin for every cutter.
+                const auto &original=coarse_bounds[index];
+                auto order=[&](int i) {
+                    const auto &r=coarse_bounds[i];
+                    return std::make_tuple(std::max(original[1],r[1]),std::max(original[0],r[0]),i);
+                };
+                std::sort(list.begin(),list.end(),[&](int a,int b){return order(a)<order(b);});
             }
             found=candidates.emplace(key,std::move(list)).first;
         }
@@ -337,9 +354,7 @@ struct Emitter {
     }
 };
 
-inline Dictionary collect(const Array &input,bool grass,Object *geometry,const Callable &cancelled) {
-    Stop stop{cancelled};Clip clip;clip.geometry=geometry;clip.stop=&stop;
-    if (!geometry || !clip.load(input)) return {};
+inline Dictionary collect_loaded(Clip &clip,bool grass,Object *geometry,Stop &stop) {
     PackedVector2Array points,uv;
     for (int i=0;i<int(clip.triangles.size());++i) {
         const Triangle &source=clip.triangles[i];
@@ -356,6 +371,12 @@ inline Dictionary collect(const Array &input,bool grass,Object *geometry,const C
         if (stop.aborted) return {};
     }
     Dictionary data;data["points"]=points;data["uv"]=uv;return data;
+}
+
+inline Dictionary collect(const Array &input,bool grass,Object *geometry,const Callable &cancelled) {
+    Stop stop{cancelled};Clip clip;clip.geometry=geometry;clip.stop=&stop;
+    if (!geometry || !clip.load(input)) return {};
+    return collect_loaded(clip,grass,geometry,stop);
 }
 
 struct Cut { Vector2 point,normal; double span; };

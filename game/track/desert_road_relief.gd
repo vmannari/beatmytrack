@@ -16,34 +16,73 @@ func _init(data: NativeTrack = null) -> void:
 	if data == null: return
 	if data.metadata.get("theme","pine") != "desert": return
 	if data.cells.size()*4 > MAX_FIELD_BYTES: return
-	field.resize(data.cells.size()); field.fill(1000.0)
-	var w: int = data.grid_width; var h: int = data.grid_height
-	for i: int in range(field.size()):
-		if data.cells[i] == 0 or data.deck_cells[i] >= 0: field[i] = 0.0
-	# A bounded chamfer field keeps both authored and painted road footprints.
-	# Keep a narrow flat bed for sub-cell contour/raster offsets, then bring the
-	# terrain back up close to the road instead of spreading the rise far out.
-	var diagonal: float = data.cell_size*sqrt(2.0)
-	for pass_index: int in range(2):
-		var step: int = 1 if pass_index == 0 else -1
-		for row: int in range(h):
-			var y: int = row if step == 1 else h-1-row
-			for column: int in range(w):
-				var x: int = column if step == 1 else w-1-column; var i: int = y*w+x
-				if x-step >= 0 and x-step < w: field[i] = minf(field[i],field[i-step]+data.cell_size)
-				if y-step < 0 or y-step >= h: continue
-				field[i] = minf(field[i],field[i-step*w]+data.cell_size)
-				for side: int in [-1,1]:
-					if x+side >= 0 and x+side < w: field[i] = minf(field[i],field[i-step*w+side]+diagonal)
-	var first: bool = true
-	for y: int in range(h):
-		for x: int in range(w):
-			var i: int = y*w+x; field[i] = -DEPTH*(1.0-smoothstep(0.75,2.0,field[i]))
-			if field[i] == 0.0: continue
-			var p := Vector2((x+0.5)*data.cell_size-data.half_extent.x,data.half_extent.y-(y+0.5)*data.cell_size)
-			if first: bounds = Rect2(p,Vector2.ZERO); first = false
-			else: bounds = bounds.expand(p)
-	if not first: bounds = bounds.grow(data.cell_size*2.0)
+	var native: RefCounted = preload("res://track/geometry_acceleration.gd").raster()
+	if native != null and native.has_method("desert_field"):
+		var result: Dictionary = native.desert_field(data.cells,data.deck_cells,Vector2i(data.grid_width,data.grid_height),data.cell_size,data.half_extent,DEPTH)
+		if not result.is_empty():
+			field = result.field; bounds = result.bounds
+			return
+	var width := data.grid_width
+	var rows := data.grid_height
+	var spacing := data.cell_size
+	var diagonal := spacing * sqrt(2.0)
+	var cells := data.cells
+	var deck_cells := data.deck_cells
+	field.resize(cells.size())
+	# Road and deck cells seed a two-pass chamfer distance. Beyond two metres
+	# the height is flat, so greater distances cannot affect any neighbour.
+	for y in rows:
+		var row_start := y * width
+		for x in width:
+			var index := row_start + x
+			if cells[index] == 0 or deck_cells[index] >= 0:
+				field[index] = 0.0
+				continue
+			var nearest := 2.0
+			if x > 0:
+				nearest = minf(nearest, field[index - 1] + spacing)
+			if y > 0:
+				var above := index - width
+				nearest = minf(nearest, field[above] + spacing)
+				if x > 0:
+					nearest = minf(nearest, field[above - 1] + diagonal)
+				if x + 1 < width:
+					nearest = minf(nearest, field[above + 1] + diagonal)
+			field[index] = nearest
+	for y in range(rows - 1, -1, -1):
+		var row_start := y * width
+		for x in range(width - 1, -1, -1):
+			var index := row_start + x
+			var nearest := field[index]
+			if nearest == 0.0:
+				continue
+			if x + 1 < width:
+				nearest = minf(nearest, field[index + 1] + spacing)
+			if y + 1 < rows:
+				var below := index + width
+				nearest = minf(nearest, field[below] + spacing)
+				if x > 0:
+					nearest = minf(nearest, field[below - 1] + diagonal)
+				if x + 1 < width:
+					nearest = minf(nearest, field[below + 1] + diagonal)
+			field[index] = nearest
+	var first := true
+	var extent := data.half_extent
+	for y in rows:
+		var row_start := y * width
+		for x in width:
+			var index := row_start + x
+			field[index] = -DEPTH * (1.0 - smoothstep(0.75, 2.0, field[index]))
+			if field[index] == 0.0:
+				continue
+			var point := Vector2((x + 0.5) * spacing - extent.x, extent.y - (y + 0.5) * spacing)
+			if first:
+				bounds = Rect2(point, Vector2.ZERO)
+				first = false
+			else:
+				bounds = bounds.expand(point)
+	if not first:
+		bounds = bounds.grow(spacing * 2.0)
 
 ## Independent preparation scratch space over the same immutable elevation grid.
 func fork_field() -> RefCounted:
@@ -132,16 +171,16 @@ func _apply_node(node: Node, inverse: Transform3D, sliced: bool) -> void:
 			var to_world: Transform3D = inverse*node.global_transform
 			var material: ShaderMaterial = node.material_override as ShaderMaterial
 			var refine: bool = material != null and not node.is_in_group("race_bridge_rendering")
-			# A tiny non-refining prop needs bounded work, not a worker and two
-			# frame waits per mesh. Large/refining race surfaces remain off-thread.
-			var small_race_mesh: bool = race_install and not refine
+			# Transform small rigid meshes in the current slice. A separate worker
+			# for each tiny mesh costs two frames during a cold editor build.
+			var small_mesh: bool = sliced and not refine
 			var vertex_count: int = 0
-			if small_race_mesh:
+			if small_mesh:
 				for surface: int in range(node.mesh.get_surface_count()): vertex_count += node.mesh.surface_get_array_len(surface)
-				small_race_mesh = vertex_count <= 384
+				small_mesh = vertex_count <= 384
 			# Refine terrain/skirts across their interior so an unchanged large
 			# source triangle cannot remain as a flat lid over the recessed road.
-			if sliced and not small_race_mesh:
+			if sliced and not small_mesh:
 				# Snapshot streams on main; subdivision and normal sampling use
 				# plain arrays on a private worker. Publish GPU resources on main.
 				var streams: Array = []
@@ -186,7 +225,9 @@ func _apply_node(node: Node, inverse: Transform3D, sliced: bool) -> void:
 			else: node.mesh = deform(node.mesh,to_world,refine)
 		_refresh_spatial_ranges(node)
 		if sliced and node.is_inside_tree():
-			if race_install: await installer._yield_build()
+			# Prepared roads already carry their relief. Charge these short visits
+			# to the editor's frame budget along with mesh installs and scenery.
+			if race_install or (installer != null and installer.editor_preview): await installer._yield_build()
 			else: await node.get_tree().process_frame
 	# Child coroutines can also yield while this parent or its siblings retire.
 	if sliced and (not is_instance_valid(node) or not _current_node(node)): return

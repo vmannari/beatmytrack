@@ -38,7 +38,9 @@ static func draw(owner: Node, receiving: SubViewport, source: Node) -> int:
 	viewport.own_world_3d = true
 	viewport.msaa_3d = receiving.msaa_3d
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	owner.add_child(viewport)
+	# A SubViewportContainer sizes and displays every direct viewport child.
+	# Keep these material samples offscreen and at their intended resolution.
+	receiving.add_child(viewport)
 	var stage := Node3D.new(); viewport.add_child(stage)
 	var ambient := WorldEnvironment.new(); ambient.environment = Environment.new()
 	ambient.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -54,6 +56,8 @@ static func draw(owner: Node, receiving: SubViewport, source: Node) -> int:
 	camera.size = 32.0; camera.position = Vector3(0,32,0); camera.rotation.x = -PI/2.0
 	stage.add_child(camera); camera.current = true
 	var seen: Dictionary = {}
+	var programs: Dictionary = {}
+	var batch_size: int = 8 if OS.has_feature("pc") else 4
 	var count: int = 0
 	var submissions: Array[Node] = []
 	var batch_times: Array[float] = []
@@ -62,10 +66,12 @@ static func draw(owner: Node, receiving: SubViewport, source: Node) -> int:
 		if mesh == null: continue
 		var material: Material = node.material_override
 		if material == null: material = mesh.surface_get_material(0)
-		var shader_identity: Variant = material.call("get_shader_rid") if material != null and material.has_method("get_shader_rid") else material
-		var next_pass: Material = material.next_pass if material != null else null
-		var pass_identity: Variant = next_pass.call("get_shader_rid") if next_pass != null and next_pass.has_method("get_shader_rid") else next_pass
-		var signature: Array = [shader_identity,pass_identity,mesh.surface_get_format(0) if mesh is ArrayMesh else mesh.get_class(),node is MultiMeshInstance3D,node.cast_shadow]
+		if not programs.has(material):
+			var shader: Variant = material.call("get_shader_rid") if material != null and material.has_method("get_shader_rid") else material
+			var pass_material: Material = material.next_pass if material != null else null
+			var next_shader: Variant = pass_material.call("get_shader_rid") if pass_material != null and pass_material.has_method("get_shader_rid") else pass_material
+			programs[material] = [shader,next_shader]
+		var signature: Array = [programs[material],mesh.surface_get_format(0) if mesh is ArrayMesh else mesh.get_class(),node is MultiMeshInstance3D,node.cast_shadow]
 		if seen.has(signature): continue
 		seen[signature] = true
 		var aabb: AABB = mesh.get_aabb()
@@ -82,7 +88,7 @@ static func draw(owner: Node, receiving: SubViewport, source: Node) -> int:
 		item.scale = Vector3.ONE*scale
 		item.position = Vector3((count%8)*3.5-12.25,0,(count/8)*3.5-12.25)-aabb.get_center()*scale
 		stage.add_child(item); submissions.append(item); count += 1
-		if submissions.size() >= 4:
+		if submissions.size() >= batch_size:
 			var started: int = Time.get_ticks_usec()
 			if not await _draw_batch(owner,viewport): return 0
 			batch_times.append((Time.get_ticks_usec()-started)/1000.0)
@@ -100,11 +106,12 @@ static func draw(owner: Node, receiving: SubViewport, source: Node) -> int:
 	return count
 
 static func _draw_batch(owner: Node, viewport: SubViewport) -> bool:
-	# Four combinations per submission instead of up to 64 cold pipelines at
-	# once. Driver compilation of a single pipeline is separately measurable.
+	# Bound each submission so the loading cover can still process input.
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	for frame: int in range(2):
+	# Compatibility compiles on the submitted draw. Vulkan gets a second
+	# frame for its specialized pipelines before retiring this batch.
+	for frame: int in range(1 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 2):
 		await RenderingServer.frame_post_draw
-		if not owner.is_inside_tree(): return false
+		if not is_instance_valid(owner) or not owner.is_inside_tree(): return false
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	return true

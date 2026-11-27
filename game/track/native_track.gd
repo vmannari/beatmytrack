@@ -40,6 +40,8 @@ var snow_banks := SnowBanks.new()
 var editor_overlay_mask: Image
 var editor_road_mask: Image
 var editor_roads: Dictionary = {}
+var editor_entry_road_job: RefCounted
+var editor_cover_packet: Dictionary = {}
 var editor_ground_key: String = ""
 var editor_winter_cover: Dictionary = {}
 
@@ -658,6 +660,9 @@ func launch_jump(state: VehicleState, previous: Vector2) -> void:
 
 
 func step_speed_bumps(state: VehicleState, previous: Vector2, heading: float, velocity: Vector2, config: HandlingConfig, seconds: float) -> void:
+	if speed_bump_objects.is_empty():
+		state.bump_transfer = Vector2.ZERO
+		return
 	var work: RefCounted = _creator_query()
 	var nearby: Array = work.query("bumps",state.position,previous,config.wheelbase+config.track_width)
 	SpeedBumps.advance(state,previous,heading,velocity,config,nearby,seconds,not work.groups.bumps.is_empty())

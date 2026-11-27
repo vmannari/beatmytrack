@@ -4,8 +4,7 @@ const EditorState = preload("res://editor/editor_state.gd")
 var editor_state: EditorState
 const NavigationState = preload("res://core/navigation_state.gd")
 const RaceState = preload("res://core/race_state.gd")
-const COMPILED_BUDGET: int = 16 * 1024 * 1024
-const ROAD_PREVIEW_QUIET_MS: int = 650
+const ROAD_PREVIEW_QUIET_MS: int = 175
 var navigation: NavigationState
 var race_state: RaceState
 var mount: Control
@@ -24,7 +23,6 @@ var storage: TrackLibrary
 var publication: TrackLifecycle
 signal notice_requested(message: String)
 signal navigation_requested(screen: String)
-const PublicationPrompt = preload("res://ui/publication_dialog.gd")
 const LAYOUT = preload("res://editor/editor_layout.gd")
 const RoadPicker = preload("res://editor/road_picker.gd")
 
@@ -75,6 +73,7 @@ func run_editor() -> void:
 		editor_state.wip_store = null
 		editor_state.wip_disk_hash = ""
 		editor_state.issue_cursor = -1
+	preload("res://editor/preview_compiler.gd").start_entry(editor_state,editor_state.document,storage.owner_name,self)
 	editor_state.world = EditorWorld.new()
 	editor_state.world._detail.enabled = not bool(editor_state.view.get("detailed_scenery",false))
 	editor_state.session.prime(editor_state.document)
@@ -82,7 +81,9 @@ func run_editor() -> void:
 	mount.add_child(editor_state.world)
 	MenuStyle.fill(editor_state.world)
 	editor_state.canvas = EditorCanvas.new()
-	editor_state.canvas.stamp_kind = "rock" if editor_state.document.theme == "desert" else "light" if editor_state.document.theme == "night_city" else "tree"
+	editor_state.canvas.delete_piece_requested.connect(run_delete_piece)
+	editor_state.canvas.flip_piece_requested.connect(run_flip_road)
+	editor_state.canvas.stamp_kind = ObjectThumbnail.default_kind(str(editor_state.document.theme))
 	editor_state.canvas.document = editor_state.document
 	if not editor_state.view.is_empty():
 		preload("res://editor/view_state.gd").restore(editor_state.canvas,editor_state.view)
@@ -90,6 +91,14 @@ func run_editor() -> void:
 	MenuStyle.fill(editor_state.canvas)
 	editor_state.world.follow_canvas(editor_state.canvas)
 	editor_state.canvas.native_changed.connect(editor_state.world.show_track)
+	# Compile the document alongside toolbar construction. A cache hit can
+	# also start building its world here, before the first layout pass.
+	var cached_preview: NativeTrack
+	if editor_state.preview_thread == null:
+		for entry: Dictionary in editor_state.compiled_cache:
+			if entry.document == editor_state.document: cached_preview = entry.track; break
+	if cached_preview != null: editor_state.canvas.show_native(cached_preview)
+	else: run_queue_editor_preview()
 	editor_state.canvas.edit_started.connect(func() -> void:
 		editor_state.session.begin_gesture(editor_state.document)
 		if editor_state.canvas.mode in ["move","add"]: editor_state.document.route_override = true)
@@ -437,14 +446,6 @@ func run_editor() -> void:
 	run_build_editor_tools()
 	run_refresh_editor()
 	run_update_editor_save_state()
-	# Reuse an exact completed preview if the worker is idle; otherwise let the
-	# existing single worker prepare the newest document while controls render.
-	var cached_preview: NativeTrack
-	if editor_state.preview_thread == null:
-		for entry: Dictionary in editor_state.compiled_cache:
-			if entry.document == editor_state.document: cached_preview = entry.track; break
-	if cached_preview != null: editor_state.canvas.show_native(cached_preview)
-	else: run_queue_editor_preview()
 	run_update_editor_issues()
 	if editor_state.view.is_empty(): editor_state.canvas.call_deferred("fit")
 	run_apply_editor_safe_area(overlay)
@@ -715,6 +716,9 @@ func run_context_button(label: String, glyph: String, action: Callable, chosen: 
 	editor_state.context.add_child(button)
 	return button
 
+func _add_road_tool_spacing() -> void:
+	editor_state.context.add_child(EditorStyle.dock_divider())
+
 func run_build_editor_tools() -> void:
 	var active_hint: String = editor_state.status.text if editor_state.hint_active and is_instance_valid(editor_state.status) else ""
 	if not is_instance_valid(editor_state.context) or not is_instance_valid(editor_state.canvas): return
@@ -744,10 +748,6 @@ func run_build_editor_tools() -> void:
 	if editor_state.object_browser.biome!=biome:
 		editor_state.object_browser.biome=biome
 		editor_state.object_browser.refresh()
-	var browsing: bool = category=="objects" and not (editor_state.canvas.selected_object>=0 and editor_state.canvas.mode=="objects")
-	editor_state.object_browser.visible = browsing
-	editor_state.object_browser.set_stamp_rotation(editor_state.canvas.stamp_rotation)
-	editor_state.palette.visible = not browsing
 	for key: String in editor_state.mode_buttons: (editor_state.mode_buttons[key] as Button).set_pressed_no_signal(key == category)
 	editor_state.surface_toolbar.visible = category == "paint"
 	if category == "paint":
@@ -793,6 +793,8 @@ func run_build_editor_tools() -> void:
 				run_context_button(GameText.message("%.1f m") % float(piece.point_widths[editor_state.canvas.spline_point]),"width",func() -> void: pass)
 				run_context_button("Width +","plus",run_change_piece.bind("point_width",0.5))
 			if piece.kind == "bridge":
+				var active_style: String = RoadPieces.CATALOG.bridge_style(piece,editor_state.document.theme)
+				editor_state.context.add_child(LAYOUT.bridge_style_button(self,active_style))
 				run_context_button("Shape",piece.kind,func() -> void:
 					editor_state.geometry = "length" if piece.kind in ["straight","bridge"] else "radius"
 					run_build_editor_tools())
@@ -803,26 +805,28 @@ func run_build_editor_tools() -> void:
 					editor_state.geometry = "width"
 					run_build_editor_tools())
 				run_context_button("Rotate","rotate",run_change_piece.bind("heading",15.0))
-			run_context_button("Flip","flip",run_change_piece.bind("flip",1.0))
 			if editor_state.document.theme in ["pine","storm"]:
 				for surface: String in ["asphalt","gravel"]:
-					var material_button: Button = run_context_button(surface.capitalize(),"terrain_road" if surface == "asphalt" else "terrain_dirt",run_set_piece_material.bind(surface),RoadPieces.material(piece,editor_state.document) == surface)
+					var material_button: Button = run_context_button(surface.capitalize(),"road_"+surface,run_set_piece_material.bind(surface),RoadPieces.material(piece,editor_state.document) == surface)
 					material_button.name = "RoadMaterial_"+surface
 					material_button.tooltip_text = "Road material for this section"
+				_add_road_tool_spacing()
 			run_context_button("Snap on" if editor_state.canvas.snap_enabled else "Snap off","snap",func() -> void:
 				editor_state.canvas.snap_enabled = not editor_state.canvas.snap_enabled
 				editor_state.canvas.snap_matched = false
 				run_build_editor_tools(),editor_state.canvas.snap_enabled)
-			run_context_button("Cancel" if not editor_state.canvas.ghost.is_empty() else "Delete","delete",run_delete_piece)
 			if editor_state.canvas.ghost.is_empty():
-				if focused_end >= 0 and canvas.connection_candidate(focused_end).is_empty():
-					var endpoint := Vector2i(canvas.selected_piece,focused_end)
-					var extend: Button = run_context_button("Add more","plus",run_open_road_picker.bind(endpoint,mount.get_node("EditorOverlay")))
+				_add_road_tool_spacing()
+				var extension_end: int = focused_end if focused_end >= 0 else canvas.selected_extension_end()
+				var can_repair: bool = focused_end >= 0 and not canvas.connection_candidate(focused_end).is_empty()
+				if extension_end >= 0 and not can_repair:
+					var endpoint := Vector2i(canvas.selected_piece,extension_end)
+					var extend: Button = run_context_button("Add more","road_extend",run_open_road_picker.bind(endpoint,mount.get_node("EditorOverlay")))
 					extend.name = "ExtendFocusedRoad"
 					extend.disabled = canvas.navigation_override
-				else:
-					run_context_button("Connect","snap",canvas.connect_nearby.bind(focused_end))
-				run_context_button("Layer","surface",editor_state.canvas.cycle_piece)
+				if focused_end < 0 or can_repair:
+					run_context_button("Connect","road_connect",canvas.connect_nearby.bind(focused_end))
+				run_context_button("Layer","road_layers",editor_state.canvas.cycle_piece)
 			editor_state.status.text = "Drag inside to move · end dots resize and turn · ✓ to place" if not editor_state.canvas.ghost.is_empty() else "Drag inside to move · drag end dots to reshape · Layer selects overlapping roads"
 			if piece.kind == "bridge": editor_state.status.text = "Bridge: ramps at both ends · ground road passes beneath the middle"
 			if piece.kind == "spline": editor_state.status.text = "Drag the five numbered points · select a point to set its width · ✓ to place"
@@ -855,19 +859,15 @@ func run_build_editor_tools() -> void:
 			multiple.set_meta("workflow_secondary",true)
 			var next: Button = run_context_button("Next object","cycle_objects",editor_state.canvas.cycle_objects)
 			next.name = "NextObject"; next.set_meta("workflow_secondary",true)
-			run_context_button("Delete","delete",run_delete_selection)
-			var options: Button = run_context_button("","options",func() -> void: editor_state.tools_panel.visible = not editor_state.tools_panel.visible)
+			var options: Button = run_context_button("Options","options",func() -> void: editor_state.tools_panel.visible = not editor_state.tools_panel.visible)
 			options.name = "ObjectOptions"; options.tooltip_text = GameText.message("Copy")+" / "+GameText.message("Multi-select")+" / "+GameText.message("Next object")
+			run_context_button("Delete","trash",run_delete_selection)
 			if editor_state.canvas.issue_marker != Vector2.INF: run_context_button("Move start","race",editor_state.canvas.choose_start_line)
-			run_context_button("Palette","more",func() -> void:
-				editor_state.canvas.multi_select = false
-				editor_state.canvas.selected_object = -1
-				run_build_editor_tools())
 		else:
 			var stamp_label: String = CreatorCatalog.label(CreatorCatalog.jump_asset(editor_state.canvas.stamp_jump_profile,str(editor_state.document.theme))) if editor_state.canvas.stamp_kind == "jump" else CreatorCatalog.label(editor_state.canvas.stamp_kind)
 			editor_state.status.text = GameText.message(stamp_label)+" / "+GameText.message(("Drag a curve; release to place" if editor_state.canvas.run_shape=="curve" else "Drag a line, or tap its two ends") if editor_state.canvas.mode=="run" else "Tap empty ground to place one object.")
 			if editor_state.canvas.mode=="objects": editor_state.status.text="Tap an object to move, rotate or delete"
-	run_build_object_controls(category == "objects",browsing)
+	run_build_object_controls(category == "objects")
 	var move_view: Button = mount.find_child("EditorMoveView",true,false) as Button
 	if move_view != null: move_view.set_pressed_no_signal(editor_state.canvas.navigation_override)
 	if editor_state.canvas.navigation_override: editor_state.status.text = "Move view: drag to pan. Tap Move view again to keep editing."
@@ -887,6 +887,26 @@ func run_build_editor_tools() -> void:
 	editor_state.canvas.refresh()
 	LAYOUT.refresh(self,category)
 
+func run_set_bridge_style(style: String) -> void:
+	var canvas: EditorCanvas = editor_state.canvas
+	if not is_instance_valid(canvas) or style not in RoadPieces.CATALOG.BRIDGE_STYLES: return
+	var preview: bool = not canvas.ghost.is_empty()
+	if not preview and (canvas.selected_piece < 0 or canvas.selected_piece >= editor_state.document.pieces.size()): return
+	var piece: Dictionary = (canvas.ghost if preview else editor_state.document.pieces[canvas.selected_piece]).duplicate(true)
+	if piece.kind != "bridge" or RoadPieces.CATALOG.bridge_style(piece,editor_state.document.theme) == style: return
+	piece.bridge_style = style
+	if preview: canvas.ghost = piece
+	else:
+		var proposed: Array = editor_state.document.pieces.duplicate()
+		proposed[canvas.selected_piece] = piece
+		if not canvas.admit("pieces",proposed):
+			run_build_editor_tools()
+			return
+		run_remember()
+		editor_state.document.pieces[canvas.selected_piece] = piece
+		run_save_draft(true)
+	run_build_editor_tools()
+
 func run_set_piece_material(surface: String) -> void:
 	if not is_instance_valid(editor_state.canvas) or editor_state.document.theme not in ["pine","storm"] or surface not in ["asphalt","gravel"]: return
 	var is_ghost: bool = not editor_state.canvas.ghost.is_empty()
@@ -903,15 +923,26 @@ func run_set_piece_material(surface: String) -> void:
 		run_save_draft(true)
 	run_build_editor_tools()
 
+func run_flip_road() -> void:
+	var canvas: EditorCanvas = editor_state.canvas
+	if canvas.mode == "road" and canvas.active_pointer == -99 and not canvas.preparing and not canvas.navigation_override and not canvas.road_picker_open:
+		run_change_piece("flip",1.0)
+
 func run_change_piece(key: String, delta: float) -> void:
 	var is_ghost: bool = not editor_state.canvas.ghost.is_empty()
 	if not is_ghost and editor_state.canvas.selected_piece < 0: return
 	var piece: Dictionary = (editor_state.canvas.ghost if is_ghost else editor_state.document.pieces[editor_state.canvas.selected_piece]).duplicate(true)
 	var before: Dictionary = piece.duplicate(true)
 	if piece.kind == "s_bend" and key == "length": return
+	if piece.kind == "s_bend" and key == "radius": piece.height = RoadPieces.height(before)
 	if key == "point_width" and piece.kind == "spline": piece = SplineRoad.with_width(piece,editor_state.canvas.spline_point,float(piece.point_widths[editor_state.canvas.spline_point])+delta)
-	elif key == "flip": piece.flip = not piece.flip
+	elif key == "flip":
+		if not RoadPieces.CATALOG.can_flip(piece.kind): return
+		piece.flip = not piece.flip
 	elif key == "heading": piece.heading = fposmod(float(piece.heading)+delta,360.0)
+	elif key == "curvature":
+		var curvature: float = float(piece.get("curvature",0.0))+delta
+		piece.curvature = clampf(curvature,0.0,1.0) if piece.kind == "hairpin" else clampf(curvature,-0.3,0.3)
 	else:
 		var lower: float = 5.0 if key == "angle" else 6.0 if key == "width" else 2.0 if key == "height" else 3.0 if key == "radius" else 24.0 if piece.kind == "bridge" else 2.0 if piece.kind == "straight" else 0.0
 		var upper: float = 270.0 if key == "angle" else 20.0 if key == "width" else 60.0 if key in ["radius","height"] else 120.0
@@ -984,7 +1015,7 @@ func run_update_editor_issues() -> void:
 				if local.distance_to(local.clamp(-half,half)) <= radius+track.cell_size*0.71:
 					editor_state.issues.append({"message":GameText.message("%s blocks the start") % str(object.kind).capitalize(),"position":start,"object":i})
 			if editor_state.issues.is_empty(): editor_state.issues.append({"message":"Obstacle overlaps the starting car","position":start,"object":-2})
-	for join: Dictionary in RoadPieces.joins(editor_state.document.pieces):
+	for join: Dictionary in editor_state.canvas.prepared_joins():
 		editor_state.issues.append({"message":join.message,"position":join.position,"object":-1,"index":join.index,"endpoint":join.endpoint})
 	editor_state.issue_cursor = editor_state.issues.find(previous)
 	if editor_state.issue_cursor < 0 and editor_state.canvas.issue_marker != Vector2.INF:
@@ -1055,7 +1086,7 @@ func run_object_property_editing(property: String) -> void:
 	editor_state.object_property = property
 	run_build_editor_tools()
 
-func run_build_object_controls(active: bool, browsing: bool) -> void:
+func run_build_object_controls(active: bool) -> void:
 	if not is_instance_valid(editor_state.object_controls): return
 	editor_state.object_controls_panel.visible = active
 	editor_state.object_controls.visible = active
@@ -1264,13 +1295,31 @@ func run_redo() -> void:
 	editor_state.document = editor_state.session.restore(editor_state.document,false)
 	run_restore_editor_history()
 
+func _restored_road_selection(before: Array, after: Array, selected: int) -> int:
+	if selected < 0 or selected >= before.size(): return -1
+	# Geometry edits keep the order and count. Add and Delete shift the
+	# following roads without editing them.
+	if before.size() == after.size(): return selected
+	var prefix: int = 0
+	while prefix < mini(before.size(),after.size()) and before[prefix] == after[prefix]:
+		prefix += 1
+	if selected < prefix: return selected
+	var suffix: int = 0
+	while suffix < mini(before.size(),after.size())-prefix and before[before.size()-1-suffix] == after[after.size()-1-suffix]:
+		suffix += 1
+	if selected >= before.size()-suffix: return selected+after.size()-before.size()
+	return -1
+
 func run_restore_editor_history() -> void:
 	# Keep the viewport, camera and controls alive; stale worker results are
 	# discarded by _process, without waiting for them in the input handler.
 	editor_state.canvas.changed_in_gesture = false
+	var selected: int = _restored_road_selection(editor_state.canvas.document.pieces,editor_state.document.pieces,editor_state.canvas.selected_piece)
 	editor_state.canvas.cancel_gesture()
 	editor_state.canvas.ghost.clear()
-	editor_state.canvas.selected_piece = -1
+	if selected != editor_state.canvas.selected_piece:
+		editor_state.canvas._chosen_road_end = editor_state.canvas.NO_ROAD_END
+	editor_state.canvas.selected_piece = selected
 	editor_state.canvas.selected_object = -1
 	editor_state.canvas.document = editor_state.document
 	editor_state.canvas.road_approval_pending = false
@@ -1336,7 +1385,7 @@ func run_apply_editor_commits() -> void:
 			if editor_state.canvas.native_preview != null and editor_state.canvas.native_preview.metadata.get("creator_document",{}) == editor_state.document:
 				run_update_editor_issues()
 			else:
-				if run_objects_only_edit(): editor_state.world.preview_objects(editor_state.document)
+				if editor_state.document != editor_state.preview_document and run_objects_only_edit(): editor_state.world.preview_objects(editor_state.document)
 				run_queue_editor_preview()
 			if is_instance_valid(editor_state.undo): editor_state.undo.disabled = editor_state.session.undo.is_empty()
 			if is_instance_valid(editor_state.redo): editor_state.redo.disabled = editor_state.session.redo.is_empty()
@@ -1363,6 +1412,12 @@ func run_save_draft(background_preview: bool = false) -> Error:
 		_stamp_creator()
 		editor_state.session.enqueue(self.storage,editor_state.document,self.publication._root() if self.publication != null else "")
 		editor_state.session.commits.poll()
+		# Object placement leaves the authored road route intact. Start its preview
+		# alongside validation and the ordered writer. A derived route that differs
+		# will cancel this snapshot in run_apply_editor_commits.
+		if run_objects_only_edit():
+			run_queue_editor_preview()
+			editor_state.world.preview_objects(editor_state.document,true)
 		editor_state.test_button.disabled = true; editor_state.publish_button.disabled = true; editor_state.share_button.disabled = true
 		if is_instance_valid(editor_state.status): editor_state.status.text = "Saving..."
 		run_update_editor_save_state()
@@ -1647,6 +1702,9 @@ func run_unhandled_key_input(event: InputEvent) -> void:
 	if key == KEY_ESCAPE and LAYOUT.dismiss_layer(self):
 		get_viewport().set_input_as_handled()
 		return
+	if editor_state.canvas.tool_picker_open and key in [KEY_DELETE,KEY_BACKSPACE,KEY_ENTER,KEY_KP_ENTER,KEY_Q,KEY_E,KEY_TAB]:
+		get_viewport().set_input_as_handled()
+		return
 	if editor_state.canvas.active_pointer != -99 and key in [KEY_DELETE,KEY_BACKSPACE,KEY_ENTER,KEY_KP_ENTER,KEY_Q,KEY_E]:
 		editor_state.canvas.cancel_gesture(false)
 		run_build_editor_tools()
@@ -1663,7 +1721,9 @@ func run_unhandled_key_input(event: InputEvent) -> void:
 			_: handled = false
 	else:
 		match key:
-			KEY_F: editor_state.canvas.fit()
+			KEY_F:
+				if not event.shift_pressed: editor_state.canvas.fit()
+				else: run_flip_road()
 			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: editor_state.canvas.zoom_by(1.15)
 			KEY_MINUS, KEY_KP_SUBTRACT: editor_state.canvas.zoom_by(1.0/1.15)
 			KEY_ENTER, KEY_KP_ENTER:
@@ -1887,30 +1947,6 @@ func run_open_drafts_after_resolution() -> void:
 	self.navigation.draft_return = "create" if self.navigation.screen == "create" else "biome"
 	navigation_requested.emit("drafts")
 
-func run_drafts() -> void:
-	var browser: VBoxContainer = load("res://ui/draft_browser.gd").new()
-	browser.name = "DraftBrowser"
-	browser.set("library",self.storage)
-	browser.set("lifecycle",self.publication)
-	if editor_state.return_draft_view.get("directory","") == self.storage.directory:
-		browser.set("restore_view",editor_state.return_draft_view.duplicate())
-	editor_state.return_draft_view = {}
-	browser.connect("fork_requested",run_fork_track_draft)
-	browser.connect("edit_requested",run_load_saved_document)
-	browser.connect("test_requested",run_test_saved_draft)
-	browser.connect("publish_requested",run_publish_saved_draft)
-	browser.connect("store_requested",menu_navigation_requested.emit.bind("store"))
-	browser.connect("back_requested",func() -> void: navigation_requested.emit(self.navigation.draft_return if not editor_state.document.is_empty() else "biome"))
-	browser.connect("delete_requested",run_confirm_delete_draft)
-	if get_viewport().get_visible_rect().size.x < 1100 or get_viewport().get_visible_rect().size.y < 620:
-		var scroll = ScrollContainer.new()
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		content.add_child(scroll)
-		browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		scroll.add_child(browser)
-	else: content.add_child(browser)
-
 func run_fork_track_draft(source: Dictionary) -> void:
 	var copy: Dictionary = source.duplicate(true)
 	copy.id = TrackLibrary.unique_id()
@@ -2057,7 +2093,7 @@ func run_publish_saved_draft(id: String) -> void:
 	var original_scope: String = self.publication.scope()
 	var storage: TrackLibrary = self.storage
 	var navigation: int = self.navigation.generation
-	var notice = PublicationPrompt.new()
+	var notice = load("res://ui/publication_dialog.gd").new()
 	editor_state.publication_dialog = notice
 	notice.configure_publication(self.publication,loaded,func() -> bool: return self.publication.scope() == original_scope and self.storage == storage and self.navigation.generation == navigation)
 	own_dialog.call(notice)
@@ -2078,7 +2114,7 @@ func run_close_publication_prompt(source: Dictionary, original_scope: String, st
 		editor_state.session.redo.clear()
 	if self.navigation.screen == "create": run_open_published_track(job.receipt)
 
-func run_confirm_saved_publication(id: String, loaded: Dictionary, original_scope: String, storage: TrackLibrary, navigation: int, notice: PublicationPrompt) -> void:
+func run_confirm_saved_publication(id: String, loaded: Dictionary, original_scope: String, storage: TrackLibrary, navigation: int, notice: AcceptDialog) -> void:
 	if self.publication.scope() != original_scope or self.storage != storage or self.navigation.generation != navigation: return
 	var current: Dictionary = self.storage.load_wip(id.trim_prefix("wip:")) if id.begins_with("wip:") else self.storage.load_document(id)
 	if current.is_empty() or TrackLibrary.draft_fingerprint(current) != TrackLibrary.draft_fingerprint(loaded):
@@ -2196,43 +2232,13 @@ func run_editor_track_preview() -> NativeTrack:
 	return run_compile_editor_preview(editor_state.document)
 
 func run_compile_editor_preview(source: Dictionary, cancelled: Callable = Callable()) -> NativeTrack:
-	# Only the single preview worker (or its joined foreground replacement)
-	# accesses this bounded cache. Undo can reuse collision and route data too.
-	for index: int in range(editor_state.compiled_cache.size()):
-		var entry: Dictionary = editor_state.compiled_cache[index]
-		if entry.document == source:
-			editor_state.compiled_cache.remove_at(index); editor_state.compiled_cache.append(entry); return entry.track
-	var result: NativeTrack = run_compile_editor_preview_uncached(source,cancelled)
-	if result != null:
-		var size: int = var_to_bytes(preload("res://editor/prepared_track_cache.gd").fields(result)).size()+var_to_bytes(source).size()+var_to_bytes(result.editor_winter_cover).size()
-		if size <= COMPILED_BUDGET:
-			var total: int = size
-			for entry: Dictionary in editor_state.compiled_cache: total += int(entry.bytes)
-			while not editor_state.compiled_cache.is_empty() and (editor_state.compiled_cache.size() >= 3 or total > COMPILED_BUDGET): total -= int(editor_state.compiled_cache.pop_front().bytes)
-			editor_state.compiled_cache.append({"document":source.duplicate(true),"track":result,"bytes":size})
-	return result
+	return preload("res://editor/preview_compiler.gd").compile(editor_state,source,cancelled)
 
 func run_compile_editor_preview_uncached(source: Dictionary, cancelled: Callable = Callable()) -> NativeTrack:
-	if TrackDocument.validate(source).is_empty(): return run_compile_editor_with_masks(source,cancelled)
-	if not TrackDocument.validate(source,false).is_empty(): return null
-	# A draft may have an unfinished lap. Render its actual map using a safe
-	# preview-only route; never change the saved route or permit racing it.
-	var preview_document: Dictionary = source.duplicate(true)
-	var fallback: Dictionary = TrackDocument.create_default()
-	for key: String in ["points","widths","corners"]: preview_document[key] = fallback[key]
-	preview_document.route_override = true
-	return run_compile_editor_with_masks(preview_document,cancelled)
+	return preload("res://editor/preview_compiler.gd").uncached(editor_state,source,cancelled)
 
 func run_compile_editor_with_masks(source: Dictionary, cancelled: Callable = Callable()) -> NativeTrack:
-	var track: NativeTrack = TrackCompiler.compile(source,editor_state.raster_cache,cancelled)
-	if track != null:
-		CreatorPreviewMasks.prepare(track,source.paint,editor_state.raster_cache)
-		track.editor_ground_key = preload("res://editor/preview_ground.gd").key_for(track)
-		if source.theme == "winter": track.editor_winter_cover = WinterScenery.prepare_cover(track,editor_state.raster_cache,cancelled)
-		if cancelled.is_valid() and cancelled.call(): return null
-		# Planning roads are prepared separately, with a distinct cache identity
-		# from final racing geometry. Never join road work in a draft-save handler.
-	return track
+	return preload("res://editor/preview_compiler.gd").with_masks(editor_state,source,cancelled)
 
 
 func run_choose_object(kind: String) -> void:
@@ -2285,7 +2291,7 @@ func run_open_object_population() -> void:
 		run_editor_hint("The track is still being prepared. Try Populate again shortly.")
 		return
 	editor_state.canvas.cancel_gesture()
-	var preview = ObjectPopulationPanel.new()
+	var preview = load("res://editor/object_population_panel.gd").new()
 	preview.source = editor_state.document.duplicate(true)
 	preview.terrain = editor_state.canvas.native_preview
 	preview.navigation_canvas = editor_state.canvas
@@ -2530,10 +2536,14 @@ func run_poll_editor_frame() -> void:
 		NativeTrackVisual.request_saved_road_bake.call_deferred(result,get_tree())
 		editor_state.pending_road_bake.clear()
 	if not is_instance_valid(editor_state.canvas) or self.navigation.screen != "create":
-		if result != null: result.editor_roads = {}
+		if result != null:
+			preload("res://editor/road_preparation_job.gd").discard_entry(result)
+			result.editor_roads = {}
 		return
 	if editor_state.document != editor_state.preview_document:
-		if result != null: result.editor_roads = {}
+		if result != null:
+			preload("res://editor/road_preparation_job.gd").discard_entry(result)
+			result.editor_roads = {}
 		run_queue_editor_preview()
 		return
 	editor_state.preview_document = {}

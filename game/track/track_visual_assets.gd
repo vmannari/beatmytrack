@@ -13,6 +13,10 @@ static var GRASS_TEXTURE: Texture2D:
 	get: return _texture("res://assets/textures/painted_grass_v1.png")
 static var GRASS_ALBEDO: Texture2D:
 	get: return _texture("res://assets/textures/meadow_grass_v2.png")
+static var PINE_MEADOW: Texture2D:
+	get: return _texture("res://assets/textures/pine_meadow_quiet.png")
+static var GRASS_RUNOFF: Texture2D:
+	get: return _texture("res://assets/textures/grass_runoff_v1.png")
 static var GRASS_MACRO: Texture2D:
 	get: return _texture("res://assets/textures/grass_macro_mask.png")
 static var GRASS_NORMAL: Texture2D:

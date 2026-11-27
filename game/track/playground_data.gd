@@ -106,6 +106,10 @@ func tire_fluids(_state: VehicleState) -> Vector2:
 	return Vector2.ZERO
 
 
+func may_cross_kerb(_from: Vector2, _to: Vector2, _config: HandlingConfig) -> bool:
+	return true
+
+
 func kerb_heights(_state: VehicleState, _config: HandlingConfig) -> Vector4:
 	return Vector4.ZERO
 

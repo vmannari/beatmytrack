@@ -58,14 +58,21 @@ static func _trim_sections() -> void:
 		_evict_section()
 
 static func key_for(track: NativeTrack) -> String:
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(var_to_bytes(geometry_inputs(track)))
+	return digest.finish().hex_encode()
+
+static func geometry_inputs(track: NativeTrack) -> Array:
 	var doc: Dictionary = track.metadata.get("creator_document",{})
 	var road_cells := PackedByteArray()
 	if doc.get("theme",track.metadata.get("theme","pine")) == "desert":
-		road_cells.resize(track.cells.size())
-		for index: int in range(road_cells.size()): road_cells[index] = 1 if track.cells[index] == 0 else 0
-	var geometry: Array = [load("res://editor/road_sections.gd").VERSION,preload("res://track/track_visual_identity.gd").VERSION,TrackTheme.normalized(str(track.metadata.get("theme","pine"))),doc.get("pieces",[]),doc.get("surface","asphalt"),doc.get("base_track",""),track.half_extent,track.cell_size,road_cells,track.kerbs.triangles]
-	var digest := HashingContext.new(); digest.start(HashingContext.HASH_SHA256); digest.update(var_to_bytes(geometry))
-	return digest.finish().hex_encode()
+		var native: RefCounted = preload("res://track/geometry_acceleration.gd").raster()
+		if native != null and native.has_method("editor_road_cells"): road_cells = native.editor_road_cells(track.cells)
+		else:
+			road_cells.resize(track.cells.size())
+			for index: int in range(road_cells.size()): road_cells[index] = 1 if track.cells[index] == 0 else 0
+	return [load("res://editor/road_sections.gd").VERSION,preload("res://track/track_visual_identity.gd").VERSION,TrackTheme.normalized(str(track.metadata.get("theme","pine"))),doc.get("pieces",[]),doc.get("surface","asphalt"),doc.get("base_track",""),track.half_extent,track.cell_size,road_cells,track.kerbs.triangles]
 
 static func prepare_worker(track: NativeTrack, planning: bool = false, lookup: Dictionary = {}) -> Dictionary:
 	# Called on main before starting a job: never initialize the heavy script
@@ -174,9 +181,11 @@ static func local_field(relief: RefCounted, arrays: Array) -> Array:
 	var first := Vector2i(floori((area.position.x+track.half_extent.x)/track.cell_size),floori((track.half_extent.y-area.end.y)/track.cell_size))
 	var last := Vector2i(ceili((area.end.x+track.half_extent.x)/track.cell_size),ceili((track.half_extent.y-area.position.y)/track.cell_size))
 	var values := PackedFloat32Array()
-	for y: int in range(maxi(0,first.y),mini(track.grid_height,last.y+1)):
-		for x: int in range(maxi(0,first.x),mini(track.grid_width,last.x+1)):
-			if not relief.field.is_empty(): values.append(relief.field[y*track.grid_width+x])
+	var left: int = maxi(0,first.x)
+	var right: int = mini(track.grid_width,last.x+1)
+	if not relief.field.is_empty() and right > left:
+		for y: int in range(maxi(0,first.y),mini(track.grid_height,last.y+1)):
+			values.append_array(relief.field.slice(y*track.grid_width+left,y*track.grid_width+right))
 	return [relief.VERSION,track.half_extent,track.cell_size,first,last,relief.bounds.intersection(area),values]
 
 static func account_gpu(cache: Array) -> void:
@@ -249,8 +258,26 @@ static func run(cancelled: Callable, track: NativeTrack, prepared: Dictionary = 
 	packet.receipt = receipt
 	return packet
 
-static func run_editor(cancelled: Callable, track: NativeTrack, previous: NativeTrack = null, support: RefCounted = null) -> Dictionary:
-	return with_winter_cover(prepare(track,true,false,cancelled,true,preload("res://editor/road_update.gd").plan(previous,track),"",support),track,cancelled)
+static func run_editor(cancelled: Callable, track: NativeTrack, previous: NativeTrack = null, support: RefCounted = null, relief: RefCounted = null) -> Dictionary:
+	return with_winter_cover(prepare(track,true,false,cancelled,true,preload("res://editor/road_update.gd").plan(previous,track),"",support,relief),track,cancelled)
+
+static func editor_worker() -> Callable:
+	return editor_upload if load("res://rendering/mesh_vertex_packing.gd").enabled else run_editor
+
+static func editor_upload(cancelled: Callable, track: NativeTrack, previous: NativeTrack = null, support: RefCounted = null, relief: RefCounted = null) -> Dictionary:
+	var packet: Dictionary = run_editor(cancelled,track,previous,support,relief)
+	if packet.is_empty(): return packet
+	if track.metadata.get("theme","pine") not in ["pine","storm"]: return packet
+	var native: RefCounted = preload("res://track/geometry_acceleration.gd").roads()
+	if native == null or not native.has_method("index_editor_upload"): return packet
+	for part: Dictionary in packet.parts:
+		if cancelled.is_valid() and cancelled.call(): return {}
+		if part.role != "road": continue
+		var indexed: Array = native.index_editor_upload(part.arrays)
+		if not indexed.is_empty():
+			part.arrays = indexed
+			part["upload_packed"] = native.has_method("editor_upload_is_packed") and native.editor_upload_is_packed(indexed)
+	return packet
 
 static func with_winter_cover(packet: Dictionary, track: NativeTrack, cancelled: Callable) -> Dictionary:
 	if track.metadata.get("theme","pine") != "winter" or (cancelled.is_valid() and cancelled.call()): return packet

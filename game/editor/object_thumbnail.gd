@@ -4,6 +4,7 @@ extends Button
 const CACHE_LIMIT: int = 48
 const PREVIEW_SIZE := Vector2i(384,232)
 const PREVIEW_VERSION: String = "prop-studio-3-readable-variants"
+const CARD_SIZE := Vector2(118,92)
 static var _images: Dictionary = {}
 var _viewport: SubViewport
 var _image: TextureRect
@@ -59,10 +60,11 @@ func _bake_preview() -> void:
 	if _active != null and _active.get_ref() == self: _active = null
 
 static func make(kind: String, title: String, chosen: bool, action: Callable, biome: String = "pine", color: String = "") -> Button:
-	var button := ObjectThumbnail.new()
+	var button: ObjectThumbnail = preview(kind,biome,color)
 	button.name = "Asset_"+kind
 	button.custom_minimum_size = Vector2(112,72)
 	button.size_flags_horizontal = Control.SIZE_FILL
+	button.accessibility_name = GameText.message(title)
 	button.tooltip_text = title+" / Select to place; adjust with the object controls"
 	if CreatorCatalog.JUMP_ASSETS.has(kind): button.tooltip_text = title+" / Tap the track to place"
 	if kind in ["foam_block","gravel_trap","jump_timber_ramp"]:
@@ -71,9 +73,39 @@ static func make(kind: String, title: String, chosen: bool, action: Callable, bi
 	button.button_pressed = chosen
 	button.pressed.connect(action)
 	EditorStyle.card(button,chosen)
-	button._cache_key = kind+"/"+TrackTheme.normalized(biome)+"/"+preload("res://track/track_visual_identity.gd").VERSION+"/"+CreatorPropVisual.VERSION+"/"+PREVIEW_VERSION+"/"+(color if kind == "container" else "")+("/"+JumpProfiles.VERSION if kind == "jump" or CreatorCatalog.JUMP_ASSETS.has(kind) else "")
+	button._image.offset_left = 4
+	button._image.offset_right = -4
+	button._image.offset_top = 1
+	button._image.offset_bottom = -23
+	var label: Label = EditorStyle.dock_label(GameText.message(title),16)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	button.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	label.offset_left = 4; label.offset_right = -4
+	label.offset_top = -24; label.offset_bottom = -4
+	return button
+
+static func default_kind(theme: String) -> String:
+	return "rock" if theme == "desert" else "light" if theme == "night_city" else "tree"
+
+static func default_path(theme: String, method: String) -> String:
+	return "res://editor/default_thumbnails/"+method+"-"+theme+".res"
+
+static func preview_key(kind: String, biome: String, color: String = "") -> String:
+	return kind+"/"+TrackTheme.normalized(biome)+"/"+preload("res://track/track_visual_identity.gd").VERSION+"/"+CreatorPropVisual.VERSION+"/"+PREVIEW_VERSION+"/"+(color if kind == "container" else "")+("/"+JumpProfiles.VERSION if kind == "jump" or CreatorCatalog.JUMP_ASSETS.has(kind) else "")
+
+static func preview(kind: String, biome: String, color: String = "") -> ObjectThumbnail:
+	var button := ObjectThumbnail.new()
+	button._cache_key = preview_key(kind,biome,color)
 	var cached: Texture2D = _images.get(button._cache_key)
 	if cached != null: _images.erase(button._cache_key); _images[button._cache_key] = cached
+	elif kind == default_kind(biome):
+		var path: String = default_path(TrackTheme.normalized(biome),RenderingServer.get_current_rendering_method())
+		if ResourceLoader.exists(path):
+			var prepared: Texture2D = load(path)
+			if prepared != null and prepared.get_meta("preview_key","") == button._cache_key: cached = prepared
 	button._kind = kind; button._biome = biome; button._color = color
 	var image := TextureRect.new()
 	image.texture = cached
@@ -82,23 +114,8 @@ static func make(kind: String, title: String, chosen: bool, action: Callable, bi
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	button.add_child(image)
-	image.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	image.offset_left = 4; image.offset_right = -4
-	image.offset_top = 1; image.offset_bottom = 49
+	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button._image = image
-	var label := Label.new()
-	label.text = GameText.message(title)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size",16)
-	label.add_theme_color_override("font_color",EditorStyle.INK)
-	label.add_theme_font_override("font",EditorStyle.FONT)
-	label.clip_text = true
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(label)
-	label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	label.offset_left = 4; label.offset_right = -4
-	label.offset_top = 48; label.offset_bottom = 68
 	return button
 
 static func _render_preview(button: Button, kind: String, biome: String, color: String = "") -> SubViewport:

@@ -58,5 +58,30 @@ func run() -> void:
 	flags = material.get_shader_parameter("surface_low").get_image()
 	check(flags.get_pixel(0,0) == Color(original_low.get_pixel(0,0).r,original_low.get_pixel(0,0).g,original_low.get_pixel(0,0).b,1),"low-mask predicate preserves all active weight bytes")
 	check(material.get_shader_parameter("surface_high").get_image().get_data() == high.get_data(),"low-mask predicate leaves the complete high mask untouched")
+	check_channel_bindings()
 	print("TERRAIN_UNIFORM_REGIONS ",checks," checks, ",failures," failures")
 	quit(1 if failures else 0)
+
+func check_channel_bindings() -> void:
+	var codes := PackedByteArray([0,1])
+	var regions: Dictionary = {"image":Image.create_from_data(2,1,false,Image.FORMAT_R8,codes),"eligible":1,"cells":2}
+	var scanned := ShaderMaterial.new()
+	var known := ShaderMaterial.new()
+	scanned.shader = preload("res://track/terrain.gdshader")
+	known.shader = scanned.shader
+	for occupied: int in range(256):
+		var images: Array[Image] = []
+		for bank: int in range(2):
+			var bytes := PackedByteArray()
+			bytes.resize(8)
+			for channel: int in range(4):
+				if occupied & (1 << (bank*4+channel)): bytes[4*(channel%2)+channel] = 127
+			images.append(Image.create_from_data(2,1,false,Image.FORMAT_RGBA8,bytes))
+		scanned.set_shader_parameter("surface_low",ImageTexture.create_from_image(images[0]))
+		scanned.set_shader_parameter("surface_high",ImageTexture.create_from_image(images[1]))
+		TerrainUniformRegions.bind(scanned,images[1],regions,occupied >= 16)
+		TerrainUniformRegions.bind(known,images[1],regions,occupied >= 16,images[0],occupied)
+		for uniform: String in ["surface_low","surface_high"]:
+			check(scanned.get_shader_parameter(uniform).get_image().get_data() == known.get_shader_parameter(uniform).get_image().get_data(),"channel occupancy %d preserves %s bytes" % [occupied,uniform])
+		for uniform: String in ["terrain_region_channel","terrain_region_low","terrain_uniform_enabled"]:
+			check(scanned.get_shader_parameter(uniform) == known.get_shader_parameter(uniform),"channel occupancy %d preserves %s" % [occupied,uniform])

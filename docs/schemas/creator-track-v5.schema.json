@@ -520,6 +520,11 @@
             "maximum": 20,
             "description": "Taper-only width at the converging end. Flip chooses which road edge remains straight. Domain validation also requires this not to exceed width."
           },
+          "bridge_style": {
+            "type": "string",
+            "enum": ["basic", "pine", "desert", "night_city", "winter", "storm"],
+            "description": "Optional bridge structure. Any style can be used in any biome. Omission uses the current biome's bridge style."
+          },
           "surface": {
             "type": "string",
             "enum": ["asphalt", "gravel"],
@@ -583,6 +588,10 @@
           }
         },
         "allOf": [
+          {
+            "if": {"required": ["bridge_style"]},
+            "then": {"properties": {"kind": {"const": "bridge"}}}
+          },
           {
             "if": {
               "properties": {

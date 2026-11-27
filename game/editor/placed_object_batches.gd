@@ -1,5 +1,5 @@
 extends RefCounted
-## Retained eight-prop baked groups and original instanced shadows/Winter/tyres.
+## Retained four-prop baked groups and original instanced shadows/Winter/tyres.
 ## Race meshes and mutable race props stay separate.
 const MODEL_BUDGET: int = 16 * 1024 * 1024
 const MODEL_LIMIT: int = 96
@@ -24,7 +24,8 @@ const SHARED_VERTEX_BUDGET: int = 1024 * 1024
 func refresh(kit: NativeTrackVisual, track: NativeTrack, sliced: bool, current: Callable) -> bool:
 	var objects: Array = track.metadata.get("creator_document",{}).get("objects",[]).duplicate(true)
 	var tyres: PackedVector2Array = track.tyre_origins.duplicate()
-	if objects == sources and tyres == tyre_origins and updates > 0 and ground_key == track.content_hash: return false
+	var support_key: String = track.editor_ground_key if not track.editor_ground_key.is_empty() else track.content_hash
+	if objects == sources and tyres == tyre_origins and updates > 0 and ground_key == support_key: return false
 	var visual_objects: Array = CreatorPropVisual.GUARDRAIL.prepare(objects)
 	var desired: Dictionary = {}
 	var next_models: Dictionary = {}
@@ -70,7 +71,7 @@ func refresh(kit: NativeTrackVisual, track: NativeTrack, sliced: bool, current: 
 			for part_index: int in range(model.parts.size()):
 				var part: Dictionary = model.parts[part_index]
 				if part.baked:
-					var role: String = ("ink:" if part.material.next_pass != null else "opaque:")+("egypt:" if kind in PropEgypt.KINDS else "winter_craft:" if kind in PropWinterCraft.KINDS else "night:" if kind in PropNight.KINDS else "")+str(Vector2i(floori(float(object.position[0])/32.0),floori(float(object.position[1])/32.0)))+":"+str(index/BAKED_GROUP_SIZE)
+					var role: String = ("ink:" if part.material.next_pass != null else "opaque:")+("outcrop:" if kind in PropNature.STONES else "egypt:" if kind in PropEgypt.KINDS else "winter_craft:" if kind in PropWinterCraft.KINDS else "night:" if kind in PropNight.KINDS else "")+str(Vector2i(floori(float(object.position[0])/32.0),floori(float(object.position[1])/32.0)))+":"+str(index/BAKED_GROUP_SIZE)
 					if not desired.has(role): desired[role] = {"baked":true,"components":[],"hidden":[],"sources":[],"bounds":[],"material":part.material,"poses":[]}
 					desired[role].components.append(part.arrays)
 					desired[role].hidden.append(part.hidden)
@@ -212,7 +213,7 @@ func refresh(kit: NativeTrackVisual, track: NativeTrack, sliced: bool, current: 
 	for model: Dictionary in active_models.values(): active_model_bytes += int(model.bytes)
 	tyre_origins = tyres
 	updates += 1
-	ground_key = track.content_hash
+	ground_key = support_key
 	return true
 
 func _model(kit: NativeTrackVisual, object: Dictionary, key: String) -> Dictionary:
@@ -231,6 +232,13 @@ func _model(kit: NativeTrackVisual, object: Dictionary, key: String) -> Dictiona
 	var bytes: int = 0
 	for child: Node in prototype.get_children():
 		if child.is_in_group("contact_lighting"): continue
+		if child is MeshInstance3D and child.has_meta("editor_prop_arrays"):
+			var arrays: Array = child.get_meta("editor_prop_arrays")
+			var hidden: PackedInt32Array = child.get_meta("editor_prop_hidden")
+			var corners: int = arrays[Mesh.ARRAY_INDEX].size() if arrays[Mesh.ARRAY_INDEX] != null else 0
+			bytes += arrays[Mesh.ARRAY_VERTEX].size()*64+corners*4+hidden.size()*16
+			parts.append({"mesh":null,"arrays":arrays,"hidden":hidden,"bounds":child.get_meta("editor_prop_bounds"),"baked":true,"pose":child.transform,"material":child.material_override,"cast_shadow":child.cast_shadow,"layers":child.layers,"name":str(child.name),"contact":false})
+			continue
 		var mesh: Mesh
 		var pose: Transform3D
 		if child is MeshInstance3D:
@@ -248,11 +256,7 @@ func _model(kit: NativeTrackVisual, object: Dictionary, key: String) -> Dictiona
 				bytes += arrays[Mesh.ARRAY_VERTEX].size()*64
 				if arrays[Mesh.ARRAY_INDEX] != null: bytes += arrays[Mesh.ARRAY_INDEX].size()*4
 		var baked: bool = child is MeshInstance3D
-		if baked and child.has_meta("editor_prop_hidden"):
-			bytes += child.get_meta("editor_prop_hidden").size()*16
-		# Keep pre-upload normals. Decoding/re-encoding a compressed ArrayMesh
-		# introduces an extra quantization step, visible in Mobile lighting.
-		parts.append({"mesh":null if baked else mesh,"arrays":_baked_arrays(child) if baked else [],"hidden":child.get_meta("editor_prop_hidden",PackedInt32Array()),"bounds":mesh.get_aabb(),"baked":baked,"pose":pose,"material":child.material_override,"cast_shadow":child.cast_shadow,"layers":child.layers,"name":str(child.name),"contact":false})
+		parts.append({"mesh":null if baked else mesh,"arrays":mesh.surface_get_arrays(0) if baked else [],"hidden":PackedInt32Array(),"bounds":mesh.get_aabb(),"baked":baked,"pose":pose,"material":child.material_override,"cast_shadow":child.cast_shadow,"layers":child.layers,"name":str(child.name),"contact":false})
 	prototype.free()
 	var result: Dictionary = {"parts":parts,"bytes":bytes}
 	if bytes <= MODEL_BUDGET:
@@ -263,11 +267,6 @@ func _model(kit: NativeTrackVisual, object: Dictionary, key: String) -> Dictiona
 		models[key] = result
 		model_bytes += bytes
 	return result
-
-static func _baked_arrays(node: MeshInstance3D) -> Array:
-	# Default arguments are eager; the retained path must never read back a mesh.
-	if node.has_meta("editor_prop_arrays"): return node.get_meta("editor_prop_arrays")
-	return node.mesh.surface_get_arrays(0)
 
 func _prepare_baked_groups(desired: Dictionary, kit: NativeTrackVisual, sliced: bool, current: Callable) -> void:
 	var signature: Dictionary = {}
@@ -409,6 +408,11 @@ static func _assembly_arrays(cancelled: Callable, components: Array) -> Array:
 	var normals := PackedVector3Array()
 	var pigments := PackedColorArray()
 	var indices := PackedInt32Array()
+	if components.size() == 1:
+		if cancelled.is_valid() and cancelled.call(): return []
+		for slot: int in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_INDEX]:
+			arrays[slot] = components[0][slot]
+		return arrays
 	for component: Array in components:
 		if cancelled.is_valid() and cancelled.call(): return []
 		var offset: int = vertices.size()

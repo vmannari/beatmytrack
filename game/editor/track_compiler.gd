@@ -181,13 +181,7 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 	# A distant perimeter makes the finite authoring area explicit and keeps
 	# accidental off-course driving recoverable with the ordinary restart.
 	if base == null: _stamp_perimeter(cells,grid)
-	var surfaces: Array = []
-	for y: int in range(grid.y):
-		var start: int = 0
-		for x: int in range(1,grid.x+1):
-			if x == grid.x or cells[y*grid.x+x] != cells[y*grid.x+start]:
-				surfaces.append([start,y,x-start,1,cells[y*grid.x+start]])
-				start = x
+	var surfaces: Array = _surface_runs(cells,grid)
 	var route_data: Array = []
 	for point: Vector2 in route:
 		route_data.append([point.x,point.y])
@@ -236,6 +230,20 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 
 static func document_hash(document: Dictionary, base_hash: String) -> String:
 	return (VERSION+"\n"+base_hash+"\n"+JSON.stringify(JSON.parse_string(JSON.stringify(document)),"",true)).sha256_text()
+
+static func _surface_runs(cells: PackedInt32Array, grid: Vector2i) -> Array:
+	var native: RefCounted = preload("res://track/geometry_acceleration.gd").raster()
+	if native != null and native.has_method("surface_runs"):
+		var runs: Array = native.surface_runs(cells,grid)
+		if not runs.is_empty(): return runs
+	var surfaces: Array = []
+	for y: int in range(grid.y):
+		var start: int = 0
+		for x: int in range(1,grid.x+1):
+			if x == grid.x or cells[y*grid.x+x] != cells[y*grid.x+start]:
+				surfaces.append([start,y,x-start,1,cells[y*grid.x+start]])
+				start = x
+	return surfaces
 
 static func _raster_radius(widths: PackedFloat32Array) -> float:
 	var maximum: float = 0.0

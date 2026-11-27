@@ -104,4 +104,87 @@ inline bool append(Object *tool,const Array &arrays) {
     }
     return true;
 }
+
+// Index identical input corners before uploading. A byte key preserves signed
+// zero and every supplied attribute. Encoded normal/colour aliases can still
+// be consolidated by the existing final GPU-format packer.
+inline Array index_upload(const Array &arrays) {
+    if (arrays.size()!=13 || arrays[0].get_type()!=Variant::PACKED_VECTOR3_ARRAY ||
+        arrays[12].get_type()!=Variant::NIL) return {};
+    const int count=length(arrays[0]);
+    if (count<32 || count>16384) return {};
+    std::array<PackedByteArray,12> bytes;
+    std::array<int,12> stride{};
+    int total=0;
+    for (int slot=0;slot<12;++slot) {
+        Variant field=arrays[slot];
+        if (field.get_type()==Variant::NIL) continue;
+        if (length(field)!=count) return {};
+        switch(field.get_type()) {
+            case Variant::PACKED_VECTOR3_ARRAY: bytes[slot]=PackedVector3Array(field).to_byte_array();break;
+            case Variant::PACKED_VECTOR2_ARRAY: bytes[slot]=PackedVector2Array(field).to_byte_array();break;
+            case Variant::PACKED_COLOR_ARRAY: bytes[slot]=PackedColorArray(field).to_byte_array();break;
+            default:return {};
+        }
+        stride[slot]=bytes[slot].size()/count;total+=stride[slot];
+    }
+    std::vector<int> unique;
+    std::unordered_map<std::string,int> seen;seen.reserve(count);
+    PackedInt32Array corners;corners.resize(count);
+    int32_t *indices=corners.ptrw();
+    std::string key(total,'\0');
+    for (int i=0;i<count;++i) {
+        int offset=0;
+        for (int k=0;k<12;++k) if (stride[k]) {
+            std::memcpy(key.data()+offset,bytes[k].ptr()+i*stride[k],stride[k]);offset+=stride[k];
+        }
+        auto found=seen.emplace(key,int(unique.size()));
+        if (found.second) unique.push_back(i);
+        indices[i]=found.first->second;
+    }
+    // Positions alone already repay the index buffer, on every renderer.
+    if ((count-int(unique.size()))*12<=2*count) return {};
+    Array result;result.resize(13);
+    for (int slot=0;slot<12;++slot) if (stride[slot]) result[slot]=copy(arrays[slot],unique,1);
+    result[12]=corners;
+    return result;
+}
+// Equal encoded vertices must have identical uncompressed positions and UVs.
+// When these coincide, certify a separation greater than two quantization
+// steps in a stored normal or colour channel. Ambiguous tiles use the GPU
+// format packer, including any generated tangent data, as before.
+inline bool upload_is_packed(const Array &arrays) {
+    if (arrays.size()!=13 || arrays[0].get_type()!=Variant::PACKED_VECTOR3_ARRAY) return false;
+    PackedVector3Array positions=arrays[0], normals=arrays[1];
+    PackedColorArray colors=arrays[3];
+    PackedVector2Array uv=arrays[4],uv2=arrays[5];
+    const int count=positions.size();
+    if (!count || count>16384) return false;
+    for (int n:{int(normals.size()),int(colors.size()),int(uv.size()),int(uv2.size())})
+        if (n!=0 && n!=count) return false;
+    std::unordered_map<std::string,std::vector<int>> groups;
+    groups.reserve(count);
+    std::string key(12+(uv.is_empty()?0:8)+(uv2.is_empty()?0:8),'\0');
+    for (int i=0;i<count;++i) {
+        std::memcpy(key.data(),positions.ptr()+i,12);
+        if (!uv.is_empty()) std::memcpy(key.data()+12,uv.ptr()+i,8);
+        if (!uv2.is_empty()) std::memcpy(key.data()+key.size()-8,uv2.ptr()+i,8);
+        auto &group=groups[key];
+        for (int other:group) {
+            if (!normals.is_empty() && normals[i].is_normalized() && normals[other].is_normalized()) {
+                const Vector2 delta=(normals[i].octahedron_encode()-normals[other].octahedron_encode()).abs();
+                if (std::max(delta.x,delta.y)>2.0/65535.0) continue;
+            }
+            if (!colors.is_empty()) {
+                float distance=0;
+                for (int c=0;c<4;++c) distance=std::max(distance,std::abs(
+                    std::clamp(colors[i][c],0.0f,1.0f)-std::clamp(colors[other][c],0.0f,1.0f)));
+                if (distance>2.0/255.0) continue;
+            }
+            return false;
+        }
+        group.push_back(i);
+    }
+    return true;
+}
 }

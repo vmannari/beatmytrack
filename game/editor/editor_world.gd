@@ -188,7 +188,7 @@ func show_track(data: NativeTrack) -> void:
 	if is_node_ready() and not _building:
 		if reuse:
 			track.editor_roads = {}
-			visual.refresh_editor_road_masks(track)
+			visual.refresh_editor_road_masks(track,_visual_track)
 			if _visual_track.metadata.get("creator_document",{}).get("objects",[]) != track.metadata.get("creator_document",{}).get("objects",[]) or _visual_track.metadata.get("scenery_objects",[]) != track.metadata.get("scenery_objects",[]):
 				var target: NativeTrack = track
 				_building = true
@@ -206,7 +206,7 @@ func show_track(data: NativeTrack) -> void:
 			_build_track()
 
 
-func preview_objects(document: Dictionary) -> void:
+func preview_objects(document: Dictionary, compiling: bool = false) -> void:
 	if visual == null or track == null: return
 	var fixed: Array = document.get("objects",[]).filter(func(object: Dictionary) -> bool: return object.kind not in ["tyre_stack","tyre_wall"])
 	var previous: Array = track.metadata.get("creator_document",{}).get("objects",[]).filter(func(object: Dictionary) -> bool: return object.kind not in ["tyre_stack","tyre_wall"])
@@ -216,13 +216,17 @@ func preview_objects(document: Dictionary) -> void:
 	# Input records the edit immediately. Even an immediate tap after choosing
 	# a cold prop cannot synchronously build its first mesh in that handler.
 	if not immediate:
-		await get_tree().process_frame
-		if not is_inside_tree() or generation != _object_generation: return
+		var deadline: int = Time.get_ticks_msec() + (100 if compiling else 0)
+		while true:
+			await get_tree().process_frame
+			if not is_inside_tree() or generation != _object_generation: return
+			if Time.get_ticks_msec() >= deadline: break
 		while _prop_job != null:
 			await get_tree().process_frame
 			if not is_inside_tree() or generation != _object_generation: return
 	# Render the new props immediately; collision/scenery compilation follows.
 	var props := NativeTrack.new()
+	props.editor_ground_key = track.editor_ground_key
 	props.metadata = {"creator_document":document,"scenery_objects":track.metadata.get("scenery_objects",[])}
 	props.tyre_origins = LooseTyres.positions(document)
 	await visual.refresh_editor_objects(props,false,not immediate)
@@ -267,9 +271,10 @@ func _build_track() -> void:
 		if not is_inside_tree(): return
 		_building = false
 		visual.build_current = Callable()
+		# A newer edit can arrive while scenery finishes after the geometry swap.
+		if updated: _visual_track = target
 		if track != target: _build_track(); return
 		if updated:
-			_visual_track = target
 			_mark_presented()
 			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 			return
@@ -285,6 +290,7 @@ func _build_track() -> void:
 		trim_cache()
 		candidate = NativeTrackVisual.new()
 		candidate.editor_preview = true
+		candidate.editor_entry_covered = not _initial_preparation_done
 		# Active road nodes already own their meshes. Do not duplicate that
 		# ownership in the race GPU LRU and evict reusable CPU piece work.
 		candidate.cache_road_meshes = false
@@ -308,20 +314,28 @@ func _build_track() -> void:
 			if visual != null:
 				for child: Node in visual.find_children("*","MeshInstance3D",true,false):
 					if child.mesh != null and child.mesh.has_meta("editor_section_key"): candidate.reusable_road_meshes[child.mesh.get_meta("editor_section_key")] = child.mesh
+			# Track and editor share material programs. The bank validates its
+			# source and renderer and specializes missing variants on demand.
+			SurfaceShaderVariants.use_race_programs()
 			await candidate.build(target,bridge,true)
 			candidate.reusable_road_meshes.clear()
 			if not _initial_preparation_done and track == target:
 				preparing_materials = true
+				# Draw the actual camera, shadows and MSAA under the loading cover
+				# while the material viewport submits its off-camera combinations.
+				var graphical: bool = DisplayServer.get_name() != "headless"
+				var submitted_at: int = Engine.get_frames_drawn()
+				if graphical:
+					candidate.show()
+					viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 				var draw_started: int = Time.get_ticks_usec()
 				materials_warmed += await preload("res://editor/material_preparation.gd").draw(self,viewport,candidate) if DisplayServer.get_name() != "headless" else 0
 				if not is_inside_tree(): return
 				preparation_metrics["pipeline_draw_ms"] = (Time.get_ticks_usec()-draw_started)/1000.0
 				preparing_materials = false
-				if DisplayServer.get_name() != "headless" and track == target:
-					# Submit the actual editor view too: fog, sky, shadows, vertex
-					# formats and MSAA must match before the first input is accepted.
-					candidate.show(); viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-					for frame: int in range(2):
+				if graphical:
+					var required_draws: int = 1 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 2
+					while track == target and Engine.get_frames_drawn()-submitted_at < required_draws:
 						await RenderingServer.frame_post_draw
 						if not is_inside_tree(): return
 					candidate.hide(); viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -348,6 +362,7 @@ func _build_track() -> void:
 			visual_cache_bytes -= int(expired.bytes)
 			expired.visual.queue_free()
 	candidate.build_current = Callable()
+	candidate.editor_entry_covered = false
 	preparation_metrics["build"] = candidate.build_costs.duplicate(true)
 	visual = candidate
 	visual.visible = true
@@ -368,7 +383,7 @@ func _apply_theme(theme: String, force: bool = false) -> void:
 	if _applied_theme == normalized and not force: return
 	theme_id = normalized; _applied_theme = normalized
 	var palette: Array[Color] = TrackTheme.palette(theme_id)
-	TrackTheme.apply_lighting(theme_id,environment,sunlight)
+	preload("res://presentation/circuit_lighting.gd").apply(theme_id,environment,sunlight)
 	if theme_id == "night_city" and not race_lighting_preview:
 		environment.ambient_light_color = Color("bac8ce")
 		environment.ambient_light_energy = 0.48

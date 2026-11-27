@@ -1,7 +1,7 @@
 class_name SurfaceShaderVariants
 extends RefCounted
 ## Fixed visual-material flags become constants; samples and lighting stay intact.
-const FLAGS: Array[String] = ["hybrid_grass","desert_dunes","winter_snow","packed_sand","icy_road","wet_road","industrial_ground","industrial_asphalt"]
+const FLAGS: Array[String] = ["hybrid_grass","desert_dunes","winter_snow","packed_sand","icy_road","wet_road","industrial_ground","industrial_asphalt","grass_runoff"]
 const MATERIAL_FLAGS: Array[String] = ["gravel","grass_shoulder","grass","kerb","asphalt_surface","edge_fringe","road_marking","winter_width_data","winter_bridge_width_data","desert_bridge_width_data","smooth_road_bank","terrain_high_present","terrain_packed","terrain_uniform_enabled","terrain_region_low","raised_road_edge","piece_materials","bridge_material_blend"]
 const INCLUDES: Dictionary = {
 	"res://track/night_ground.gdshaderinc":preload("res://track/night_ground.gdshaderinc"),
@@ -159,8 +159,8 @@ static func specialize(material: ShaderMaterial, use_prepared: bool = true, fold
 		inactive.append_array(["snow_albedo","ice_albedo","ice_finish","wind_surface_flow"])
 		if compatibility and not (material.get_shader_parameter("industrial_ground") == true) and not (material.get_shader_parameter("industrial_asphalt") == true): inactive.append("snow_road_sources")
 	if not (material.get_shader_parameter("desert_dunes") == true) and not (material.get_shader_parameter("packed_sand") == true):
-		inactive.append_array(["desert_road_albedo","dune_factors","dune_albedo"])
-		if not (material.get_shader_parameter("grass_shoulder") == true): inactive.append("desert_apron")
+		inactive.append_array(["desert_road_albedo","dune_factors","dune_albedo","desert_apron"])
+	if not (material.get_shader_parameter("grass_runoff") == true): inactive.append("grass_runoff_albedo")
 	if not (material.get_shader_parameter("hybrid_grass") == true):
 		inactive.append_array(["grass_albedo","grass_macro_mask","grass_normal"])
 	for sampler: String in inactive:

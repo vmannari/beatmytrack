@@ -57,6 +57,7 @@ static func restore(document: Dictionary, cache: Dictionary) -> NativeTrack:
 static func remember(document: Dictionary, track: NativeTrack, cache: Dictionary) -> void:
 	var key: Dictionary = geometry(document)
 	var data: PackedByteArray = var_to_bytes(fields(track))
+	track.set_meta("compiled_snapshot_bytes",data.size())
 	var size: int = data.size()+var_to_bytes(key).size()+256
 	if size > BUDGET: return
 	var entries: Array = cache.get("prepared",[])

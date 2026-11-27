@@ -5,7 +5,7 @@ const MAX_ITEMS: int = 1024
 const MAX_LIGHTS: int = 256 # Legal authored lamps + prop/vehicle lights fit fully.
 const CONTEXTS: int = 4
 
-static func begin(world: Node3D, camera: Camera3D) -> Dictionary:
+static func begin(world: Node3D, camera: Camera3D, geometry_root: Node3D = null) -> Dictionary:
 	var result: Dictionary = {"geometry":[],"lights":[],"nodes":[],"items":0,"truncated":0,"light_limit":false}
 	if world == null or camera == null or DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_method() != "gl_compatibility": return result
 	for node: Node in world.find_children("*", "Light3D", true, false):
@@ -16,7 +16,8 @@ static func begin(world: Node3D, camera: Camera3D) -> Dictionary:
 			result.lights.clear()
 			return result
 		result.lights.append({"node":node,"visible":node.visible})
-	for node: Node in world.find_children("*", "GeometryInstance3D", true, false):
+	var receivers: Node3D = geometry_root if geometry_root != null else world
+	for node: Node in receivers.find_children("*", "GeometryInstance3D", true, false):
 		if not node.is_visible_in_tree(): continue
 		if result.geometry.size() == MAX_ITEMS:
 			result.truncated += 1

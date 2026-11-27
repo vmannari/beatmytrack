@@ -20,6 +20,7 @@ func run() -> void:
 	_shape_dimensions()
 	_attachment_pivots()
 	_curvature_circuit()
+	_hairpin_squareness()
 	_join_geometry()
 	_geometry()
 	_roadside_visuals()
@@ -519,6 +520,40 @@ func _shape_dimensions() -> void:
 	check(RoadPieces.validate(bend).is_empty(),"height persists as a valid road dimension")
 	bend.height = -1
 	check(not RoadPieces.validate(bend).is_empty(),"invalid S height is rejected")
+
+
+func _hairpin_squareness() -> void:
+	const LegacyRoadPieces = preload("res://tests/fixtures/road_pieces_before_performance.gd")
+	for flipped: bool in [false,true]:
+		var legacy: Dictionary = RoadPieces.create("hairpin",Vector2.ZERO)
+		legacy.erase("curvature")
+		legacy.flip = flipped
+		legacy.length = 6.0
+		var piece: Dictionary = legacy.duplicate(true)
+		piece.curvature = 0.0
+		var round_samples: PackedVector2Array = LegacyRoadPieces.samples(legacy)
+		check(RoadPieces.samples(legacy) == round_samples and RoadPieces.samples(piece) == round_samples,"missing and explicit zero preserve every legacy hairpin sample")
+		var previous_corner: float = float(piece.radius)
+		for amount: float in [0.5,1.0]:
+			piece.curvature = amount
+			var samples: PackedVector2Array = RoadPieces.samples(piece)
+			var corner: float = RoadPieces.hairpin_corner_radius(piece)
+			check(RoadPieces.validate(piece).is_empty() and corner < previous_corner,"squareness progressively tightens the hairpin corners")
+			check(RoadPieces.end_pose(piece) == RoadPieces.end_pose(legacy) and samples[0] == round_samples[0] and samples[-1] == round_samples[-1],"both hairpin joins stay fixed")
+			var cap_segments: int = 0
+			for i: int in range(1,samples.size()):
+				if is_equal_approx(samples[i].x,float(piece.length)+corner) and is_equal_approx(samples[i-1].x,samples[i].x):
+					cap_segments += 1
+			check(cap_segments >= 2,"squared hairpin has a flat cap between its rounded corners")
+			var outline: PackedVector2Array = RoadPieces.section_outline([piece],0)
+			check(not Geometry2D.triangulate_polygon(outline).is_empty(),"squared hairpin road outline triangulates")
+			previous_corner = corner
+		var doc: Dictionary = TrackDocument.create_blank()
+		doc.pieces = [piece]
+		var restored: Dictionary = JSON.parse_string(JSON.stringify(doc))
+		check(TrackDocument.validate(restored,false).is_empty() and RoadPieces.samples(restored.pieces[0]) == RoadPieces.samples(piece),"hairpin shape survives a track JSON round trip")
+		piece.curvature = 1.01
+		check(not RoadPieces.validate(piece).is_empty(),"hairpin rejects out-of-range squareness")
 
 
 func _curvature_circuit() -> void:

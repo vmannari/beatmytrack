@@ -132,12 +132,26 @@ struct Relief {
 #include "checkpoint_geometry.hpp"
 #include "asphalt_sides.hpp"
 #include "road_queries.hpp"
+#include "editor_raster.hpp"
 
 class BmtTrackGeometry : public RefCounted {
     GDCLASS(BmtTrackGeometry,RefCounted)
     checkpoint_geometry::Route checkpoint_route;
 protected:
     static void _bind_methods() {
+        ClassDB::bind_method(D_METHOD("surface_runs","cells","size"),&BmtTrackGeometry::surface_runs);
+        ClassDB::bind_method(D_METHOD("sand_bank_profile","noise","anchor","normal"),&BmtTrackGeometry::sand_bank_profile);
+        ClassDB::bind_method(D_METHOD("sand_bank_band","tool","first","second","normal_a","normal_b"),&BmtTrackGeometry::sand_bank_band);
+        ClassDB::bind_method(D_METHOD("editor_upload_is_packed","arrays"),&BmtTrackGeometry::editor_upload_is_packed);
+        ClassDB::bind_method(D_METHOD("editor_exclusion_pixels","blocked"),&BmtTrackGeometry::editor_exclusion_pixels);
+        ClassDB::bind_method(D_METHOD("editor_road_cells","cells"),&BmtTrackGeometry::editor_road_cells);
+        ClassDB::bind_method(D_METHOD("index_editor_upload","arrays"),&BmtTrackGeometry::index_editor_upload);
+        ClassDB::bind_method(D_METHOD("pack_indexed_tile","surface","position_stride","normal_stride","attribute_stride"),&BmtTrackGeometry::pack_indexed_tile);
+        ClassDB::bind_method(D_METHOD("editor_cover_sites","cells","deck","size","extent","spacing","desert","objects"),&BmtTrackGeometry::editor_cover_sites);
+        ClassDB::bind_method(D_METHOD("terrain_masks","cells","size","low_channels","regions"),&BmtTrackGeometry::terrain_masks);
+        ClassDB::bind_method(D_METHOD("desert_field","cells","deck","size","spacing","extent","depth"),&BmtTrackGeometry::desert_field);
+        ClassDB::bind_method(D_METHOD("editor_verge_samples","edges","tiles","geometry","cancelled"),&BmtTrackGeometry::editor_verge_samples);
+        ClassDB::bind_method(D_METHOD("editor_verge","tool","points","uvs","cancelled"),&BmtTrackGeometry::editor_verge);
         ClassDB::bind_method(D_METHOD("relief","streams","terrain","transform","refine","cancelled"),&BmtTrackGeometry::relief);
         ClassDB::bind_method(D_METHOD("algorithm_version"),&BmtTrackGeometry::algorithm_version);
         ClassDB::bind_method(D_METHOD("road_algorithm_version"),&BmtTrackGeometry::road_algorithm_version);
@@ -171,6 +185,14 @@ protected:
         ClassDB::bind_method(D_METHOD("road_polygon","polygon","points","settings","blend","theme","height","geometry","tool","cancelled"),&BmtTrackGeometry::road_polygon);
     }
 public:
+    Array surface_runs(const PackedInt32Array &cells,Vector2i size) const { return editor_raster::runs(cells,size); }
+    PackedVector3Array sand_bank_profile(Object *noise,Vector2 anchor,Vector2 normal) const { return editor_raster::bank_profile(noise,anchor,normal); }
+    bool sand_bank_band(Object *tool,const PackedVector3Array &first,const PackedVector3Array &second,Vector2 a,Vector2 b) const { return editor_raster::bank_band(tool,first,second,a,b); }
+    Dictionary editor_cover_sites(const PackedInt32Array &cells,const PackedInt32Array &deck,Vector2i size,Vector2 extent,double spacing,bool desert,const PackedVector2Array &objects) const { return editor_raster::cover_sites(cells,deck,size,extent,spacing,desert,objects); }
+    Dictionary terrain_masks(const PackedInt32Array &cells,Vector2i size,const PackedInt32Array &channels,bool regions) const { return editor_raster::masks(cells,size,channels,regions); }
+    Dictionary desert_field(const PackedInt32Array &cells,const PackedInt32Array &deck,Vector2i size,double spacing,Vector2 extent,double depth) const { return editor_raster::desert_field(cells,deck,size,spacing,extent,depth); }
+    Dictionary editor_verge_samples(const PackedVector2Array &edges,const Dictionary &tiles,Object *geometry,const Callable &cancelled) const { return editor_raster::verge_samples(edges,tiles,geometry,cancelled); }
+    int editor_verge(Object *tool,const PackedVector2Array &points,const PackedVector2Array &uvs,const Callable &cancelled) const { return editor_raster::verge(tool,points,uvs,cancelled); }
     int64_t algorithm_version() const { return 1; }
     int64_t road_algorithm_version() const { return 1; }
     int64_t road_queries_algorithm_version() const { return 1; }
@@ -243,7 +265,27 @@ public:
     Array road_finish(const Array &arrays,const Dictionary &flags,const Callable &cancelled) const { return road_geometry::finish(arrays,flags,cancelled); }
     Array road_unpack(const Array &arrays,bool normals) const { return road_geometry::unpack(arrays,normals); }
     Array editor_split(const Array &arrays,double tile_size) const {return editor_streams::split(arrays,tile_size);}
+    bool editor_upload_is_packed(const Array &arrays) const { return editor_streams::upload_is_packed(arrays); }
+    PackedByteArray editor_exclusion_pixels(const PackedByteArray &blocked) const {
+        PackedByteArray pixels;pixels.resize(blocked.size());
+        uint8_t *out=pixels.ptrw();const uint8_t *source=blocked.ptr();
+        for (int64_t i=0;i<blocked.size();++i) out[i]=source[i]?255:0;
+        return pixels;
+    }
+    PackedByteArray editor_road_cells(const PackedInt32Array &cells) const {
+        PackedByteArray mask;mask.resize(cells.size());
+        uint8_t *values=mask.ptrw();const int32_t *input=cells.ptr();
+        for (int64_t i=0;i<cells.size();++i) values[i]=input[i]==0;
+        return mask;
+    }
+    Array index_editor_upload(const Array &arrays) const { return editor_streams::index_upload(arrays); }
     Dictionary pack_road_vertices(const Dictionary &surface,int64_t position_stride,int64_t normal_stride,int64_t attribute_stride) const {
+        return pack_tile(surface,position_stride,normal_stride,attribute_stride,false);
+    }
+    Dictionary pack_indexed_tile(const Dictionary &surface,int64_t position_stride,int64_t normal_stride,int64_t attribute_stride) const {
+        return pack_tile(surface,position_stride,normal_stride,attribute_stride,true);
+    }
+    Dictionary pack_tile(const Dictionary &surface,int64_t position_stride,int64_t normal_stride,int64_t attribute_stride,bool already_indexed) const {
         // Only bounded, unindexed road tiles enter this path. Identity is the
         // complete encoded vertex, including the original packed normal bits.
         const int64_t count=surface.get("vertex_count",0);
@@ -253,26 +295,31 @@ public:
         Array lods=surface.get("lods",Array());
         if (count<32 || count>16384 || position_stride<=0 || normal_stride<0 || attribute_stride<0 || position_stride>128 || normal_stride>128 || attribute_stride>128 ||
             vertices.size()!=count*(position_stride+normal_stride) || attributes.size()!=count*attribute_stride ||
-            !indices.is_empty() || int64_t(surface.get("index_count",0))!=0 || !lods.is_empty()) return {};
+            !lods.is_empty()) return {};
+        const int64_t original_corners=surface.get("index_count",0);
+        if (already_indexed ? (original_corners<=0 || indices.size()!=original_corners*2) : (original_corners!=0 || !indices.is_empty())) return {};
+        const int64_t corner_count=already_indexed?original_corners:count;
         const uint8_t *vertex_bytes=vertices.ptr(),*attribute_bytes=attributes.ptr();
         std::unordered_map<std::string,uint16_t> seen;
         seen.reserve(count);
         std::vector<int> unique;
         PackedByteArray corners;
-        corners.resize(count*2);
+        corners.resize(corner_count*2);
         uint8_t *index_bytes=corners.ptrw();
         std::string key(position_stride+normal_stride+attribute_stride,'\0');
-        for (int i=0;i<count;++i) {
+        for (int64_t corner=0;corner<corner_count;++corner) {
+            const int i=already_indexed?(indices.ptr()[2*corner]|int(indices.ptr()[2*corner+1])<<8):int(corner);
+            if (i>=count) return {};
             std::memcpy(key.data(),vertex_bytes+i*position_stride,position_stride);
             if (normal_stride) std::memcpy(key.data()+position_stride,vertex_bytes+count*position_stride+i*normal_stride,normal_stride);
             if (attribute_stride) std::memcpy(key.data()+position_stride+normal_stride,attribute_bytes+i*attribute_stride,attribute_stride);
             auto entry=seen.emplace(key,uint16_t(unique.size()));
             if (entry.second) unique.push_back(i);
             const uint16_t index=entry.first->second;
-            index_bytes[i*2]=uint8_t(index); index_bytes[i*2+1]=uint8_t(index>>8);
+            index_bytes[corner*2]=uint8_t(index); index_bytes[corner*2+1]=uint8_t(index>>8);
         }
         const int64_t unique_count=int64_t(unique.size());
-        if ((count-unique_count)*(position_stride+normal_stride+attribute_stride)<=corners.size()) return {};
+        if ((count-unique_count)*(position_stride+normal_stride+attribute_stride)<=corners.size()-indices.size()) return already_indexed?surface:Dictionary();
         PackedByteArray packed_vertices,packed_attributes;
         packed_vertices.resize(unique_count*(position_stride+normal_stride)); packed_attributes.resize(unique_count*attribute_stride);
         uint8_t *packed_vertex_bytes=packed_vertices.ptrw(),*packed_attribute_bytes=packed_attributes.ptrw();
@@ -285,7 +332,7 @@ public:
         Dictionary packet=surface.duplicate();
         packet["vertex_count"]=unique_count; packet["vertex_data"]=packed_vertices;
         if (attribute_stride) packet["attribute_data"]=packed_attributes;
-        packet["index_count"]=count; packet["index_data"]=corners;
+        packet["index_count"]=corner_count; packet["index_data"]=corners;
         packet["format"]=int64_t(surface["format"])|(int64_t(1)<<INDEX);
         return packet;
     }

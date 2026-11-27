@@ -38,6 +38,8 @@ static func prepare(visual: Node3D, track: NativeTrack, index: int, ctx: Diction
 		for y: int in range(maxi(0,first.y),mini(track.grid_height,last.y+1)):
 			for x: int in range(maxi(0,first.x),mini(track.grid_width,last.x+1)): cells.append(1 if track.cells[y*track.grid_width+x] == 0 else 0)
 	var key: String = "piece/"+SECTIONS.digest([preload("res://track/track_visual_identity.gd").VERSION,visual.theme_id,piece,geometry,joins,neighbours,ctx.phases.get(index,{}),ctx.raised,track.metadata.creator_document.get("surface","asphalt"),track.cell_size,cells,nearby_sites,piles])
+	var compact: bool = ctx.grass_verge and ctx.shoulder_mesh.compact_edges
+	if compact: key += "/verge-edges"
 	var cached: Variant = visual.road_sections.read(key)
 	if cached is Dictionary:
 		var chip_capacity: bool = banks.count == int(cached.input_chips) if cached.chip_saturated else banks.count+int(cached.chips) <= banks.CHIP_LIMIT
@@ -46,6 +48,7 @@ static func prepare(visual: Node3D, track: NativeTrack, index: int, ctx: Diction
 			_replay(ctx,cached,index)
 			return cached.output
 		visual.road_sections.reject(key)
+	var edge_start: int = ctx.shoulder_mesh.edges.size() if compact else 0
 	var starts: Array[int] = [ctx.shoulder_mesh.triangles.size(),ctx.road_union.clipping.triangles.size(),ctx.fringe_mesh.clipping.triangles.size()]
 	var old_count: int = banks.count
 	var old_sections: int = banks.sections
@@ -71,10 +74,11 @@ static func prepare(visual: Node3D, track: NativeTrack, index: int, ctx: Diction
 		for name: String in ["desert_phase","desert_sign","desert_scale","desert_piece_index"]:
 			if settings.has(name): plain[name] = settings[name]
 		fringe_settings.append(plain)
-	visual.road_sections.write(key,{"output":output,"shoulders":ctx.shoulder_mesh.triangles.slice(starts[0]),"union":ctx.road_union.clipping.triangles.slice(starts[1]),"union_points":ctx.road_union.points_by_triangle.slice(starts[1]),"union_settings":union_settings,"fringe":ctx.fringe_mesh.clipping.triangles.slice(starts[2]),"fringe_points":ctx.fringe_mesh.points.slice(starts[2]),"fringe_settings":fringe_settings,"sites":sites,"chips":banks.count-old_count,"bank_sections":banks.sections-old_sections,"piles":added_piles,"input_chips":old_count,"input_piles":old_piles.size(),"chip_saturated":banks.count >= banks.CHIP_LIMIT,"pile_saturated":ctx.winter_piles.size() >= 80})
+	visual.road_sections.write(key,{"output":output,"edges":ctx.shoulder_mesh.edges.slice(edge_start) if compact else PackedVector2Array(),"shoulders":ctx.shoulder_mesh.triangles.slice(starts[0]),"union":ctx.road_union.clipping.triangles.slice(starts[1]),"union_points":ctx.road_union.points_by_triangle.slice(starts[1]),"union_settings":union_settings,"fringe":ctx.fringe_mesh.clipping.triangles.slice(starts[2]),"fringe_points":ctx.fringe_mesh.points.slice(starts[2]),"fringe_settings":fringe_settings,"sites":sites,"chips":banks.count-old_count,"bank_sections":banks.sections-old_sections,"piles":added_piles,"input_chips":old_count,"input_piles":old_piles.size(),"chip_saturated":banks.count >= banks.CHIP_LIMIT,"pile_saturated":ctx.winter_piles.size() >= 80})
 	return output
 
 static func _replay(ctx: Dictionary, cached: Dictionary, index: int) -> void:
+	if ctx.grass_verge and ctx.shoulder_mesh.compact_edges: ctx.shoulder_mesh.edges.append_array(cached.edges)
 	for triangle: Dictionary in cached.shoulders: ctx.shoulder_mesh.append_triangle(triangle)
 	for triangle: Dictionary in cached.union: ctx.road_union.clipping.append_triangle(triangle)
 	ctx.road_union.points_by_triangle.append_array(cached.union_points)

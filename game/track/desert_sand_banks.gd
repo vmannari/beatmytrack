@@ -7,6 +7,10 @@ const CHIP_LIMIT: int = 240
 var sites: Dictionary = {}
 var count: int = 0
 var sections: int = 0
+var _last_anchor: Vector2
+var _last_normal: Vector2
+var _last_profile := PackedVector3Array()
+var _native: RefCounted = preload("res://track/geometry_acceleration.gd").roads()
 static var erosion: FastNoiseLite = make_noise()
 
 static func make_noise() -> FastNoiseLite:
@@ -38,11 +42,26 @@ static func profile(anchor: Vector2, normal: Vector2) -> PackedVector3Array:
 		vertices.append(VisualGeometry.world(anchor+outer*offset)+Vector3.UP*(-0.025+height*PROFILE[i]*worn))
 	return vertices
 
+func _profile_at(anchor: Vector2, normal: Vector2) -> PackedVector3Array:
+	if not _last_profile.is_empty() and _last_anchor == anchor and _last_normal == normal: return _last_profile
+	_last_anchor = anchor
+	_last_normal = normal
+	if _native != null and _native.has_method("sand_bank_profile"):
+		_last_profile = _native.sand_bank_profile(erosion,anchor,normal)
+	else: _last_profile = profile(anchor,normal)
+	return _last_profile
+
 func add_section(tool: SurfaceTool, a: Vector2, b: Vector2, na: Vector2, nb: Vector2, outlines: Array[Dictionary], track: NativeTrack) -> void:
-	var p: PackedVector3Array = profile(a,na)
-	var q: PackedVector3Array = profile(b,nb)
+	var p: PackedVector3Array = _profile_at(a,na)
+	var q: PackedVector3Array = _profile_at(b,nb)
 	for vertex: Vector3 in p+q:
 		if not clear(Vector2(vertex.x,-vertex.z),outlines,track): return
+	if _native == null or not _native.has_method("sand_bank_band") or not _native.sand_bank_band(tool,p,q,na,nb):
+		_emit_band(tool,p,q,na,nb)
+	sections += 1
+	add_chip(tool,(a+b)*0.5,(na+nb).normalized(),outlines,track)
+
+func _emit_band(tool: SurfaceTool, p: PackedVector3Array, q: PackedVector3Array, na: Vector2, nb: Vector2) -> void:
 	for i: int in range(OFFSETS.size()-1):
 		var vertices: Array[Vector3] = [p[i],q[i+1],q[i],p[i],p[i+1],q[i+1]]
 		var band: Array[int] = [i,i+1,i,i,i+1,i+1]
@@ -56,8 +75,6 @@ func add_section(tool: SurfaceTool, a: Vector2, b: Vector2, na: Vector2, nb: Vec
 			tool.set_normal(Vector3.UP if k in [0,OFFSETS.size()-1] else (Vector3.UP-outward*slope).normalized())
 			tool.set_uv(Vector2(-1.0,float(k)/float(OFFSETS.size()-1)))
 			tool.add_vertex(vertices[j])
-	sections += 1
-	add_chip(tool,(a+b)*0.5,(na+nb).normalized(),outlines,track)
 
 static func clear(point: Vector2, outlines: Array[Dictionary], track: NativeTrack) -> bool:
 	if track.cell_at(point) == 0: return false

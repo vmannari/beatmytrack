@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fitted snow caps and eave ice, baked into the existing opaque draw.
 ## Existing WinterScenery nature and Winter craft keep their own authored snow.
-const KINDS: Array[String] = ["pebbles","cliff","log","barrier","cone","chevron","braking_board","flag","light","gantry","shed","hut"]
+const KINDS: Array[String] = ["log","barrier","cone","chevron","braking_board","flag","light","gantry","shed","hut"]
 const SNOW := Color("e1eaf0")
 const SHADE := Color("afc6d8")
 
@@ -16,7 +16,6 @@ static func apply(source: ArrayMesh, kind: String, length: float = -1.0) -> Arra
 	var snow := SurfaceTool.new(); snow.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var span: float = length if length >= 0 else 6.0
 	match kind:
-		"pebbles", "cliff": _stone_caps(snow,source,0.018 if kind == "pebbles" else 0.085,0.025 if kind == "pebbles" else 2.9)
 		"log": _sheet(snow,Vector3(0,0.40,0),3.88,0.64,0.07,2)
 		"barrier": _sheet(snow,Vector3(0,0.944,0),span,0.37,0.065)
 		"cone":
@@ -78,24 +77,3 @@ static func _sheet(tool: SurfaceTool, center: Vector3, width: float, depth: floa
 
 static func _edge(tool: SurfaceTool, a: Vector3, b: Vector3, thickness: float) -> void:
 	PropGeometry.face(tool,[a,b,b-Vector3.UP*thickness,a-Vector3.UP*thickness],SHADE)
-
-static func _stone_caps(tool: SurfaceTool, source: ArrayMesh, thickness: float, minimum: float) -> void:
-	var arrays: Array = source.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var edges: Dictionary = {}
-	# These source models are unindexed; each cap remains on its original facet.
-	for i: int in range(0,vertices.size(),3):
-		var normal: Vector3 = (normals[i]+normals[i+1]+normals[i+2])/3.0
-		var center: Vector3 = (vertices[i]+vertices[i+1]+vertices[i+2])/3.0
-		if normal.y < 0.45 or center.y < minimum: continue
-		var points: Array[Vector3] = []
-		for j: int in range(3): points.append(vertices[i+j]+Vector3.UP*thickness)
-		PropGeometry.face(tool,points,SNOW.darkened(0.016*(i%3)),Vector3.UP)
-		for j: int in range(3):
-			var edge: Array = [points[j],points[(j+1)%3]]
-			var reverse: Array = [edge[1],edge[0]]
-			if edges.has(reverse): edges.erase(reverse)
-			else: edges[edge] = true
-	# Only the exposed rim needs thickness; internal facet edges share the cap.
-	for edge: Array in edges: _edge(tool,edge[0],edge[1],thickness)

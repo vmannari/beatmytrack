@@ -20,39 +20,25 @@ static func append(tool: SurfaceTool, kit: Node, kind: String, center: Vector3, 
 	match kind:
 		"firefly_bush": _bush(local,kit)
 		"burning_barrel": _barrel(local)
-		"burning_car": _burning_car(local,kit)
+		"burning_car": _burning_car(local)
 		"abandoned_warehouse": PropWarehouse.build(local)
 		"lantern_post": _lantern(local)
 		"neon_arrow": _neon(local)
 	PropGeometry.append_transformed(tool,local,center,scale,turn)
 	return true
 
-static func _burning_car(tool: SurfaceTool, kit: Node) -> void:
-	# Retain the original wreck's crushed roofline, missing wheel, bent hood and
-	# fitted chassis details. Open the actual engine bay and roof before burning.
-	var original:=SurfaceTool.new(); original.begin(Mesh.PRIMITIVE_TRIANGLES)
-	PropStructures.append(original,kit,"car_wreck",Vector3.ZERO,1,0,false)
-	var arrays: Array=original.commit_to_arrays()
+static func _burning_car(tool: SurfaceTool) -> void:
+	# The shared wreck is built with open engine and cabin apertures for the flames.
+	var arrays: Array=PropStructures.burning_wreck().surface_get_arrays(0)
 	var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var pigments: PackedColorArray=arrays[Mesh.ARRAY_COLOR]
 	var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-	var indices: PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
-	var count: int=indices.size() if not indices.is_empty() else points.size()
-	for i: int in range(0,count,3):
-		var ids: Array[int]=[]
-		for j: int in range(3): ids.append(indices[i+j] if not indices.is_empty() else i+j)
-		var hood: bool=true; var roof: bool=true
-		for id: int in ids:
-			var p: Vector3=points[id]
-			hood=hood and p.x>=0.979 and absf(p.y-(0.88-(p.x-0.98)*0.08/1.12))<0.002
-			roof=roof and absf(p.y-1.15)<0.002 and p.x>=-0.901 and p.x<=0.101 and absf(p.z)<=0.681
-		if hood or roof: continue
-		for id: int in ids:
-			var p: Vector3=points[id]
-			var heat: float=exp(-Vector2(p.x-1.35,p.z).length_squared()*1.8)
-			var color: Color=pigments[id].lerp(Color("2b2b29"),0.70+0.20*heat)
-			color=color.lerp(Color("68503b"),heat*0.26); color.a=0.0
-			tool.set_color(color); tool.set_normal(normals[id]); tool.set_smooth_group(-1); tool.add_vertex(p)
+	for i: int in range(points.size()):
+		var p: Vector3=points[i]
+		var heat: float=exp(-Vector2(p.x-1.35,p.z).length_squared()*1.8)
+		var color: Color=pigments[i].lerp(Color("2b2b29"),0.70+0.20*heat)
+		color=color.lerp(Color("68503b"),heat*0.26); color.a=0.0
+		tool.set_color(color); tool.set_normal(normals[i]); tool.set_smooth_group(-1); tool.add_vertex(p)
 	# Seats and exposed fuel sit below the opened cabin/engine apertures.
 	for z: float in [-0.34,0.34]:
 		PropGeometry.box(tool,Vector3(-0.25,0.68,z),Vector3(0.50,0.18,0.43),SOOT,0.07)
@@ -63,37 +49,7 @@ static func _burning_car(tool: SurfaceTool, kit: Node) -> void:
 	PropGeometry.beam(tool,Vector3(-0.73,0.91,-0.45),Vector3(-0.12,0.91,0.43),0.016,0.014,WARM.darkened(0.28))
 
 static func _bush(tool: SurfaceTool, _kit: Node) -> void:
-	# Real attached folded foliage and exposed woody branch ends, no alpha cards.
-	for branch: int in range(18):
-		var angle: float=branch*2.39996
-		var tip:=Vector3(cos(angle)*(0.65+(branch%3)*0.09),0.55+(branch%5)*0.14,sin(angle)*(0.65+(branch%3)*0.09))
-		var root:=Vector3(cos(angle)*0.07,0.03,sin(angle)*0.07)
-		var elbow: Vector3=root.lerp(tip,0.44)+Vector3.UP*0.13
-		PropGeometry.tube(tool,root,elbow,0.024,0.015,Color(0.29,0.24,0.16,0),7)
-		PropGeometry.tube(tool,elbow,tip,0.015,0.004,Color(0.34,0.29,0.19,0),7)
-		for leaf: int in range(11):
-			var t: float=0.20+leaf*0.075
-			var p: Vector3=elbow.lerp(tip,(t-0.5)*2.0) if t>0.5 else root.lerp(elbow,t*2.0)
-			var axis:=Vector3(cos(angle+(-0.9 if leaf%2==0 else 0.9)),0.35+0.2*sin(leaf*2.1),sin(angle+(-0.9 if leaf%2==0 else 0.9))).normalized()
-			var side: Vector3=axis.cross(Vector3.UP).normalized()
-			var length: float=0.27+(leaf%3)*0.032
-			var pigment:=Color(0.24+(branch%3)*0.025,0.38+(leaf%3)*0.025,0.25+(branch%4)*0.018,0)
-			_leaf(tool,p,axis,side,length,pigment)
-
-static func _leaf(tool: SurfaceTool, p: Vector3, axis: Vector3, side: Vector3, length: float, pigment: Color) -> void:
-	var widths: Array[float]=[0.0,0.061,0.086,0.071,0.037,0.0]
-	for row: int in range(5):
-		var t: float=row/5.0; var next: float=(row+1)/5.0
-		var a: Vector3=p+axis*length*t+Vector3.UP*sin(t*PI)*0.027
-		var b: Vector3=p+axis*length*next+Vector3.UP*sin(next*PI)*0.027
-		var ar: Vector3=a+Vector3.UP*sin(t*PI)*0.017
-		var br: Vector3=b+Vector3.UP*sin(next*PI)*0.017
-		for sign_value: float in [-1.0,1.0]:
-			var lo: Vector3=a+side*widths[row]*sign_value
-			var hi: Vector3=b+side*widths[row+1]*sign_value
-			if row==0: _surface(tool,[ar,hi,br],pigment,Vector3.UP,1)
-			elif row==4: _surface(tool,[ar,lo,br],pigment,Vector3.UP,1)
-			else: _surface(tool,[ar,lo,hi,br],pigment.darkened(0.09 if sign_value<0 else 0.0),Vector3.UP,1)
+	PropNature.LEAVES.shrub(tool,Color("2e5851"),true)
 
 static func _surface(tool: SurfaceTool, points: Array, color: Color, outward: Vector3, group: int) -> void:
 	tool.set_smooth_group(group); tool.set_color(color)

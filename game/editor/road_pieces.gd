@@ -61,8 +61,10 @@ static func create(kind: String, position: Vector2, heading: float = 0.0, width:
 
 
 static func validate(piece: Variant) -> Array[String]:
-	if not piece is Dictionary or piece.size() != KEYS.size() + (1 if piece.has("angle") else 0) + (1 if piece.has("height") else 0) + (1 if piece.has("curvature") else 0) + (1 if piece.has("narrow_width") else 0) + (1 if piece.has("spline_points") else 0) + (1 if piece.has("point_widths") else 0) + (1 if piece.has("surface") else 0) or not piece.has_all(KEYS):
+	if not piece is Dictionary or piece.size() != KEYS.size() + (1 if piece.has("angle") else 0) + (1 if piece.has("height") else 0) + (1 if piece.has("curvature") else 0) + (1 if piece.has("narrow_width") else 0) + (1 if piece.has("spline_points") else 0) + (1 if piece.has("point_widths") else 0) + (1 if piece.has("surface") else 0) + (1 if piece.has("bridge_style") else 0) or not piece.has_all(KEYS):
 		return ["Invalid road section."]
+	if piece.has("bridge_style") and (piece.kind != "bridge" or not piece.bridge_style is String or piece.bridge_style not in CATALOG.BRIDGE_STYLES):
+		return ["Choose a built-in style for a bridge section."]
 	if piece.has("surface") and piece.surface not in ["asphalt","gravel"]: return ["Choose asphalt or gravel for the road section."]
 	if piece.kind == "spline":
 		var spline_errors: Array[String] = SplineRoad.validate(piece)
@@ -70,7 +72,12 @@ static func validate(piece: Variant) -> Array[String]:
 	elif piece.has("spline_points") or piece.has("point_widths"): return ["Only spline sections can have interpolation points."]
 	if piece.kind == "taper" and (not piece.has("narrow_width") or not _number(piece.narrow_width) or float(piece.narrow_width) < 6.0 or float(piece.narrow_width) > float(piece.width)): return ["Taper narrow width must be 6 metres or more and no wider than its wide end."]
 	if piece.has("narrow_width") and piece.kind != "taper": return ["Only taper sections can have a narrow width."]
-	if piece.has("curvature") and (piece.kind != "curve" or not _number(piece.curvature) or absf(float(piece.curvature)) > 0.3): return ["Curve curvature must be between -0.3 and 0.3."]
+	if piece.has("curvature"):
+		if piece.kind == "hairpin":
+			if not _number(piece.curvature) or float(piece.curvature) < 0.0 or float(piece.curvature) > 1.0:
+				return ["Hairpin squareness must be between 0% and 100%."]
+		elif piece.kind != "curve" or not _number(piece.curvature) or absf(float(piece.curvature)) > 0.3:
+			return ["Curve curvature must be between -0.3 and 0.3."]
 	if piece.has("angle") and (not _number(piece.angle) or float(piece.angle) < 5 or float(piece.angle) > 270): return ["Curve angle must be 5 to 270 degrees."]
 	if piece.has("height") and (piece.kind != "s_bend" or not _number(piece.height) or float(piece.height) < 2.0 or float(piece.height) > 60.0): return ["S-bend height must be 2 to 60 metres."]
 	if piece.kind not in KINDS: return ["Choose a built-in road section."]
@@ -108,7 +115,20 @@ static func samples(piece: Dictionary) -> PackedVector2Array:
 			var turn: float = deg_to_rad(float(piece.get("angle",90.0)))*fraction
 			local[i] += Vector2(sin(turn),-side*cos(turn))*amount*pow(sin(PI*fraction),2)
 	elif piece.kind == "hairpin":
-		_arc(local,radius,PI*side,0.0)
+		var corner: float = hairpin_corner_radius(piece)
+		if corner == radius:
+			# Keep the original samples for existing tracks and the 0% setting.
+			_arc(local,radius,PI*side,0.0)
+		else:
+			var quarter_turn: float = PI*0.5*side
+			_arc(local,corner,quarter_turn,0.0)
+			var cap_length: float = 2.0*(radius-corner)
+			var cap_steps: int = ceili(cap_length/0.75)
+			var cap_start: Vector2 = local[-1]
+			for i: int in range(1,cap_steps+1):
+				local.append(cap_start+Vector2(0.0,side*cap_length*i/cap_steps))
+			_arc(local,corner,quarter_turn,quarter_turn)
+			local[-1] = Vector2(length,side*2.0*radius)
 		for i: int in range(1,count+1):
 			if length > 0.0: local.append(Vector2(length*(1.0-float(i)/count),side*2.0*radius))
 	elif piece.kind == "s_bend":
@@ -133,6 +153,17 @@ static func curve_bulge_scale(piece: Dictionary) -> float:
 	# Shallow bends get a smaller range, avoiding a large bulge on a tiny arc.
 	return float(piece.radius)*pow(minf(1.0,float(piece.get("angle",90.0))/90.0),2)
 
+static func hairpin_corner_cut(piece: Dictionary) -> float:
+	var radius: float = float(piece.radius)
+	# Leave room for the inner road edge. Some older bends already use all of it.
+	return clampf(radius-float(piece.width)*0.5-0.25,0.0,radius*0.65)
+
+static func hairpin_corner_radius(piece: Dictionary) -> float:
+	return float(piece.radius)-float(piece.get("curvature",0.0))*hairpin_corner_cut(piece)
+
+
+static func s_bend_span(piece: Dictionary) -> float:
+	return 2.0*S_END_LENGTH+2.0*float(piece.radius)*sin(PI*0.25)
 
 static func height(piece: Dictionary) -> float:
 	return float(piece.get("height",2.0*float(piece.radius)*(1.0-cos(PI*0.25))))
@@ -157,7 +188,7 @@ static func end_pose(piece: Dictionary) -> Dictionary:
 	var local := Vector2(0.0 if piece.kind == "curve" else float(piece.length),0.0)
 	if piece.kind == "curve": local += Vector2(radius*sin(deg_to_rad(turn)),side*radius*(1.0-cos(deg_to_rad(turn))))
 	elif piece.kind == "hairpin": local = Vector2(0.0,side*2.0*radius)
-	elif piece.kind == "s_bend": local = Vector2(2.0*S_END_LENGTH+2.0*radius*sin(PI*0.25),side*height(piece))
+	elif piece.kind == "s_bend": local = Vector2(s_bend_span(piece),side*height(piece))
 	elif piece.kind == "taper": local.y = (float(piece.width)-float(piece.narrow_width))*0.5*(-1.0 if piece.flip else 1.0)
 	var origin := Vector2(float(piece.position[0]),float(piece.position[1]))
 	return {"position":origin+local.rotated(deg_to_rad(float(piece.heading))), "heading":fposmod(float(piece.heading)+turn*side,360.0)}
@@ -365,8 +396,8 @@ static func connected_route(pieces: Array) -> Dictionary:
 	return {"ok":true,"points":points,"widths":widths,"errors":[]}
 
 
-static func route_from_pieces(document: Dictionary) -> Dictionary:
-	var route: Dictionary = connected_route(document.pieces)
+static func route_from_pieces(document: Dictionary, route: Dictionary = {}) -> Dictionary:
+	if route.is_empty(): route = connected_route(document.pieces)
 	if not route.ok: return {"ok":false,"document":document.duplicate(true),"errors":route.errors}
 	var doc: Dictionary = document.duplicate(true)
 	var points: PackedVector2Array = route.points

@@ -123,7 +123,7 @@ func editor() -> void:
 	app.online.client.configure("")
 	for theme: String in ["pine","storm"]:
 		app.document = circuit(theme); app.editor_view = {}
-		app._show_screen("create")
+		await app._show_screen("create")
 		await settle()
 		app._editor_category("road"); app.canvas.selected_piece = 0; app._build_editor_tools()
 		var button: Button = app.editor_context.get_node("RoadMaterial_gravel")

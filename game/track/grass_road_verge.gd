@@ -13,6 +13,22 @@ var _points := PackedVector2Array()
 var _across := PackedFloat32Array()
 var _heights := PackedFloat32Array()
 
+# Reduced planning roads store four border vectors per edge until clipping.
+var compact_edges: bool = false
+var edges := PackedVector2Array()
+var target_tiles: Dictionary = {}
+
+func emit(tool: SurfaceTool, yield_step: Callable = Callable(), cancelled: Callable = Callable()) -> int:
+	if compact_edges and not edges.is_empty():
+		var native: RefCounted = preload("res://track/geometry_acceleration.gd").roads()
+		if native != null and native.has_method("editor_verge_samples"):
+			var collected: Dictionary = native.editor_verge_samples(edges,target_tiles,Geometry2D,cancelled)
+			if collected.has("points"): return emit_collected(tool,collected.points,collected.uv,cancelled)
+			if cancelled.is_valid() and cancelled.call(): return 0
+		for i: int in range(0,edges.size(),4): add_roadside(edges[i],edges[i+1],edges[i+2],edges[i+3])
+		if not target_tiles.is_empty(): preload("res://editor/road_update.gd").subset(self,target_tiles)
+	return await super.emit(tool,yield_step,cancelled)
+
 static func width(point: Vector2) -> float:
 	return ROAD_OFFSET+0.475+0.085*sin(point.x*0.43+point.y*0.19)+0.04*sin(point.y*0.91-point.x*0.57)
 
@@ -62,6 +78,24 @@ func emit_collected(tool: SurfaceTool, points: PackedVector2Array, uvs: PackedVe
 			if i % 128 == 0 and cancelled.is_valid() and cancelled.call(): return 0
 			_emit_vertex(tool,points[i],uvs[i])
 		return points.size()/3
+	if not details_enabled:
+		var native: RefCounted = preload("res://track/geometry_acceleration.gd").roads()
+		if native != null and native.has_method("editor_verge"):
+			var count: int = native.editor_verge(tool,points,uvs,cancelled)
+			if count == points.size(): return count/3
+			if count >= 0:
+				for corner: int in range(count-count%3,count): _emit_vertex(tool,points[corner],uvs[corner])
+				return 0
+		var next_check: int = 0 if cancelled.is_valid() else points.size()
+		for i: int in range(0,points.size(),3):
+			if next_check < i+3:
+				if cancelled.call():
+					# Preserve any corners submitted before the cancellation point.
+					for corner: int in range(i,next_check): _emit_vertex(tool,points[corner],uvs[corner])
+					return 0
+				next_check += 128
+			_emit_face(tool,points[i],points[i+1],points[i+2],uvs[i],uvs[i+1],uvs[i+2])
+		return points.size()/3
 	for first: int in range(0,points.size(),3):
 		for i: int in range(first,first+3):
 			if i % 128 == 0 and cancelled.is_valid() and cancelled.call(): return 0
@@ -70,23 +104,29 @@ func emit_collected(tool: SurfaceTool, points: PackedVector2Array, uvs: PackedVe
 	return points.size()/3
 
 func _emit_triangle(tool: SurfaceTool) -> void:
-	var u: Vector2 = _points[1]-_points[0]
-	var v: Vector2 = _points[2]-_points[0]
+	var normal: Vector3 = _emit_face(tool,_points[0],_points[1],_points[2],Vector2(_heights[0],_across[0]),Vector2(_heights[1],_across[1]),Vector2(_heights[2],_across[2]))
+	if normal != Vector3.ZERO and details_enabled and detail_count < MAX_DETAILS: _details(tool,normal)
+	_points.clear(); _across.clear(); _heights.clear()
+
+func _emit_face(tool: SurfaceTool, p: Vector2, q: Vector2, r: Vector2, uv_p: Vector2, uv_q: Vector2, uv_r: Vector2) -> Vector3:
+	var u: Vector2 = q-p
+	var v: Vector2 = r-p
 	# Boolean subtraction leaves repeated vertices or sub-10-micrometre
 	# ribbons at shared borders. Omit these cosmetic slivers before applying
 	# height; the unchanged asphalt solver retains its original triangles.
 	var twice_area: float = absf(float(u.x)*float(v.y)-float(u.y)*float(v.x))
-	var longest: float = maxf(u.length(),maxf(v.length(),(_points[2]-_points[1]).length()))
-	if twice_area <= longest*0.00001:
-		_points.clear(); _across.clear(); _heights.clear(); return
-	var vertices: Array[Vector3] = []
-	for i: int in range(3): vertices.append(VisualGeometry.world(_points[i])+Vector3.UP*_heights[i])
-	var normal: Vector3 = (vertices[2]-vertices[0]).cross(vertices[1]-vertices[0]).normalized()
+	var longest: float = maxf(u.length(),maxf(v.length(),(r-q).length()))
+	if twice_area <= longest*0.00001: return Vector3.ZERO
+	var a: Vector3 = VisualGeometry.world(p)+Vector3.UP*uv_p.x
+	var b: Vector3 = VisualGeometry.world(q)+Vector3.UP*uv_q.x
+	var c: Vector3 = VisualGeometry.world(r)+Vector3.UP*uv_r.x
+	var normal: Vector3 = (c-a).cross(b-a).normalized()
 	if normal.y < 0.0: normal = -normal
-	for i: int in range(3):
-		tool.set_uv(Vector2(0,_across[i])); tool.set_normal(normal); tool.set_color(Color.WHITE); tool.add_vertex(vertices[i])
-	if details_enabled and detail_count < MAX_DETAILS: _details(tool,normal)
-	_points.clear(); _across.clear(); _heights.clear()
+	tool.set_normal(normal); tool.set_color(Color.WHITE)
+	tool.set_uv(Vector2(0,uv_p.y)); tool.add_vertex(a)
+	tool.set_uv(Vector2(0,uv_q.y)); tool.add_vertex(b)
+	tool.set_uv(Vector2(0,uv_r.y)); tool.add_vertex(c)
+	return normal
 
 func _details(tool: SurfaceTool, normal: Vector3) -> void:
 	var bounds := Rect2(_points[0],Vector2.ZERO).expand(_points[1]).expand(_points[2])

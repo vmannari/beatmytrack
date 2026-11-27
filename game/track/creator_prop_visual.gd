@@ -131,111 +131,87 @@ static func _face(tool: SurfaceTool, kit: Node, center: Vector3, scale: float, t
 	else:
 		for index: int in [0,2,1]: tool.add_vertex(vertices[index])
 
-static func _stone(tool: SurfaceTool, kit: Node, center: Vector3, size: Vector3, turn: float, color: Color) -> void:
-	# Three fractured strata and an offset split cap, inside the original footprint.
+static func _stone(tool: SurfaceTool, kit: Node, center: Vector3, size: Vector3, turn: float, color: Color, detail: int = 10) -> void:
+	# One tilted bedding plane divides the weathered foot from the broken top.
+	# Keep the silhouette irregular without adding floating fissure polygons.
 	var rings: Array = []
+	var flat: bool = detail < 10 or size.y < size.x*0.55
 	for row: int in range(3):
 		var ring: Array[Vector3] = []
-		for i: int in range(12):
-			var angle: float = TAU*i/12
-			var radial: float = 0.92+0.08*sin(i*2.31)
-			var reach: float = radial * ([1.0,0.93,0.67][row] + (0.055*sin(i*1.83+row) if row > 0 else 0.0))
-			var y: float = [0.0,0.38,0.81][row] + (0.10*sin(i*1.73+row*0.83) if row > 0 else 0.0)
-			ring.append(Vector3(cos(angle)*reach+row*0.025,y,sin(angle)*reach-row*0.018)*size)
+		for i: int in range(detail):
+			var angle: float = TAU*i/detail
+			var radial: float = 0.93+0.07*cos(i*2.4)+0.022*sin(i*1.7)
+			var reach: float = radial*[1.0,0.92,0.73 if flat else 0.62][row]
+			var lay: float = cos(angle)*0.15+sin(angle)*0.07+0.04*sin(i*2.4)
+			var y: float = 0.0 if row == 0 else [0.0,0.36,0.79][row]+lay
+			ring.append(Vector3(cos(angle)*reach-row*0.046,y,sin(angle)*reach+row*0.024)*size)
 		rings.append(ring)
-	for row: int in range(2):
-		for i: int in range(12):
-			var j: int = (i+1)%12
-			var shade: Color = color.darkened(0.12+0.045*((i+row)%3))
-			var a: Vector3 = rings[row][i]; var b: Vector3 = rings[row][j]
-			var c: Vector3 = rings[row+1][j]; var d: Vector3 = rings[row+1][i]
-			var split: Vector3 = (a+b+c+d)*0.25 + Vector3(cos(i*TAU/12)*0.025,0,sin(i*TAU/12)*0.025)*size
-			_leaf_face(tool,kit,center,1,turn,[a,b,split],shade.darkened(0.03))
-			_leaf_face(tool,kit,center,1,turn,[b,c,split],shade)
-			_leaf_face(tool,kit,center,1,turn,[c,d,split],shade.lightened(0.04))
-			_leaf_face(tool,kit,center,1,turn,[d,a,split],shade)
-			if row == 1 and i in [1,5,9]:
-				var offset := Vector3(cos(i*TAU/12),0,sin(i*TAU/12))*0.004
-				_leaf_face(tool,kit,center,1,turn,[a.lerp(d,0.22)+offset,d+offset,d.lerp(c,0.025)+offset],color.darkened(0.42))
-	for i: int in range(12):
-		var j: int = (i+1)%12
-		var cap := Vector3(-0.08,1.0,0.07)*size
-		_leaf_face(tool,kit,center,1,turn,[rings[2][i],rings[2][j],cap],color.lightened(0.12+(i%3)*0.04))
-	# Short oblique sediment trace sits on one real slope, not a floating decal.
-	for i: int in [2,3,7]:
-		var a: Vector3 = rings[1][i].lerp(rings[2][i],0.23)
-		var b: Vector3 = rings[1][(i+1)%12].lerp(rings[2][(i+1)%12],0.30)
-		var offset := Vector3(cos(i*TAU/12)*0.005,0.003,sin(i*TAU/12)*0.005)
-		_leaf_face(tool,kit,center,1,turn,[a+offset,b+offset,b+offset+Vector3.UP*size.y*0.009,a+offset+Vector3.UP*size.y*0.009],color.lightened(0.10))
+	for i: int in range(detail):
+		var next: int = (i+1)%detail
+		var side_tint: float = 0.03*sin(i*1.89)
+		_leaf_face(tool,kit,center,1,turn,[rings[0][i],rings[0][next],rings[1][next],rings[1][i]],color.darkened(0.22+side_tint))
+		_leaf_face(tool,kit,center,1,turn,[rings[1][i],rings[1][next],rings[2][next],rings[2][i]],color.darkened(0.08+side_tint))
+		_leaf_face(tool,kit,center,1,turn,[rings[2][i],rings[2][next],Vector3(-0.16,1.0,0.11)*size],color.lightened(0.07+side_tint))
 
 static func _cliff(tool: SurfaceTool, kit: Node, center: Vector3, size: Vector3, turn: float, color: Color) -> void:
-	# Continuous rectangular rock wall: exact solid footprint, broken upper ledge.
+	# The ground course follows the solid footprint. Tilt and break the higher
+	# strata across the whole face so the ledges read as one outcrop.
 	var front: Array = []
 	var back: Array = []
-	for row: int in range(6):
-		var f: Array[Vector3] = []
-		var b: Array[Vector3] = []
-		for i: int in range(7):
-			var x: float = -0.5+float(i)/6.0
-			var h: float = [0.0,0.16,0.34,0.53,0.73,0.91][row]+(0.11*sin(i*1.9) if row==5 else 0.045*sin(i*1.9+row*0.8) if row>0 else 0.0)
+	var columns: Array[float] = [-0.50,-0.37,-0.24,-0.05,0.13,0.35,0.50]
+	var crown: Array[float] = [0.74,0.91,0.88,0.96,1.0,0.85,0.68]
+	var layers: Array[float] = [0.0,0.22,0.42,0.55,0.79,1.0]
+	var reach: Array[float] = [0.50,0.47,0.39,0.41,0.29,0.32]
+	for row: int in range(layers.size()):
+		var near_ring: Array[Vector3] = []
+		var far_ring: Array[Vector3] = []
+		for i: int in range(columns.size()):
+			var x: float = columns[i]
+			var depth: float = reach[row]
 			if row > 0:
-				var edge: float = pow(absf(x)*2.0,3.0)
-				h *= 1.0-edge*0.30*float(row)/5.0
-				x *= 1.0-0.12*float(row)/5.0
-			var z: float = 0.5 if row==0 else [0.5,0.46,0.36,0.43,0.29,0.34][row]+0.035*sin(i*2.4)
-			if i>0 and i<6 and row>0: x+=0.025*sin(i*3.2+row*0.8)
-			f.append(Vector3(x,h,-z)*size)
-			b.append(Vector3(x,h+0.015 if row>0 else 0.0,z)*size)
-		front.append(f); back.append(b)
-	for row: int in range(5):
-		for i: int in range(6):
-			var shade: Color = color.darkened(0.13+0.045*sin(i*2.1+row*0.9))
+				x *= 1.0-0.14*layers[row]
+				depth = minf(0.5,depth+0.047*cos(i*2.1)+0.035*sin(i*1.9+row))
+				if i > 0 and i < columns.size()-1:
+					x += 0.031*sin(i*2.9+row*0.9)
+			var y: float = layers[row]*crown[i]
+			if row > 0 and row < layers.size()-1:
+				y += 0.050*sin(i*1.68+row*0.51)+0.018*sin(i*3.7-row*1.1)
+			near_ring.append(Vector3(x,y,-depth)*size)
+			far_ring.append(Vector3(x,y-(0.022 if row > 0 else 0.0),depth)*size)
+		front.append(near_ring)
+		back.append(far_ring)
+	var pigments: Array[Color] = [color.darkened(0.21),color.darkened(0.12),color.darkened(0.16),color.darkened(0.07),color.lightened(0.02)]
+	for row: int in range(layers.size()-1):
+		for i: int in range(columns.size()-1):
+			var shade: Color = pigments[row].darkened(0.045*(1.0+cos(i*2.2)))
 			_leaf_face(tool,kit,center,1,turn,[front[row][i],front[row][i+1],front[row+1][i+1],front[row+1][i]],shade)
-			_leaf_face(tool,kit,center,1,turn,[back[row][i+1],back[row][i],back[row+1][i],back[row+1][i+1]],shade.darkened(0.10))
-		for i: int in [0,6]:
-			var points: Array = [front[row][i],back[row][i],back[row+1][i],front[row+1][i]]
-			if i==0: points.reverse()
-			_leaf_face(tool,kit,center,1,turn,points,color.darkened(0.30))
-	for i: int in range(6):
-		_leaf_face(tool,kit,center,1,turn,[front[5][i],front[5][i+1],back[5][i+1],back[5][i]],color.lightened(0.22))
-	for row: int in [0,2,4]:
-		for i: int in [1,3,5]:
-			for side: int in [-1,1]:
-				var rings: Array = front if side<0 else back
-				var lo: Vector3 = rings[row][i].lerp(rings[row][i+1],0.45)
-				var hi: Vector3 = rings[row+1][i].lerp(rings[row+1][i+1],0.30)
-				var offset := Vector3(0,0,side*0.015)
-				var points: Array = [lo.lerp(hi,0.18)+offset,hi+offset,hi+Vector3(size.x*0.008,0,side*0.015)]
-				if side>0: points.reverse()
-				_leaf_face(tool,kit,center,1,turn,points,color.darkened(0.55))
-	# Narrow, interrupted sediment seams on both faces.
-	for row: int in [2,4]:
-		for i: int in range(6):
-			if (i+row)%4==0: continue
-			for side: int in [-1,1]:
-				var ring: Array = front[row] if side<0 else back[row]
-				var a: Vector3 = ring[i]+Vector3(0,0,side*0.012)
-				var b: Vector3 = ring[i+1]+Vector3(0,0,side*0.012)
-				var points: Array = [a,b,b+Vector3.UP*size.y*0.013,a+Vector3.UP*size.y*0.013]
-				if side>0: points.reverse()
-				_leaf_face(tool,kit,center,1,turn,points,color.darkened(0.47))
+			_leaf_face(tool,kit,center,1,turn,[back[row][i+1],back[row][i],back[row+1][i],back[row+1][i+1]],shade.darkened(0.05))
+		var last: int = columns.size()-1
+		_leaf_face(tool,kit,center,1,turn,[back[row][0],front[row][0],front[row+1][0],back[row+1][0]],pigments[row].darkened(0.14))
+		_leaf_face(tool,kit,center,1,turn,[front[row][last],back[row][last],back[row+1][last],front[row+1][last]],pigments[row].darkened(0.14))
+	var top: int = layers.size()-1
+	for i: int in range(columns.size()-1):
+		_leaf_face(tool,kit,center,1,turn,[front[top][i],front[top][i+1],back[top][i+1],back[top][i]],color.lightened(0.11+0.035*sin(i*1.8)))
 
 static func _crown(tool: SurfaceTool, kit: Node, center: Vector3, size: Vector3, turn: float, color: Color) -> void:
-	# Serrated canopy edge with a single broad light plane and dark underside.
-	# Deliberately no rounded rings or spherical leaf clusters.
+	# A low, asymmetric leaf mass. The serrations belong to the silhouette
+	# and the ridgeline, so it reads clearly even when the crown is small.
 	var rim: Array[Vector3] = []
 	var upper: Array[Vector3] = []
-	for i: int in range(18):
-		var angle: float = TAU*i/18.0
-		var radius: float = (1.0 if i%3 != 1 else 0.77)*(0.91+0.09*sin(i*2.1))
-		rim.append(Vector3(cos(angle)*radius,0.24+0.08*sin(i*1.7),sin(angle)*radius)*size)
-		upper.append(Vector3(cos(angle)*radius*0.57,0.73+0.07*sin(i*0.9),sin(angle)*radius*0.57)*size)
-	for i: int in range(18):
-		var j: int = (i+1)%18
-		var side_color: Color = color.lightened(0.12) if cos(TAU*i/18.0+turn)>0.2 else color.darkened(0.22)
-		_leaf_face(tool,kit,center,1,turn,[rim[i],rim[j],upper[j],upper[i]],side_color)
-		_leaf_face(tool,kit,center,1,turn,[upper[i],upper[j],Vector3(-0.13,0.90,0.04)*size],color.lightened(0.26))
-		_leaf_face(tool,kit,center,1,turn,[rim[j],rim[i],Vector3(0,0.0,0)*size],color.darkened(0.43))
+	const SIDES: int = 12
+	for i: int in range(SIDES):
+		var angle: float = TAU*i/SIDES
+		var radius: float = (1.0 if i%3 != 1 else 0.78)*(0.90+0.10*cos(i*2.5))
+		var reach := Vector3(cos(angle),0,sin(angle))*radius
+		rim.append((reach+Vector3.UP*(0.20+0.12*sin(i*1.7)))*size)
+		upper.append((reach*0.56+Vector3(0.11,0.68+0.12*cos(i*1.7),0.03))*size)
+	var apex := Vector3(0.22,0.92,0.04)*size
+	for i: int in range(SIDES):
+		var next: int = (i+1)%SIDES
+		var tint: float = 0.05*cos(i*2.1)
+		_leaf_face(tool,kit,center,1,turn,[rim[i],rim[next],upper[next],upper[i]],color.lightened(0.10+tint))
+		_leaf_face(tool,kit,center,1,turn,[upper[i],upper[next],apex],color.lightened(0.20+tint))
+		_leaf_face(tool,kit,center,1,turn,[rim[next],rim[i],Vector3(0,0.0,0)*size],color.darkened(0.27))
 
 static func pine(tool: SurfaceTool, kit: Node, center: Vector3, scale: float, turn: float, color: Color, optimize: bool = true) -> void:
 	assert(Thread.is_main_thread())
@@ -249,7 +225,16 @@ static func pine(tool: SurfaceTool, kit: Node, center: Vector3, scale: float, tu
 		_admit(pine_meshes,key,model,32)
 	_touch(model)
 	var offset: int=int(tool.get_meta("prop_triangle_count",0))
-	PropGeometry.append_mesh(tool,model,Transform3D(Basis(Vector3.UP,turn).scaled(Vector3.ONE*scale),center))
+	var basis := Basis(Vector3.UP,turn).scaled(Vector3.ONE * scale)
+	if color == TrackTheme.foliage("pine"):
+		# The foot is fixed. Variation in height, crown width and lean makes the
+		# asymmetric sprays read differently at each existing collision site.
+		var stature := sin(center.x * 1.73 + center.z * 2.31)
+		basis.x *= 0.91 - 0.07 * stature
+		basis.z *= 0.93 - 0.05 * stature
+		basis.y *= 1.0 + 0.22 * stature
+		basis.y += basis.x * (0.09 * sin(center.x * 0.62 - center.z * 1.23))
+	PropGeometry.append_mesh(tool,model,Transform3D(basis,center))
 	var dropped: PackedInt32Array=tool.get_meta("tree_far_dropped",PackedInt32Array())
 	for triangle: int in model.get_meta("tree_far_dropped",PackedInt32Array()):dropped.append(offset+triangle)
 	tool.set_meta("tree_far_dropped",dropped)
@@ -260,6 +245,9 @@ static func pine(tool: SurfaceTool, kit: Node, center: Vector3, scale: float, tu
 		tool.set_meta("spatial_object_ends",ends);tool.set_meta("spatial_object_centres",centres)
 
 static func _pine_model(tool: SurfaceTool, kit: Node, center: Vector3, scale: float, turn: float, color: Color) -> void:
+	if color == TrackTheme.foliage("pine"):
+		_woodland_pine(tool)
+		return
 	_lathe(tool,kit,center,scale,turn,[Vector2(0.16,0),Vector2(0.10,2.7),Vector2(0,3.2)],[Color("65513c"),Color("8e7951")],true)
 	var branches := SurfaceTool.new(); branches.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var far_dropped:=PackedInt32Array()
@@ -299,6 +287,62 @@ static func _pine_model(tool: SurfaceTool, kit: Node, center: Vector3, scale: fl
 	for triangle: int in far_dropped:removed.append(first_branch+triangle)
 	tool.set_meta("tree_far_dropped",removed)
 	PropGeometry.append_transformed(tool,branches,center,scale,turn)
+
+# The three staggered whorls are shallow, lobed needle masses. Open gaps between
+# them reveal the warm trunk at race distance. Each placed tree reuses one mesh.
+static func _woodland_pine(tool: SurfaceTool) -> void:
+	var trunk := Color("78583f")
+	PropGeometry.tube(tool,Vector3.ZERO,Vector3(0.045,1.83,-0.035),0.14,0.085,trunk,9)
+	PropGeometry.tube(tool,Vector3(0.045,1.83,-0.035),Vector3(-0.08,3.14,0.04),0.085,0.026,trunk.lightened(0.07),8)
+	var stems: Array[Vector3] = []
+	for tier: int in range(3):
+		var count: int = 7 - tier
+		for limb: int in range(count):
+			var angle := TAU * limb / count + tier * 1.61 + 0.12 * sin(limb * 2.6)
+			var reach := (0.56 - tier * 0.14) * (0.75 + 0.25 * cos(limb * 2.3 + tier))
+			var axis := Vector3(cos(angle),0.0,sin(angle))
+			var level := 1.06 + tier * 0.64 + 0.15 * sin(limb * 2.42 + tier)
+			var origin := Vector3(0.0,level,0.0) + axis * reach
+			stems.append(origin)
+			var shade := Color("304c3d").lerp(Color("5b6844"),0.15 + tier * 0.22 + 0.09 * cos(limb * 2.1))
+			var radius := (0.61 - tier * 0.096) * (0.90 + 0.10 * cos(limb * 1.67 + tier))
+			_pine_bough(tool,origin,axis,radius,0.40 - tier * 0.025,shade)
+	_pine_bough(tool,Vector3(-0.08,2.83,0.04),Vector3.FORWARD,0.23,0.49,Color("536545"))
+	# Twig cylinders are hidden by the foliage in the far view. Keep each
+	# pad complete at both distances so its silhouette survives LOD changes.
+	var twig_start: int = 0
+	for index: int in range(stems.size()):
+		var origin: Vector3 = stems[index]
+		if index == 7: twig_start = tool.commit_to_arrays()[Mesh.ARRAY_VERTEX].size() / 3
+		var foot := Vector3(0.02,origin.y - 0.26,-0.02)
+		PropGeometry.tube(tool,foot,origin,0.036,0.014,trunk,5)
+	var triangle_count: int = tool.commit_to_arrays()[Mesh.ARRAY_VERTEX].size() / 3
+	tool.set_meta("tree_far_dropped",PackedInt32Array(range(twig_start,triangle_count)))
+
+
+static func _pine_bough(tool: SurfaceTool, center: Vector3, axis: Vector3, radius: float, height: float, shade: Color) -> void:
+	var side := Vector3(-axis.z,0.0,axis.x)
+	var rim: Array[Vector3] = []
+	var shoulders: Array[Vector3] = []
+	# Swept sprays split at the outer tips. Their ridges sit high towards
+	# the trunk and drop into two shallow notches on the hanging fringe.
+	const PROFILE := [Vector2(-0.98,0.05),Vector2(-0.52,-0.51),Vector2(0.17,-0.64),
+		Vector2(0.75,-0.59),Vector2(0.56,-0.34),Vector2(1.0,-0.09),
+		Vector2(0.69,0.04),Vector2(0.87,0.36),Vector2(0.16,0.60),Vector2(-0.55,0.50)]
+	for offset: Vector2 in PROFILE:
+		var radial := (axis * offset.x + side * offset.y) * radius
+		var droop := height * (0.04 - 0.42 * offset.x - 0.14 * absf(offset.y))
+		rim.append(center + radial + Vector3.UP * droop)
+		shoulders.append(center + radial * 0.50 - axis * radius * 0.16 + Vector3.UP * (droop + height * 0.45))
+	var apex := center - axis * radius * 0.65 + Vector3.UP * height
+	var base := center - Vector3.UP * height * 0.32
+	for index: int in range(rim.size()):
+		var next := (index + 1) % rim.size()
+		var outward := (rim[index] + rim[next]) * 0.5 - center
+		PropGeometry.face(tool,[base,rim[index],rim[next]],shade.darkened(0.15),Vector3.DOWN)
+		PropGeometry.face(tool,[rim[index],shoulders[index],shoulders[next],rim[next]],shade,outward)
+		PropGeometry.face(tool,[shoulders[index],apex,shoulders[next]],shade.lightened(0.055),Vector3.UP)
+
 
 static func _lathe(tool: SurfaceTool, kit: Node, center: Vector3, scale: float, turn: float, profile: Array, colors: Array, reverse: bool = false, radial: int = 20) -> void:
 	for row: int in range(profile.size()-1):

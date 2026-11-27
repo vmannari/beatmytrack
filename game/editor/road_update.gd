@@ -123,22 +123,34 @@ static func source_pieces(outlines: Array[Dictionary], tiles: Dictionary) -> Dic
 	return included
 
 static func subset(clipping: RefCounted, tiles: Dictionary) -> PackedInt32Array:
-	# Include every cutter of every target triangle, in original order. Rivals
-	# outside the tile cannot produce output in it, but still clip its edges.
-	var selected: Dictionary = {}
-	for index: int in range(clipping.triangles.size()):
-		var source: Dictionary = clipping.triangles[index]
-		if not intersects(source.bounds,tiles): continue
-		selected[index] = true
-		for cell: Vector2i in clipping._cells(source.bounds):
-			for other: int in clipping.bins.get(cell,[]):
-				if source.bounds.intersects(clipping.triangles[other].bounds): selected[other] = true
-	var indices := PackedInt32Array(selected.keys()); indices.sort()
+	# Keep the target triangles and every triangle that can clip one. A
+	# non-target only needs one overlapping target to qualify as a cutter.
 	var original: Array[Dictionary] = clipping.triangles
+	var targets := PackedByteArray()
+	targets.resize(original.size())
+	var target_bins: Dictionary = {}
+	for index: int in range(original.size()):
+		var source: Dictionary = original[index]
+		if not intersects(source.bounds,tiles): continue
+		targets[index] = 1
+		for cell: Vector2i in clipping._cells(source.bounds):
+			if not target_bins.has(cell): target_bins[cell] = []
+			target_bins[cell].append(source.bounds)
+	var indices := PackedInt32Array()
+	for index: int in range(original.size()):
+		if targets[index] or _clips_target(original[index].bounds,clipping,target_bins):
+			indices.append(index)
+	if indices.size() == original.size(): return indices
 	var empty: Array[Dictionary] = []
 	clipping.triangles = empty; clipping.bins = {}
 	for index: int in indices: clipping.append_triangle(original[index])
 	return indices
+
+static func _clips_target(bounds: Rect2, clipping: RefCounted, bins: Dictionary) -> bool:
+	for cell: Vector2i in clipping._cells(bounds):
+		for target: Rect2 in bins.get(cell,[]):
+			if target.intersects(bounds): return true
+	return false
 
 static func select(values: Array, indices: PackedInt32Array) -> Array:
 	var result: Array = []

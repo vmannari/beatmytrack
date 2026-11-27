@@ -90,6 +90,8 @@ func finish_preview() -> void:
 	road_preview_due_ms = 0
 	if preview_thread != null:
 		if preview_cancel != null: preview_cancel.cancel()
-		preview_thread.wait_to_finish()
+		var discarded: NativeTrack = preview_thread.wait_to_finish()
+		if discarded != null and (discarded.editor_entry_road_job != null or not discarded.editor_cover_packet.is_empty()):
+			load("res://editor/road_preparation_job.gd").discard_entry(discarded)
 		preview_thread = null
 	preview_document = {}

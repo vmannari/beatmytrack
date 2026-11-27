@@ -14,6 +14,8 @@ const ILLUSTRATIONS: Dictionary = {
 }
 
 const MATERIAL_PREVIEW = preload("res://editor/surface_thumbnail.gd")
+const ROAD_ACTION_ART = preload("res://assets/editor/road_tool_icons.png")
+const ROAD_ACTIONS := ["road_asphalt","road_gravel","snap","flip","road_extend","road_connect","road_layers","trash"]
 const CYAN := Color("16c2cf")
 var glyph: String = ""
 var caption: String = ""
@@ -32,6 +34,7 @@ static func make(label: String, icon: String, action: Callable, chosen: bool = f
 	button.caption = label
 	button.text = label
 	button.glyph = icon
+	if icon in ROAD_ACTIONS: button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	button.tooltip_text = label
 	button.custom_minimum_size = Vector2(76,68) if not label.is_empty() else Vector2(52,52)
 	button.toggle_mode = chosen
@@ -101,6 +104,14 @@ func _draw() -> void:
 	if glyph.begins_with("terrain_"):
 		_draw_material()
 		return
+	var action_index: int = ROAD_ACTIONS.find(glyph)
+	if action_index >= 0:
+		var art_height: float = size.y-24 if not caption.is_empty() and not horizontal else minf(size.y,44)
+		var art_center := Vector2(24 if horizontal else size.x*0.5,art_height*0.5)
+		var art_size := Vector2.ONE*minf(art_height-4,size.x-8)
+		var region := Rect2(action_index%4*192,action_index/4*192,192,192)
+		draw_texture_rect_region(ROAD_ACTION_ART,Rect2(art_center-art_size*0.5,art_size),region,Color(1,1,1,0.35 if disabled else 1.0))
+		return
 	var center := Vector2(24,size.y*0.5) if horizontal else Vector2(size.x*0.5,26 if not caption.is_empty() else size.y*0.5)
 	if compact and not caption.is_empty() and not horizontal:
 		draw_set_transform(Vector2(size.x*0.5,18),0,Vector2(0.72,0.72))
@@ -108,12 +119,7 @@ func _draw() -> void:
 	var ink := Color(EditorStyle.INK,0.35 if disabled else 1.0)
 	if glyph=="play": ink=Color("859095") if disabled else Color("b4ed69")
 	var path := PackedVector2Array()
-	if glyph == "trash":
-		draw_polyline(PackedVector2Array([center+Vector2(-9,-7),center+Vector2(-7,12),center+Vector2(7,12),center+Vector2(9,-7)]),ink,2,true)
-		draw_line(center+Vector2(-12,-8),center+Vector2(12,-8),ink,2,true)
-		draw_polyline(PackedVector2Array([center+Vector2(-4,-8),center+Vector2(-4,-12),center+Vector2(4,-12),center+Vector2(4,-8)]),ink,2,true)
-		for x: int in [-3,3]: draw_line(center+Vector2(x,-3),center+Vector2(x,7),ink,1.5,true)
-	elif glyph == "cancel_preview":
+	if glyph == "cancel_preview":
 		draw_circle(center,12,ink,false,2,true)
 		draw_line(center+Vector2(-8,8),center+Vector2(8,-8),ink,2,true)
 	elif glyph == "scenery":
@@ -244,7 +250,7 @@ func _draw() -> void:
 		for x: int in range(4):
 			for y: int in range(3): draw_rect(Rect2(center+Vector2(-10+x*6,-14+y*6),Vector2(6,6)),ink if (x+y)%2 == 0 else Color("52666a"))
 	else:
-		var symbol: String = {"back":"‹","undo":"↶","redo":"↷","test":"▶","confirm":"✓","rotate":"↻","flip":"⇄","snap":"⊙","move":"✥","more":"•••","minus":"−","plus":"+","fit":"⌗","delete":"×","issue":"!","width":"↔"}.get(glyph,glyph)
+		var symbol: String = {"back":"‹","undo":"↶","redo":"↷","test":"▶","confirm":"✓","rotate":"↻","move":"✥","more":"•••","minus":"−","plus":"+","fit":"⌗","delete":"×","issue":"!","width":"↔"}.get(glyph,glyph)
 		draw_string(ThemeDB.fallback_font,center+Vector2(-ThemeDB.fallback_font.get_string_size(symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x*0.5,10),symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28,ink)
 	draw_set_transform(Vector2.ZERO)
 
@@ -257,7 +263,8 @@ func _ensure_material_preview() -> void:
 	add_child(preview)
 
 func _draw_material() -> void:
-	if not has_node("SurfaceTexturePreview"): _ensure_material_preview.call_deferred()
+	var preview: TextureRect = get_node_or_null("SurfaceTexturePreview")
+	if preview == null: _ensure_material_preview.call_deferred()
 	if _material_style == null:
 		_material_style = StyleBoxFlat.new()
 		_material_style.set_corner_radius_all(2)

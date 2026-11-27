@@ -30,7 +30,10 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
 	var shoulders := SurfaceTool.new()
 	var grass_verge: bool = theme_id == "pine" and ROAD_HEIGHT.is_asphalt(track)
 	var shoulder_mesh: ShoulderMesh = GRASS_VERGE.new() if grass_verge else ShoulderMesh.new()
-	if grass_verge and planning_roads: shoulder_mesh.details_enabled = false
+	if grass_verge and planning_roads:
+		shoulder_mesh.details_enabled = false
+		var native: RefCounted = preload("res://track/geometry_acceleration.gd").roads()
+		shoulder_mesh.compact_edges = native != null and native.has_method("editor_verge_samples")
 	var asphalt := SurfaceTool.new()
 	var asphalt_fringe := SurfaceTool.new()
 	var fringe_mesh := preload("res://track/road_fringe_mesh.gd").new()
@@ -144,6 +147,7 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
 			if piece.kind == "spline": border_contours = RoadEdges.presentation_contours(pieces,index,-0.20,topology)
 			else: border_contours = marking_join.contours
 			var samples: PackedVector2Array = await _road_border_samples(border_contours,cuts,swept,pieces,index,outlines,topology)
+			if grass_verge and shoulder_mesh.compact_edges: shoulder_mesh.edges.append_array(samples)
 			for sample: int in range(0,samples.size(),4):
 				if _cpu_cancelled(): return
 				if _menu_yield_due() and not await _yield_build(): return
@@ -167,10 +171,9 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
 					fringe_count += 1
 				# Continuous sand transition around the road.
 				# Only the outer contour varies; road/paint stay fixed.
-				var outer_p: Vector2 = p+normal_p*_shoulder_width(p)
-				var outer_q: Vector2 = q+normal_q*_shoulder_width(q)
-				if grass_verge: (shoulder_mesh as GRASS_VERGE).add_roadside(p,q,normal_p,normal_q)
-				else: shoulder_mesh.add_quad(p,q,outer_p,outer_q)
+				if grass_verge:
+					if not shoulder_mesh.compact_edges: shoulder_mesh.add_roadside(p,q,normal_p,normal_q)
+				else: shoulder_mesh.add_quad(p,q,p+normal_p*_shoulder_width(p),q+normal_q*_shoulder_width(q))
 				counts[0] += 1
 				if theme_id == "desert": sand_banks.add_section(shoulders,p,q,normal_p,normal_q,outlines,track)
 				# Low broken desert deposits are decorative; contacts stay canonical.
@@ -182,7 +185,8 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
 				counts[2] += 1
 	if editor_road_update.has("tiles"):
 		var updates = preload("res://editor/road_update.gd")
-		updates.subset(shoulder_mesh,editor_road_update.tiles)
+		if grass_verge and shoulder_mesh.compact_edges: shoulder_mesh.target_tiles = editor_road_update.tiles
+		else: updates.subset(shoulder_mesh,editor_road_update.tiles)
 		var selected: PackedInt32Array = updates.subset(desert_road_union.clipping,editor_road_update.tiles)
 		desert_road_union.points_by_triangle.assign(updates.select(desert_road_union.points_by_triangle,selected))
 		desert_road_union.phase_by_triangle.assign(updates.select(desert_road_union.phase_by_triangle,selected))
@@ -224,6 +228,7 @@ func emit_road_geometry(track: NativeTrack, texture: Texture2D = null, road_text
 	if ground_count: await _commit_creator_road(ground_skirt,colors[1],texture,road_texture,track.half_extent,false,true)
 
 func _road_border_samples(border_contours: Array[PackedVector2Array], cuts: Array[Dictionary], swept: bool, pieces: Array, index: int, outlines: Array[Dictionary], topology: Dictionary) -> PackedVector2Array:
+	var neighbours: Array[Dictionary] = RoadEdges.nearby_outlines(border_contours,index,outlines)
 	var native: RefCounted = preload("res://track/geometry_acceleration.gd").roads()
 	# Native road kernel v1 matches infinite cap planes. Returning hairpins
 	# can put both mouths on one plane; keep their finite-cap correction here
@@ -233,7 +238,7 @@ func _road_border_samples(border_contours: Array[PackedVector2Array], cuts: Arra
 		for endpoint: int in range(2):
 			var matches: Array = RoadPieces._matches(topology,index,endpoint)
 			if matches.size() == 1: joined.append({"index":int(matches[0][0]),"position":RoadPieces._pose(pieces[index],endpoint).position,"width":float(pieces[index].width)})
-		var prepared: Dictionary = native.call("road_edges",border_contours,cuts,outlines,joined,index,swept,theme_id == "winter",Geometry2D,_cpu_cancelled)
+		var prepared: Dictionary = native.call("road_edges",border_contours,cuts,neighbours,joined,index,swept,theme_id == "winter",Geometry2D,_cpu_cancelled)
 		if prepared.has("samples"): return prepared.samples
 		if _cpu_cancelled(): return PackedVector2Array()
 	var result := PackedVector2Array()
@@ -267,7 +272,7 @@ func _road_border_samples(border_contours: Array[PackedVector2Array], cuts: Arra
 				if Geometry2D.is_point_in_polygon(midpoint+outward,polygon) != hole: outward = -outward
 				# Probe beyond this road edge. Testing the stripe itself would
 				# leave a gap where adjacent sections' rounded end caps overlap.
-				if not RoadEdges._road_edge_exposed(midpoint+outward,index,outlines,pieces,topology): continue
+				if not RoadEdges._road_edge_exposed(midpoint+outward,index,neighbours,pieces,topology): continue
 				result.append(p); result.append(q); result.append(normal_p); result.append(normal_q)
 	return result
 
@@ -343,6 +348,7 @@ func _prepare_road_piece(track: NativeTrack, index: int, ctx: Dictionary) -> Dic
 	if piece.kind == "spline": border_contours = RoadEdges.presentation_contours(pieces,index,-0.20,topology)
 	else: border_contours = marking_join.contours
 	var samples: PackedVector2Array = await _road_border_samples(border_contours,cuts,swept,pieces,index,outlines,topology)
+	if grass_verge and shoulder_mesh.compact_edges: shoulder_mesh.edges.append_array(samples)
 	for sample: int in range(0,samples.size(),4):
 		if _cpu_cancelled(): return {}
 		if _menu_yield_due() and not await _yield_build(): return {}
@@ -366,10 +372,9 @@ func _prepare_road_piece(track: NativeTrack, index: int, ctx: Dictionary) -> Dic
 			fringe_count += 1
 		# Continuous sand transition around the road.
 		# Only the outer contour varies; road/paint stay fixed.
-		var outer_p: Vector2 = p+normal_p*_shoulder_width(p)
-		var outer_q: Vector2 = q+normal_q*_shoulder_width(q)
-		if grass_verge: (shoulder_mesh as GRASS_VERGE).add_roadside(p,q,normal_p,normal_q)
-		else: shoulder_mesh.add_quad(p,q,outer_p,outer_q)
+		if grass_verge:
+			if not shoulder_mesh.compact_edges: shoulder_mesh.add_roadside(p,q,normal_p,normal_q)
+		else: shoulder_mesh.add_quad(p,q,p+normal_p*_shoulder_width(p),q+normal_q*_shoulder_width(q))
 		counts[0] += 1
 		if theme_id == "desert": sand_banks.add_section(shoulders,p,q,normal_p,normal_q,outlines,track)
 		# Low broken desert deposits are decorative; contacts stay canonical.

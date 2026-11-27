@@ -103,7 +103,13 @@ func _run() -> void:
 		check(restored == car.graphics.bindings[0].finish,id+" washing restores current art")
 		var plain: Dictionary = VehicleLivery.defaults(id)
 		car.apply_livery(plain)
-		check(car.graphics.bindings[0].node.get_active_material(car.graphics.bindings[0].index) is StandardMaterial3D,id+" factory fast path restored")
+		if id == "electric":
+			var body_finish: ShaderMaterial = car.graphics.bindings[0].finish
+			check(car.graphics.bindings[0].node.get_active_material(car.graphics.bindings[0].index) == body_finish and body_finish.get_shader_parameter("volt_factory_finish") == true, "Volt factory coat restored")
+			plain.colors.body = "b8bbb9"
+			plain.colors.accent = "272f33"
+			car.apply_livery(plain)
+		check(car.graphics.bindings[0].node.get_active_material(car.graphics.bindings[0].index) is StandardMaterial3D,id+" solid paint fast path restored")
 		var saved: Dictionary = art_value(id,32+VehicleCatalog.IDS.find(id)*3)
 		saved.stickers.hood.id = "crest"
 		saved.stickers.hood.x = 0.37

@@ -136,6 +136,9 @@ static func _instantiate(entry: Dictionary, copies: Dictionary = {}) -> Node3D:
 	return holder
 
 static func _material(source: Material, copies: Dictionary) -> Material:
+	# Prepared instances own their paint roles. Livery and wash shaders belong
+	# to the live instance which wraps those roles after restoration.
+	source = LiveryGraphics.source_material(source)
 	if source == null: return null
 	var id: int = source.get_instance_id()
 	if copies.has("mutable") and not copies.mutable.has(id): return source

@@ -15,9 +15,9 @@ static func build(car: CarVisual, category: String) -> void:
 			var side: float = signf((rotor.get_parent() as Node3D).position.x)
 			var frame: Node3D = car.new_kit_frame("rims",rotor)
 			if str(car.customisation.rims)=="stock":
-				var graphite := CompactFinish.alloy(Color("5c6265"))
+				var graphite := CompactFinish.alloy(Color("525963"))
 				graphite.metallic=0.72
-				graphite.roughness=0.30
+				graphite.roughness=0.24
 				var inner := CompactFinish.alloy(Color("252a2d"))
 				inner.roughness=0.52
 				load("res://vehicle/electric_reference_details.gd").stock_rim(car,frame,side,graphite,inner,CompactFinish.alloy(Color("bac6c6")))

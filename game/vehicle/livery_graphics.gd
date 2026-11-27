@@ -7,6 +7,12 @@ static var premium_shaders: Dictionary = {}
 var car: CarVisual
 var bindings: Array[Dictionary] = []
 
+static func source_material(active: Material) -> Material:
+	if active is ShaderMaterial:
+		if active.has_meta("livery_source"): return active.get_meta("livery_source")
+		if active.has_meta("weathering_source"): return active.get_meta("weathering_source")
+	return active
+
 func configure(value: CarVisual) -> void:
 	car = value
 	var paints: Array = car.paint_materials.values()
@@ -15,7 +21,7 @@ func configure(value: CarVisual) -> void:
 	var inverse: Transform3D = car.body.global_transform.affine_inverse()
 	for node: Node in car.body.find_children("*","MeshInstance3D",true,false):
 		for index: int in range(node.mesh.get_surface_count()):
-			var source: StandardMaterial3D = node.get_active_material(index) as StandardMaterial3D
+			var source := source_material(node.get_active_material(index)) as StandardMaterial3D
 			if source not in paints: continue
 			var finish := ShaderMaterial.new()
 			if source.diffuse_mode == BaseMaterial3D.DIFFUSE_TOON:
@@ -27,7 +33,8 @@ func configure(value: CarVisual) -> void:
 			finish.set_meta("livery_source",source)
 			finish.set_shader_parameter("mesh_to_body",inverse*node.global_transform)
 			paint_finish(finish,source)
-			bindings.append({"node":node,"index":index,"source":source,"finish":finish,"override":node.material_override != null,"original":node.material_override if node.material_override != null else node.get_surface_override_material(index)})
+			var original: Material = node.material_override if node.material_override != null else node.get_surface_override_material(index)
+			bindings.append({"node":node,"index":index,"source":source,"finish":finish,"override":node.material_override != null,"original":source_material(original)})
 	apply()
 
 static func paint_finish(finish: ShaderMaterial, source: StandardMaterial3D) -> void:
@@ -65,6 +72,8 @@ static func uniforms(finish: ShaderMaterial, value: Dictionary, id: String, enab
 	var premium: Dictionary = LiveryCatalog.premium_pattern(str(value.pattern))
 	var is_panel: bool = decorated and not premium.is_empty() and premium.vehicle == id
 	_panel_shader(finish,is_panel)
+	if not is_panel:
+		finish.set_shader_parameter("volt_factory_finish", enabled and VehicleLivery.volt_factory_finish(value, id))
 	finish.set_shader_parameter("graphics_enabled",decorated)
 	if not decorated: return
 	finish.set_shader_parameter("pattern_enabled",value.pattern != "plain")

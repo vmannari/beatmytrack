@@ -6,11 +6,13 @@ const CABIN = preload("res://vehicle/electric_reference_cabin.gd")
 const AXLE := 1.398
 const HALF_TRACK := 0.841
 const FRONT_HALF_TRACK := 0.791
+static var tires: Dictionary = {}
+static var brake_track: ShaderMaterial
 
 static func build(car: CarVisual, paint: Material, trim: Material, bright: Material, glass: Material) -> void:
-	var graphite := CompactFinish.alloy(Color("5c6265"))
+	var graphite := CompactFinish.alloy(Color("525963"))
 	graphite.metallic = 0.72
-	graphite.roughness = 0.30
+	graphite.roughness = 0.24
 	var inner := CompactFinish.alloy(Color("252a2d"))
 	inner.roughness = 0.52
 	for side: float in [-1.0, 1.0]:
@@ -28,7 +30,9 @@ static func wheel(car: CarVisual, side: float, axle: float, rubber: Material, gr
 	pivot.position = Vector3(side * (FRONT_HALF_TRACK if axle < 0 else HALF_TRACK), 0.37, axle)
 	car.add_child(pivot)
 	CompactDetail.tire(pivot, rubber, car.simple_model)
-	# Swept, split-faced forged spokes replace the broad flat aero triangles.
+	# The bead meets the alloy barrel at its real radius.
+	var tire := pivot.get_child(0) as MeshInstance3D
+	tire.mesh = _bead_seat(tire.mesh)
 	var rim_parent: Node3D = car.new_kit_frame("rims",pivot) if car.editable_kits else pivot
 	if str(car.customisation.rims)=="stock":
 		stock_rim(car,rim_parent,side,graphite,inner,bright)
@@ -41,63 +45,109 @@ static func wheel(car: CarVisual, side: float, axle: float, rubber: Material, gr
 	var fixed := Node3D.new()
 	fixed.name = "BrakeAssembly"
 	pivot.add_child(fixed)
-	var rotor_material := CompactFinish.alloy(Color("6f7779"))
-	rotor_material.roughness = 0.52
-	var rotor := VisualGeometry.cylinder(fixed, 0.226, 0.008, Vector3(side * 0.112, 0, 0), rotor_material, true)
-	rotor.rotation.z = PI * 0.5
-	var caliper_material := CompactFinish.alloy(Color("a78751"))
-	M.rounded(fixed, "RefCaliper" + str(side), Vector3(0.024, 0.16, 0.068), Vector3(side * 0.137, 0.01, 0.175), 0.010, caliper_material)
-	M.patch(fixed,"SportRotorGroove"+str(side),64,2,func(u: float,v: float)->Vector3:
-		var angle: float=TAU*u
-		var radius: float=lerpf(0.198,0.201,v)
-		return Vector3(side*0.117,radius*sin(angle),radius*cos(angle)),inner,Vector3(side,0,0),car.simple_model)
+	var rotor: Node3D = car.rolling_wheels.back()
+	var brake_hat := VisualGeometry.cylinder(rotor, 0.119, 0.010, Vector3(side * 0.087, 0, 0), inner, true)
+	brake_hat.name = "VoltBrakeBell"
+	brake_hat.rotation.z = PI * 0.5
+	if brake_track == null:
+		brake_track = ShaderMaterial.new()
+		brake_track.shader = preload("res://vehicle/electric_brake_track.gdshader")
+	M.patch(rotor, "VoltBrakeTrack" + str(side), 40, 1, func(u: float, v: float) -> Vector3:
+		return _radial(side, 0.09, lerpf(0.115, 0.232, v), TAU * u), brake_track, Vector3(side, 0, 0))
+	var caliper := CompactFinish.alloy(Color("b68c54"))
+	caliper.metallic = 0.48
+	caliper.roughness = 0.36
+	# Taper the ends of the casting around the swept brake track.
+	M.patch(fixed, "RefCaliperGT" + str(side), 7, 6, func(u: float, v: float) -> Vector3:
+		var angle := PI + lerpf(-0.50, 0.58, u)
+		var end_scale := minf(1.0, 2.2 * sin(PI * u))
+		var section := TAU * v
+		var radius := 0.214 + 0.039 * cos(section) * end_scale
+		var depth := 0.109 + 0.032 * sin(section) * end_scale
+		return _radial(side, depth, radius, angle), caliper, Vector3(side, 0, 0), false, Callable(),
+		func(u: float, v: float) -> Vector3:
+			var angle := PI + lerpf(-0.50, 0.58, u)
+			return _radial(side, sin(TAU * v), cos(TAU * v), angle).normalized())
 	if car.simple_model:
 		for mesh: MeshInstance3D in fixed.find_children("*", "MeshInstance3D", true, false):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-static func stock_rim(car: CarVisual, parent: Node3D, side: float, graphite: Material, inner: Material, bright: Material) -> void:
-	M.patch(parent, "RefWheelBarrel" + str(side), 64, 6, func(u: float, v: float) -> Vector3:
-		var angle: float = TAU * u
-		var radius: float = lerpf(0.279, 0.305, v)
-		return Vector3(side * 0.142, radius * sin(angle), radius * cos(angle)), inner, Vector3(side, 0, 0), car.simple_model)
-	M.patch(parent, "RefWheelRim" + str(side), 64, 4, func(u: float, v: float) -> Vector3:
-		var angle: float = TAU * u
-		var radius: float = lerpf(0.296, 0.307, v)
-		return Vector3(side * (0.145 + 0.003 * sin(PI * v)), radius * sin(angle), radius * cos(angle)), graphite, Vector3(side, 0, 0), car.simple_model)
+static func _bead_seat(source: ArrayMesh) -> ArrayMesh:
+	if tires.has(source):
+		return tires[source]
+	var arrays := source.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i: int in range(vertices.size()):
+		var p := vertices[i]
+		var radial := Vector2(p.y, p.z)
+		if radial.length() < 0.25:
+			radial = radial.normalized() * 0.297
+			vertices[i] = Vector3(p.x, radial.x, radial.y)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	tires[source] = mesh
+	return mesh
+
+static func _radial(side: float, depth: float, radius: float, angle: float) -> Vector3:
+	return Vector3(side * depth, radius * sin(angle), radius * cos(angle))
+
+static func _blade(side: float, across: float, t: float) -> Vector3:
+	# The hub is dished. The leading flange twists outwards as the blade
+	# broadens and merges nearly tangentially into the outer hoop.
+	var radius := lerpf(0.046, 0.305, t)
+	var sweep := 0.15 * sin(PI * t) - 0.65 * t * t
+	var width := lerpf(0.25, 0.148, t) - 0.026 * sin(t * PI)
+	var depth := lerpf(0.157, 0.150, t)
+	depth += (0.016 * sin(across * PI) + 0.016 * (1.0 - across)) * sin(PI * t)
+	return _radial(side, depth, radius, sweep + (2.0 * across - 1.0) * width)
+
+static func stock_rim(_car: CarVisual, parent: Node3D, side: float, graphite: Material, inner: Material, bright: Material) -> void:
+	M.patch(parent, "RefWheelBarrelGT" + str(side), 32, 1, func(u: float, v: float) -> Vector3:
+		return _radial(side, lerpf(0.036, 0.151, v), lerpf(0.273, 0.295, v), TAU * u),
+		inner, Vector3(side, 0, 0), false, Callable(), func(u: float, _v: float) -> Vector3:
+			return _radial(side, 0.19, -1.0, TAU * u).normalized())
+	M.patch(parent, "RefWheelRimGT" + str(side), 48, 1, func(u: float, v: float) -> Vector3:
+		return _radial(side, lerpf(0.151, 0.146, v), lerpf(0.295, 0.308, v), TAU * u),
+		bright, Vector3(side, 0, 0))
+	var turned_edge := CompactFinish.alloy(Color("848995"))
+	turned_edge.roughness = 0.27
 	for spoke: int in range(5):
 		var blade := Node3D.new()
 		blade.name = "AeroBlade" + str(spoke)
-		blade.rotation.x = TAU * spoke / 5.0
+		blade.rotation.x = TAU * spoke / 5.0 + 0.31
 		parent.add_child(blade)
-		M.patch(blade, "RefBladeFace" + str(side), 8, 12, func(u: float, v: float) -> Vector3:
-			var radius: float = lerpf(0.061, 0.292, v)
-			var theta: float = -0.28*v*v+lerpf(-1.0, 1.0, u)*lerpf(0.25,0.15,v)
-			return Vector3(side * (0.151 + 0.009 * sin(PI * u)*sin(PI*v)), radius * sin(theta), radius * cos(theta)), graphite, Vector3(side, 0, 0), car.simple_model)
-		M.patch(blade, "RefBladeBack" + str(side), 4, 8, func(u: float, v: float) -> Vector3:
-			var radius: float = lerpf(0.061, 0.292, v)
-			var theta: float = -0.28*v*v+lerpf(-1.0, 1.0, u)*lerpf(0.25,0.15,v)
-			return Vector3(side * 0.125, radius * sin(theta), radius * cos(theta)), inner, Vector3(-side, 0, 0), car.simple_model)
-		for edge: float in [-1.0, 1.0]:
-			M.patch(blade, "RefBladeEdge" + str(side) + str(edge), 12, 2, func(u: float, v: float) -> Vector3:
-				var radius: float = lerpf(0.061, 0.292, u)
-				var theta: float = -0.28*u*u+edge*lerpf(0.25,0.15,u)
-				return Vector3(side * lerpf(0.125, 0.151, v), radius * sin(theta), radius * cos(theta)), inner, Vector3(side, 0, 0), car.simple_model)
-		M.patch(blade,"SportSpokeChannel"+str(side),2,12,func(u: float,v: float)->Vector3:
-			var t: float=lerpf(0.27,1.0,v)
-			var radius: float=lerpf(0.061,0.292,t)
-			var theta: float=-0.28*t*t+(2.0*u-1.0)*0.025*smoothstep(0.27,0.5,t)
-			return Vector3(side*(0.152+0.009*sin(PI*t)),radius*sin(theta),radius*cos(theta)),inner,Vector3(side,0,0),car.simple_model)
-		M.patch(blade,"SportMachinedSpoke"+str(side),2,12,func(u: float,v: float)->Vector3:
-			var radius: float=lerpf(0.075,0.292,v)
-			var theta: float=-0.28*v*v-lerpf(0.25,0.15,v)+0.025*u
-			return Vector3(side*0.153,radius*sin(theta),radius*cos(theta)),bright,Vector3(side,0,0),car.simple_model)
-	var cap := VisualGeometry.cylinder(parent, 0.057, 0.013, Vector3(side * 0.151, 0, 0), graphite, true)
+		M.patch(blade, "RefBladeFaceGT" + str(side), 3, 5, func(u: float, v: float) -> Vector3:
+			return _blade(side, lerpf(0.10, 1.0, u), v), graphite, Vector3(side, 0, 0))
+		M.patch(blade, "SportMachinedSpokeGT" + str(side), 1, 5, func(u: float, v: float) -> Vector3:
+			var p := _blade(side, 0.10 * u, v)
+			p.x -= side * 0.002 * (1.0 - u)
+			return p, turned_edge, Vector3(side, 0, 0))
+		for edge: float in [0.0, 1.0]:
+			# Both returns meet on one rear rib. The triangular section closes the
+			# wheel-facing underside all the way from the centre cap to the hoop.
+			M.patch(blade, "RefBladeEdgeGT" + str(side) + str(edge), 5, 1, func(t: float, v: float) -> Vector3:
+				var rib := _blade(side, 0.5, t)
+				rib.x = side * (0.130 + 0.012 * t)
+				var face := _blade(side, edge, t)
+				if edge == 0.0:
+					face.x -= side * 0.002
+				return rib.lerp(face, v), inner, Vector3(-side, 0, 0))
+	var cap := VisualGeometry.cylinder(parent, 0.057, 0.013, Vector3(side * 0.159, 0, 0), inner, true)
 	cap.name = "WheelCentre"
 	cap.rotation.z = PI * 0.5
 	for bolt: int in range(5):
-		var angle: float = TAU * bolt / 5.0
-		var lug := VisualGeometry.cylinder(parent, 0.006, 0.004, Vector3(side * 0.159, 0.045 * sin(angle), 0.045 * cos(angle)), inner, true)
-		lug.rotation.z = PI * 0.5
+		var angle := TAU * bolt / 5.0 + 0.18
+		var offset := _radial(side, 0.167, 0.041, angle)
+		M.patch(parent, "RefLugGT" + str(side) + "_" + str(bolt), 6, 1, func(u: float, v: float) -> Vector3:
+			return offset + _radial(side, 0.0, 0.006 * v, TAU * u), graphite, Vector3(side, 0, 0))
+	# Engraved lightning flash in the centre cap, viewed from the outside.
+	M.patch(parent, "VoltHubFlashUpper" + str(side), 1, 1, func(u: float, v: float) -> Vector3:
+		return Vector3(side * 0.167, lerpf(0.021, -0.002, v),
+			side * lerpf(-0.010, lerpf(-0.005, 0.011, u), v)), bright, Vector3(side, 0, 0))
+	M.patch(parent, "VoltHubFlashLower" + str(side), 1, 1, func(u: float, v: float) -> Vector3:
+		return Vector3(side * 0.167, lerpf(-0.002, -0.020, v),
+			side * lerpf(lerpf(-0.005, 0.011, u), 0.005, v)), bright, Vector3(side, 0, 0))
 
 static func handle(car: CarVisual, side: float, z: float, _paint: Material, trim: Material) -> void:
 	# A small, flush body-colour pull inside a fine perimeter seam.

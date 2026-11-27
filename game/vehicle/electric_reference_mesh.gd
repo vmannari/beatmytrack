@@ -126,13 +126,17 @@ static func _fitted_station(tree: TriangleMesh,sample: Callable,t: float,width: 
 
 static func _fitted_chord_clear(tree: TriangleMesh,a: Array,b: Array,outward: Vector3) -> bool:
 	if null in a or null in b: return true
+	# These triangles use the diagonal a[0] to b[1]. At a pressed crease,
+	# their interiors need a separate check from the bilinear cross sections.
+	var probes: Array[Vector3] = [(a[0]+a[1]+b[1])/3.0, (a[0]+b[1]+b[0])/3.0]
 	for along: float in [0.25,0.5,0.75]:
 		for across: float in [0.0,0.5,1.0]:
-			var p: Vector3 = (a[0] as Vector3).lerp(a[1],across).lerp((b[0] as Vector3).lerp(b[1],across),along)
-			var hit: Dictionary = tree.intersect_ray(p+outward*0.10,-outward)
-			if not hit.is_empty():
-				var exposure: float = (p-hit.position).dot(outward)
-				if exposure < 0.00035 or exposure > 0.0015: return false
+			probes.append((a[0] as Vector3).lerp(a[1],across).lerp((b[0] as Vector3).lerp(b[1],across),along))
+	for p in probes:
+		var hit: Dictionary = tree.intersect_ray(p+outward*0.10,-outward)
+		if not hit.is_empty():
+			var exposure: float = (p-hit.position).dot(outward)
+			if exposure < 0.00035 or exposure > 0.0015: return false
 	return true
 
 static func _clip_patch_polygon(points: Array, a: Vector2, b: Vector2) -> Array:

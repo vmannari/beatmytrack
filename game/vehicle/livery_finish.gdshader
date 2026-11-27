@@ -15,7 +15,7 @@ void vertex() {
 	body_normal = normalize(mat3(mesh_to_body)*NORMAL);
 }
 void fragment() {
-	ALBEDO = apply_graphics(paint_color.rgb,body_point,normalize(body_normal));
+	ALBEDO = apply_graphics(paint_color.rgb,body_point,normalize(body_normal),clamp(dot(normalize(NORMAL),VIEW),0.0,1.0));
 	ROUGHNESS = paint_roughness;
 	METALLIC = paint_metallic;
 	SPECULAR = paint_specular;

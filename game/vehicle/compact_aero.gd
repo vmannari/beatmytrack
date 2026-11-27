@@ -173,7 +173,9 @@ static func _foundation(root: Node3D, kind: String, key: String, paint: Material
 
 static func _blade(root: Node3D, key: String, kind: String, left: float, right: float, paint: Material, layer: int = 0) -> void:
 	var sample: Callable = func(u: float,v: float) -> Vector3: return blade_point(kind,lerpf(left,right,u),v,layer)
-	CompactKits._patch(root,key,sample,paint,Vector3.ZERO,48 if kind!="splitwing" else 24,20,true)
+	# Match both 20-station end caps on the thin, steeply raked ducktail.
+	var rows := 40 if kind=="ducktail" and CompactKits.simple_parts else 20
+	CompactKits._patch(root,key,sample,paint,Vector3.ZERO,48 if kind!="splitwing" else 24,rows,true)
 	for end: float in [0.0,1.0]:
 		var cap_key: String = key+"/cap"+str(end)+("/simple" if CompactKits.simple_parts else "")
 		CompactKits._load_prepared(cap_key)

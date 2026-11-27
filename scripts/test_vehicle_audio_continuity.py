@@ -27,7 +27,9 @@ def measure(values, rate):
     for flag in low:
         count = count+1 if flag else 0
         longest = max(count,longest)
-    return {"rms_min":float(rms.min()),"rms_median":float(np.median(rms)),"floor":floor,"dropout_windows":int(low.sum()),"maximum_dropout_ms":longest*10,"peak":float(np.max(np.abs(values)))}
+    quiet, loud = np.percentile(rms, [5, 95])
+    spread = 20 * np.log10(max(loud, 1e-12) / max(quiet, 1e-12))
+    return {"rms_min":float(rms.min()),"rms_median":float(np.median(rms)),"level_spread_db":float(spread),"floor":floor,"dropout_windows":int(low.sum()),"maximum_dropout_ms":longest*10,"peak":float(np.max(np.abs(values)))}
 
 
 def run():
@@ -37,19 +39,22 @@ def run():
     args = parser.parse_args()
     manifest = json.loads((ROOT/"game/assets/audio/vehicles/manifest.json").read_text(encoding="utf-8"))
     report = {"bank":[],"captures":[],"failures":[]}
-    for clip in manifest["outputs"]:
-        if not clip["loop"]: continue
-        values,rate = read(ROOT/"game/assets/audio/vehicles"/clip["file"])
+    high_load = "super_rally_2_load.wav"
+    loops = {clip["file"] for clip in manifest["outputs"] if clip["loop"]}
+    for name in sorted(loops | {high_load}):
+        values,rate = read(ROOT/"game/assets/audio/vehicles"/name)
         # Three repetitions include both wrap boundaries, not only the original clip.
         stats = measure(np.tile(values,(3,1)),rate)
         steps = np.abs(np.diff(values,axis=0))
         seam_step = float(np.max(np.abs(values[0]-values[-1])))
         reference_step = float(np.quantile(steps,.9995))
         stats.update(seam_step=seam_step,reference_step=reference_step)
-        report["bank"].append({"file":clip["file"],**stats})
-        if stats["dropout_windows"]: report["failures"].append(clip["file"]+": embedded gap or loop dropout")
+        report["bank"].append({"file":name,**stats})
+        if stats["dropout_windows"]: report["failures"].append(name+": embedded gap or loop dropout")
+        if name == high_load and stats["level_spread_db"] > 3.0:
+            report["failures"].append(name+": uneven exhaust level at sustained full throttle")
         if seam_step>reference_step*1.5+2/32768:
-            report["failures"].append(clip["file"]+": discontinuous wrap boundary")
+            report["failures"].append(name+": discontinuous wrap boundary")
     if args.captures:
         captures = sorted(args.captures.glob("*-continuous.wav"))
         assert len(captures)==5, "Expected all five continuous Godot engine captures"

@@ -52,7 +52,8 @@ var _bridge_presentation: BridgePresentation
 var _bridge_height_offset: float = 0.0
 var _bridge_axes := PackedVector4Array()
 var _bridge_sizes := PackedVector4Array()
-var _bridge_roof := Vector4(CreatorBridges.UNDERPASS_CLEARANCE,0.42,0.65,0.0)
+var _bridge_profiles := PackedInt32Array()
+var _bridge_roof := Vector4(CreatorBridges.UNDERPASS_CLEARANCE,0.42,0.65,0.52)
 # Explicit diagnostic comparison only; ordinary races retain bridge clipping.
 var bridge_clipping_enabled: bool = true:
 	set(value):
@@ -911,12 +912,14 @@ func _bind_bridges(track: NativeTrack, bridge: BridgePresentation = null) -> voi
 	_bridge_count = track.creator_bridges.size()
 	_bridge_axes.resize(16)
 	_bridge_sizes.resize(16)
+	_bridge_profiles.resize(16)
 	for index: int in range(_bridge_count):
 		var span: Dictionary = track.creator_bridges[index]
 		var angle: float = deg_to_rad(float(span.heading))
 		_bridge_axes[index] = Vector4(float(span.position[0]),-float(span.position[1]),cos(angle),-sin(angle))
 		_bridge_sizes[index] = Vector4(float(span.length),float(span.width)*0.5+CreatorBridges.RAIL,CreatorBridges.HEIGHT,CreatorBridges.RAMP)
-	_bridge_roof.w = 1.0 if theme=="desert" else 0.0
+		var style: String = RoadPieces.CATALOG.bridge_style(span,theme)
+		_bridge_profiles[index] = 0 if style == "basic" else (1 if style == "desert" else 2)
 	for emitter: GPUParticles3D in cloud_emitters(): _bind_cloud_bridge_material(emitter)
 
 func _bind_cloud_bridge_material(emitter: GPUParticles3D) -> void:
@@ -926,6 +929,7 @@ func _bind_cloud_bridge_material(emitter: GPUParticles3D) -> void:
 	if not _bridge_axes.is_empty():
 		material.set_shader_parameter("dust_bridge_axes",_bridge_axes)
 		material.set_shader_parameter("dust_bridge_sizes",_bridge_sizes)
+		material.set_shader_parameter("dust_bridge_profiles",_bridge_profiles)
 	material.set_shader_parameter("dust_bridge_roof",_bridge_roof)
 	material.set_shader_parameter("dust_bridge_height_offset",_bridge_height_offset)
 

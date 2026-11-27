@@ -11,6 +11,7 @@ const BODY_SCALE: float = 0.88 # Owner-requested smaller physical car, shared wi
 @export var single_pedal: bool = false # Accelerator plus stopped D/R selection; no brake/handbrake pedals.
 @export var handbrake_enabled: bool = true
 @export var blended_regeneration: bool = false # Automatic four-wheel lift-off braking independent of pedal layout.
+@export var blend_regeneration_with_brake: bool = false # Increase deceleration from lift-off as the brake pedal is pressed.
 @export_range(0.0, 30.0, 0.1) var regeneration: float = 0.0 # Lift-off deceleration, m/s²; one pedal blends automatic brakes.
 @export_range(0.05, 0.4, 0.01) var coast_pedal: float = 0.18 # Neutral accelerator point for one-pedal cars.
 @export var rear_steering: bool = false # Rear wheels oppose input; the fixed front axle leads the turn.
@@ -18,6 +19,7 @@ const BODY_SCALE: float = 0.88 # Owner-requested smaller physical car, shared wi
 @export_range(0.5, 1.0, 0.01) var winter_road_grip: float = 1.0 # Additional multiplier on winter asphalt only.
 @export_range(0.1, 1.0, 0.01) var winter_lateral_grip: float = 1.0 # Sideways traction on winter asphalt; leaves straight-line traction intact.
 @export var soil_drag_multiplier: float = 1.0
+@export_range(0.0, 1.0, 0.01) var partial_grass_drag_scale: float = 1.0 # Ease grass drag with one or two wheels off the road.
 @export var wheel_soil_drag: bool = true # Four wheel contacts apply soil resistance and asymmetric pull.
 @export var lift_off_rotation: float = 0.0 # Bounded rear unloading, rad/s at speed while coasting and steering.
 @export var lift_off_grip_loss: float = 0.0
@@ -109,6 +111,8 @@ func snapshot() -> Dictionary:
 	if not single_pedal: result.erase("single_pedal")
 	if handbrake_enabled: result.erase("handbrake_enabled")
 	if not blended_regeneration: result.erase("blended_regeneration")
+	if not blend_regeneration_with_brake: result.erase("blend_regeneration_with_brake")
+	if partial_grass_drag_scale == 1.0: result.erase("partial_grass_drag_scale")
 	if low_speed_steering_scale == 1.0: result.erase("low_speed_steering_scale")
 	if low_speed_steering_rate_scale == 1.0: result.erase("low_speed_steering_rate_scale")
 	if launch_lateral_response_scale == 1.0: result.erase("launch_lateral_response_scale")

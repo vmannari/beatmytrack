@@ -38,9 +38,12 @@ func run() -> void:
 	state.position = track.spawn
 	var control := DriveFrame.sample(0,1,0)
 	var neutral := DriveFrame.new()
+	_check_super_rally_acceleration()
 	for id: String in VehicleCatalog.IDS:
 		var model := VehicleAudioModel.new()
 		model.configure(id,VehicleCatalog.config(id).maximum_speed)
+		if id == "super_rally":
+			check(model.engine_bank == id, "Super Rally uses its dedicated exhaust recordings")
 		check(model.rpm==model.idle_rpm and model.gear==1,"clean drivetrain start: "+id)
 		var state_before: Array = state.snapshot()
 		var frame_before: Array = control.packed()
@@ -62,6 +65,8 @@ func run() -> void:
 		check(model.reverse and model.gear== -1 and model.load_amount>0,"reverse follows brake pedal: "+id)
 		check(state_before.size()==state.snapshot().size(),"audio adds no canonical fields: "+id)
 	var audio := VehicleAudio.new()
+	# Exercise pause on a playing stream, including with the headless dummy driver.
+	audio.output_enabled = true
 	root.add_child(audio)
 	audio.configure("compact",config)
 	check(audio.get_child_count()==23,"bounded race voices including one kerb loop, continuous desert texture and two non-desert debris slots")
@@ -145,14 +150,54 @@ func run() -> void:
 	print("VEHICLE_AUDIO: %d checks, %d failures"%[checks,failures])
 	quit(1 if failures>0 else 0)
 
+func _check_super_rally_acceleration() -> void:
+	var config := VehicleCatalog.config("super_rally")
+	var throttle := DriveFrame.sample(0,1,0)
+	for fps: int in [30,60,120]:
+		var sim := VehicleSimulation.new(config)
+		sim.reset(Vector2.ZERO,0)
+		var model := VehicleAudioModel.new()
+		model.configure("super_rally",config.maximum_speed)
+		var in_sync := true
+		var shift_drops := 0
+		var frame_ticks: int = roundi(120.0/fps)
+		for tick: int in range(8 * 120):
+			var input := throttle if tick < 6 * 120 else DriveFrame.new()
+			sim.step(input)
+			if (tick+1) % frame_ticks != 0: continue
+			var last_pitch := model.playback_pitch(1)
+			var shifted := model.advance(sim.state,input,1.0/fps)
+			var gear_top: float = config.maximum_speed * VehicleAudioModel.GEAR_TOPS[model.gear-1]
+			var target := lerpf(model.idle_rpm,model.redline_rpm,clampf(sim.state.velocity.y/gear_top,0,1))
+			in_sync = in_sync and absf(model.rpm-target) < 1.0
+			if shifted and model.playback_pitch(1) < last_pitch: shift_drops += 1
+		check(in_sync and shift_drops == 4,"Super Rally follows launch, gear changes and coast at %d FPS"%fps)
+	var held := VehicleState.new()
+	held.launch_delay_until = 72
+	var model := VehicleAudioModel.new()
+	model.configure("super_rally",config.maximum_speed)
+	model.advance(held,throttle,0.1)
+	check(model.rpm == model.idle_rpm and model.load_amount == 0.0,"false-start hold precedes powered exhaust")
+	held.launch_delay_until = 0
+	model.advance(held,throttle,0.1,true)
+	check(model.rpm > model.idle_rpm,"countdown allows free revving")
+	held.velocity = Vector2(12,0)
+	model.advance(held,DriveFrame.sample(0,1,1),0.1)
+	check(model.rpm == model.idle_rpm and model.load_amount < 0.05,"sideways travel and simultaneous braking do not drive engine pitch")
+
 func _record_previews() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(evidence))
+	# Leaving the real race above resumes the menu record during these takes.
+	var music_bus: int = AudioServer.get_bus_index("Music")
+	var music_muted: bool = AudioServer.is_bus_mute(music_bus)
+	AudioServer.set_bus_mute(music_bus,true)
 	var record := AudioEffectRecord.new()
 	record.format = AudioStreamWAV.FORMAT_16_BITS
 	AudioServer.add_bus_effect(0,record)
 	GameSoundtrack.instance().windows_output.sync_output()
 	for id: String in VehicleCatalog.IDS:
 		var audio := VehicleAudio.new()
+		audio.use_windows_impacts = false # Capture the body hit in the same recording.
 		root.add_child(audio)
 		var config: HandlingConfig = VehicleCatalog.config(id)
 		audio.configure(id,config)
@@ -181,9 +226,15 @@ func _record_previews() -> void:
 			var peak: int = 0
 			for offset: int in range(0,pcm.size(),2): peak = maxi(peak,absi(pcm.decode_s16(offset)))
 			check(peak>1000 and peak<32700,"captured mix is audible and unclipped: "+id)
+			var tail_peak: int = 0
+			var tail_bytes: int = (recording.mix_rate/8)*2*(2 if recording.stereo else 1)
+			for offset: int in range(maxi(0,pcm.size()-tail_bytes),pcm.size(),2):
+				tail_peak = maxi(tail_peak,absi(pcm.decode_s16(offset)))
+			check(tail_peak<=1,"paused vehicle preview ends in silence: "+id)
 			check(recording.save_to_wav(evidence.path_join(id+"-driving.wav"))==OK,"saved playable preview: "+id)
 		audio.free()
 	for index: int in range(AudioServer.get_bus_effect_count(0)):
 		if AudioServer.get_bus_effect(0,index)==record:
 			AudioServer.remove_bus_effect(0,index)
 			break
+	AudioServer.set_bus_mute(music_bus,music_muted)

@@ -59,6 +59,7 @@ static func _roles(car: CarVisual) -> Array:
 	return roles
 
 static func _replace_material(value: Material, bindings: Dictionary) -> Material:
+	value = LiveryGraphics.source_material(value)
 	return bindings.get(value,value) if value != null else null
 
 static func _bind(node: Node, bindings: Dictionary) -> void:
@@ -68,7 +69,8 @@ static func _bind(node: Node, bindings: Dictionary) -> void:
 		if node.mesh != null and node.material_override == null:
 			for surface: int in range(node.mesh.get_surface_count()):
 				var current: Material = node.get_active_material(surface)
-				if bindings.has(current): node.set_surface_override_material(surface,bindings[current])
+				var bound := _replace_material(current,bindings)
+				if bound != current: node.set_surface_override_material(surface,bound)
 	for child: Node in node.get_children(): _bind(child,bindings)
 
 static func _open(car: CarVisual, category: String, option: String) -> Dictionary:
@@ -186,6 +188,7 @@ static func bake(car: CarVisual, category: String, option: String) -> Error:
 	for index: int in range(source_frames.size()):
 		var original: Node3D = source_frames[index]
 		var copy: Node3D = original.duplicate()
+		_bind(copy,{})
 		copy.name = "ModuleFrame_"+str(index)
 		holder.add_child(copy)
 		declarations.append({"node":holder.get_path_to(copy),"parent":car.get_path_to(original.get_parent()),"name":str(original.name),"kit":index < kit_count})

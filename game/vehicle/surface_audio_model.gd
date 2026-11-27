@@ -11,6 +11,10 @@ var sand_depth: float = 0.0
 var gravel: float = 0.0
 var water: float = 0.0
 var kerb: float = 0.0
+# One bit per axle lets the following axle strike while the leading one is still on the strip.
+const FRONT_AXLE: int = 1
+const REAR_AXLE: int = 2
+var kerb_axles: int = 0
 var snow: float = 0.0
 var snow_bank: float = 0.0
 var snow_body: float = 0.0
@@ -36,6 +40,7 @@ func reset() -> void:
 	gravel = 0.0
 	water = 0.0
 	kerb = 0.0
+	kerb_axles = 0
 	snow = 0.0
 	snow_bank = 0.0
 	snow_body = 0.0
@@ -58,6 +63,7 @@ func sample(state: VehicleState, frame: DriveFrame, track: NativeTrack, delta: f
 		gravel = shared_contacts.gravel
 		water = shared_contacts.water
 		kerb = shared_contacts.kerb
+		kerb_axles = shared_contacts.kerb_axles
 		snow = shared_contacts.snow
 		snow_bank = shared_contacts.snow_bank
 		snow_body = shared_contacts.snow_body
@@ -81,6 +87,7 @@ func sample_contacts(state: VehicleState, track: NativeTrack, grounded: bool) ->
 	gravel = 0.0
 	water = 0.0
 	kerb = 0.0
+	kerb_axles = 0
 	snow = 0.0
 	snow_bank = 0.0
 	snow_body = 0.0
@@ -96,7 +103,9 @@ func sample_contacts(state: VehicleState, track: NativeTrack, grounded: bool) ->
 			var bank_height: float = track.snow_banks.height_at(point) if winter_ground else 0.0
 			snow_bank = maxf(snow_bank,bank_height/SnowBanks.BANK_HEIGHT)
 			var raised: bool = track!=null and not state.track_elevated and not track.kerbs.triangles.is_empty() and track.kerbs.height_at(point)>.004
-			if raised: kerb += .25
+			if raised:
+				kerb += .25
+				kerb_axles |= FRONT_AXLE if axle>0.0 else REAR_AXLE
 			if winter_ground and (bank_height>.004 or cell in [1,2,5]):
 				snow += .25
 			elif raised and theme!="desert":

@@ -21,6 +21,8 @@ func settle(audio: VehicleAudio, state: VehicleState, frame: DriveFrame, track: 
 func run() -> void:
 	var track: NativeTrack = NativeTrack.read("res://resources/tracks/ellipse.json")
 	track.metadata.theme = "pine"
+	# This raster-only fixture has no authored grass verge around its shoulder.
+	track.metadata.erase("creator_document")
 	var state := VehicleState.new()
 	state.position = Vector2.ZERO
 	state.velocity = Vector2(0,14)
@@ -116,6 +118,7 @@ func run() -> void:
 	track.cells.fill(0)
 	var impact_streams: Array[AudioStream] = []
 	var gains: Array[float] = []
+	var pitches: Array[float] = []
 	for impulse: float in [2.5,9.0,20.0]:
 		audio.reset()
 		audio.present(state,coast,track,.1,false)
@@ -123,8 +126,21 @@ func run() -> void:
 		audio.present(state,coast,track,.016,false)
 		impact_streams.append(audio.events[0].stream)
 		gains.append(audio.events[0].volume_linear)
+		pitches.append(audio.events[0].pitch_scale)
 	check(impact_streams[0]!=impact_streams[1] and impact_streams[1]!=impact_streams[2],"light, medium and heavy contacts select different mastered bodies")
 	check(gains[0]<gains[1] and gains[1]<gains[2],"impact energy is proportional to severity")
+	check(pitches[0]>pitches[1] and pitches[1]>pitches[2],"harder hits sound lower and heavier on the same body")
+	var responses: Dictionary = {}
+	var engine_streams: Dictionary = {}
+	for id: String in VehicleCatalog.IDS:
+		audio.configure(id,VehicleCatalog.config(id))
+		audio.begin_physics_feedback()
+		audio.collision(Vector2(7,0))
+		responses[audio.events[0].pitch_scale] = id
+		engine_streams[audio.engine_load[0].stream] = id
+	check(responses.size()==VehicleCatalog.IDS.size(),"the same hit has a distinct resonance on every body")
+	check(engine_streams.size()==VehicleCatalog.IDS.size(),"every playable car has its own engine recording or synthesized motor")
+	audio.configure("compact",config)
 	track.metadata.theme = "desert"
 	settle(audio,state,power,track)
 	state.velocity = Vector2.ZERO

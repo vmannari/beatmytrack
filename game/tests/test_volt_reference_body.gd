@@ -23,7 +23,7 @@ func first_surface(car: CarVisual,origin: Vector3) -> String:
 	return label
 func run() -> void:
 	var factory: Dictionary=VehicleLivery.defaults("electric")
-	check(factory.colors.body=="b8bbb9" and factory.colors.accent=="272f33","silver factory finish and charcoal accent")
+	check(VehicleLivery.volt_factory_finish(factory,"electric"),"cobalt and violet factory finish")
 	var former: Dictionary=factory.duplicate(true)
 	former.colors.body="638d86"
 	former.colors.accent="263c43"

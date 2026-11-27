@@ -61,6 +61,20 @@ func run() -> void:
 		check(Icons.ready(id,app.records) and picker.get_popup().get_item_icon(row)==Icons.texture(id,app.records),"reopened dropdown recovers evicted picture "+id)
 	check(app.header_car_cache.captures==captures_before,"evicted pictures reuse exact disk files without rendering")
 	picker.get_popup().hide()
+	var refreshes: Array[int] = [0]
+	app.header_car_cache.changed.connect(func(_id: String) -> void: refreshes[0] += 1)
+	picker.show_popup()
+	await RenderingServer.frame_post_draw
+	var popup: PopupMenu = picker.get_popup()
+	check(popup.visible and popup.find_children("*","CanvasModulate",false,false).is_empty(),"warm dropdown is fully opaque on its first draw")
+	for row: int in range(popup.item_count):
+		check(popup.get_item_icon(row)!=null,"warm dropdown has a texture on its first draw")
+	check(refreshes[0]==0 and app.header_car_cache.idle(),"warm dropdown schedules no cache work or redundant refresh")
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--evidence-root="):
+			var path: String = arg.trim_prefix("--evidence-root=").path_join("warm-dropdown.png")
+			check(root.get_texture().get_image().save_png(path)==OK,"record first warm dropdown draw")
+	popup.hide()
 	var other := LocalRecords.new(folder.path_join("other.json"))
 	Icons.customized.clear()
 	app.header_car_cache.request_pictures(other)

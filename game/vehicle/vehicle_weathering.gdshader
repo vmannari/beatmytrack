@@ -145,7 +145,7 @@ void fragment() {
 	float grain_darkening = 0.32 * road_film;
 	float packed_lower = road_film * (0.20 + mud * 0.25);
 	vec3 residue = deposit_color.rgb * (0.87 + mottling * 0.18 - grain_darkening * speckles) * (1.0 - packed_lower);
-	vec3 decorated_paint = apply_graphics(paint_color.rgb,body_point,n);
+	vec3 decorated_paint = apply_graphics(paint_color.rgb,body_point,n,clamp(dot(normalize(NORMAL),VIEW),0.0,1.0));
 	ALBEDO = mix(decorated_paint * (1.0 - surface_wetness * 0.10), residue, deposit);
 	float snow_coat = clamp(snow * max(coverage, upward * 0.38 * (1.0 - rear_only) * (1.0 - wheel_surface)) * (film + splashes) * remaining, 0.0, 0.94);
 	snow_coat = 1.0 - (1.0 - snow_coat) * (1.0 - slow_snow * (1.0 - coverage) * slow_scope * 0.38 * slow_remaining);

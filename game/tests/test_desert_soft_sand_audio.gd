@@ -60,7 +60,10 @@ func run() -> void:
 		audio.begin_physics_feedback()
 		audio.resolved_contact(state,track,state.velocity,Vector2(0,4),state.heading)
 		settle(audio,state,track)
-		check(audio.surface_model.kerb>0,"fixture touches actual raised bank: "+id)
+		if config.air_cushion:
+			check(audio.surface_model.kerb==0,"air cushion has no wheels touching the bank")
+		else:
+			check(audio.surface_model.kerb>0,"fixture touches actual raised bank: "+id)
 		state.tick = int(snapshot[9])
 		check(snapshot==state.snapshot(),"sound leaves canonical state unchanged apart from fixture tick: "+id)
 		rows.append({"car":id,"road_sand":road,"bank_sand":audio.levels.sand,"bank_kerb":audio.levels.kerb_roll,"bank_thuds":audio.kerb_count})
@@ -68,13 +71,18 @@ func run() -> void:
 			check(audio.levels.kerb_roll>0 and audio.kerb_count>0,"baseline reproduces concrete bank thuds: "+id)
 		else:
 			check(audio.levels.kerb_roll==0 and audio.kerb_count==0,"raised desert sand has no hard rumble or entry thud: "+id)
-			check(audio.levels.sand>road*1.25,"deeper bank builds a soft sand rush: "+id)
-			check((audio.layers.sand as AudioStreamPlayer).pitch_scale<road_pitch,"bank sand has a slightly fuller tone: "+id)
+			if config.air_cushion:
+				check(road==0 and audio.levels.sand==0,"hovering has no sand tyre noise on road or bank")
+			else:
+				check(audio.levels.sand>road*1.25,"deeper bank builds a soft sand rush: "+id)
+				check((audio.layers.sand as AudioStreamPlayer).pitch_scale<road_pitch,"bank sand has a slightly fuller tone: "+id)
 			check(audio.get_child_count()==23,"reuses bounded original players: "+id)
 		state.position.y = 4
 		track.cells.fill(2)
 		settle(audio,state,track)
-		if not baseline: check(audio.levels.sand>road*1.5,"loose terrain also carries deeper sand: "+id)
+		if not baseline:
+			if config.air_cushion: check(audio.levels.sand==0,"hovering stays free of loose sand tyre noise")
+			else: check(audio.levels.sand>road*1.5,"loose terrain also carries deeper sand: "+id)
 		track.cells.fill(0)
 		audio.reset()
 		var sim := VehicleSimulation.new(config)

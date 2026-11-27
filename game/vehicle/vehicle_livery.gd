@@ -1,6 +1,8 @@
 class_name VehicleLivery
 extends RefCounted
 ## Current local cosmetic data. File upgrades live at the persistence boundary.
+const VOLT_COBALT := "334c9e"
+const VOLT_VIOLET := "651fb0"
 const VERSION: int = 2
 const SLOTS: Array[String] = ["body", "accent", "detail"]
 const SURFACES: Array[String] = ["hood", "roof"]
@@ -15,8 +17,8 @@ static func empty_sticker() -> Dictionary:
 
 static func defaults(id: String) -> Dictionary:
 	return {"version":VERSION, "colors":{
-		"body":str({"super_rally":"b73528", "compact":"30627d", "pickup":"944638", "classic":"739181", "formula":"c8ad58", "kart":"b96d43", "forklift":"d5a62d", "electric":"b8bbb9", "hovercraft":"b54b3d"}.get(id,"30627d")),
-		"accent":"20272a" if id == "super_rally" else "e0d5b5" if VehicleCatalog.chassis_id(id) == "compact" else "272f33" if id == "electric" else "253239" if id == "hovercraft" else "d9d0b7", "detail":"a4abad" if id == "super_rally" else "9ba8ab" if id == "electric" else "a6b3b4" if id == "hovercraft" else "c78e4c"},
+		"body":str({"super_rally":"b73528", "compact":"30627d", "pickup":"944638", "classic":"739181", "formula":"c8ad58", "kart":"b96d43", "forklift":"d5a62d", "electric":VOLT_COBALT, "hovercraft":"b54b3d"}.get(id,"30627d")),
+		"accent":"20272a" if id == "super_rally" else "e0d5b5" if VehicleCatalog.chassis_id(id) == "compact" else VOLT_VIOLET if id == "electric" else "253239" if id == "hovercraft" else "d9d0b7", "detail":"a4abad" if id == "super_rally" else "9ba8ab" if id == "electric" else "a6b3b4" if id == "hovercraft" else "c78e4c"},
 		"pattern":"plain", "stickers":{"hood":empty_sticker(), "roof":empty_sticker()}}
 
 static func _color(value: Variant) -> bool:
@@ -71,5 +73,10 @@ static func valid_collection(value: Variant) -> bool:
 		if not premium.is_empty() and premium.vehicle != id: return false
 	return true
 
+# The original multitone paint is a factory colourway. Saved solid colours
+# and user-selected graphic designs keep their own pigment and layout.
+static func volt_factory_finish(value: Dictionary, id: String) -> bool:
+	return id == "electric" and value.get("pattern") == "plain" and value.colors.body == VOLT_COBALT and value.colors.accent == VOLT_VIOLET
+
 static func decorated(value: Dictionary, id: String) -> bool:
-	return value.get("pattern", "plain") != "plain" or value.stickers.hood.id != "none" or (LiveryCatalog.has_roof(id) and value.stickers.roof.id != "none")
+	return volt_factory_finish(value, id) or value.get("pattern", "plain") != "plain" or value.stickers.hood.id != "none" or (LiveryCatalog.has_roof(id) and value.stickers.roof.id != "none")

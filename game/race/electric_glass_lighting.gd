@@ -7,7 +7,7 @@ var _car: WeakRef
 var _night: bool = false
 
 func configure(car: CarVisual, theme: String) -> void:
-	var night: bool = car.vehicle_id == "electric" and theme == "night_city"
+	var night: bool = car.vehicle_id in ["compact","electric","super_rally"] and theme == "night_city"
 	if _car != null and _car.get_ref() == car and _night == night: return
 	reset()
 	_car = weakref(car)

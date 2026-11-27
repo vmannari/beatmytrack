@@ -29,6 +29,27 @@ def audit():
         if match:
             classes[match[1]] = path.relative_to(ROOT).as_posix()
     errors, checked = [], 0
+    # These affect driving, audio, dust, or the road after assembly. A change
+    # to any of them used to force every Garage car back through its builder.
+    runtime_only = (
+        "track/bridge_structure.gdshader",
+        "track/creator_road.gdshaderinc",
+        "track/desert_bridge.gdshader",
+        "track/outcrop_surface.gdshader",
+        "vehicle/dust_bridge_clip.gdshaderinc",
+        "vehicle/sand_dust.gd",
+        "vehicle/vehicle_audio.gd",
+        "vehicle/vehicle_audio_model.gd",
+        "vehicle/vehicle_simulation.gd",
+    )
+    for relative in runtime_only:
+        path = "game/" + relative
+        if not (ROOT / path).is_file() or consumers(path):
+            errors.append(f"Runtime-only source must leave prepared models valid: {path}")
+    for path in ("game/vehicle/car_visual.gd", "game/vehicle/unknown_builder.gd",
+                 "game/track/unknown_material.gdshader"):
+        if consumers(path) != set(SPEC["vehicles"]):
+            errors.append(f"Expected all car models to depend on {path}")
     families = ("compact", "electric", "kart", "forklift", "hovercraft")
     for path in (ROOT / "game/vehicle").iterdir():
         if path.suffix not in (".gd", ".gdshader", ".gdshaderinc"):

@@ -33,8 +33,9 @@ func run() -> void:
 		actual.erase(key)
 	actual.erase("winter_lateral_grip") # Later winter-only tuning does not change the selected dry setup.
 	check(actual == expected, "all physical fields match selected Brake turn 5.5")
-	check(TESTS.names("kart").is_empty(), "kart has no test choices")
-	for index: int in range(-1, 6): check(TESTS.config("kart", index).snapshot() == final.snapshot(), "kart rejects preset %d" % index)
+	check(TESTS.names("kart") == ["Refined handling"], "kart offers one comparison tune")
+	check(TESTS.config("kart", -1).snapshot() == final.snapshot(), "kart retains exact current handling")
+	for index: int in range(1, 6): check(TESTS.config("kart", index).snapshot() == final.snapshot(), "kart rejects preset %d" % index)
 	var first := VehicleSimulation.new(accepted)
 	var second := VehicleSimulation.new(selected)
 	for tick: int in range(3600):
@@ -52,7 +53,7 @@ func run() -> void:
 	while not game.preparation_complete: await process_frame
 	game.set_physics_process(false)
 	check(game.handling.snapshot() == final.snapshot() and game.sim.config.snapshot() == final.snapshot(), "actual race installs final handling")
-	check(game.hud.handling_test_choice == null and not game.attempt_practice, "ordinary kart race has no selector and is eligible for results")
+	check(game.hud.handling_test_choice != null and game.hud.handling_test_choice.selected == 0 and not game.attempt_practice, "ordinary kart race starts on eligible current handling")
 	game.select_handling_test(5)
 	check(game.handling.snapshot() == final.snapshot() and not game.attempt_practice, "direct preset selection cannot alter the final race")
 	print("KART_FINAL_HASH ", JSON.stringify(final.snapshot(), "", true).sha256_text())

@@ -13,6 +13,9 @@ func settle() -> void:
 		if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
 func run() -> void:
 	root.size = Vector2i(1000,640)
+	# Compare exact colours with a stationary exposure and no temporal dither.
+	Engine.time_scale = 0.0
+	root.use_debanding = false
 	var prepared: bool = "--prepared" in OS.get_cmdline_user_args()
 	var evidence: String = OUT
 	for argument: String in OS.get_cmdline_user_args():
@@ -33,21 +36,20 @@ func run() -> void:
 		view.read_only = true; view.size = Vector2(1000,640); view.livery = VehicleLivery.defaults("super_rally")
 		root.add_child(view)
 		while not view.showroom_ready or not view.car.model_ready: await process_frame
+		view.showroom_viewport.use_debanding = false
 		view.finish_car_transition(); view.finish_paint_transition(); view.finish_kit_transition()
 		var car: CarVisual = view.car
 		check(car.find_children("*","Skeleton3D",true,false).is_empty() and car.find_children("*","AnimationPlayer",true,false).is_empty(),"source rig and animations are absent")
 		var glass_count: int = 0; var triangles: int = 0; var contours: int = 0; var contours_unshadowed: bool = true
 		for part: MeshInstance3D in car.find_children("*","MeshInstance3D",true,false):
 			if part.mesh != null: triangles += part.mesh.get_faces().size()/3
-			var material: StandardMaterial3D = part.get_active_material(0) as StandardMaterial3D
 			var marking: ShaderMaterial = part.get_active_material(0) as ShaderMaterial
 			if marking != null and marking.shader == preload("res://vehicle/panel_contour.gdshader") and marking.get_shader_parameter("contour_color") == Color("303b40"):
 				contours += 1
 				contours_unshadowed = contours_unshadowed and part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if material != null and material.albedo_color == Color("101b20"):
+			if marking != null and marking.shader == preload("res://vehicle/electric_glass.gdshader"):
 				glass_count += 1
-				var surface: StandardMaterial3D = part.get_active_material(0) as StandardMaterial3D
-				check(surface != null and surface.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and surface.albedo_color.a == 1.0,"native windows are fully opaque")
+				check(marking.get_shader_parameter("pane_type")==1 and not "ALPHA" in marking.shader.code,"laminated panes use the opaque depth-writing shader")
 		check(glass_count == 1,"all original glazing shares one opaque native surface")
 		check(contours == 1 and contours_unshadowed,"door, handle and fuel outlines form one unshadowed marking surface")
 		check(triangles < (50000 if reduced else 85000),"assembled car stays below the allocated 50k/85k exterior-detail budget")
@@ -75,6 +77,23 @@ func run() -> void:
 		metrics.append({"simple":reduced,"triangles":triangles})
 		view.free(); await process_frame
 	if prepared: check(preload("res://vehicle/modular_car_base.gd").hits+preload("res://ui/garage_car_cache.gd").hits >= 2,"both quality tiers actually restore prepared geometry")
+	var race_car := CarVisual.new()
+	race_car.vehicle_id = "super_rally"
+	root.add_child(race_car)
+	while not race_car.model_ready: await process_frame
+	var lighting := preload("res://race/electric_glass_lighting.gd").new()
+	lighting.configure(race_car,"night_city")
+	check(not lighting._bindings.is_empty(),"Night City binds the Super Rally glazing")
+	var night_panes := lighting._bindings.duplicate()
+	for binding: Dictionary in night_panes:
+		var part: MeshInstance3D = binding.node.get_ref()
+		var shader: ShaderMaterial = part.get_active_material(binding.index)
+		check(shader.get_shader_parameter("night_mode")==true and shader.get_shader_parameter("pane_type")==1,"night tint is active on the fitted panes")
+	lighting.configure(race_car,"pine")
+	for binding: Dictionary in night_panes:
+		var part: MeshInstance3D = binding.node.get_ref()
+		check(part.get_active_material(binding.index).get_shader_parameter("night_mode")!=true,"daylight restores the original glazing")
+	race_car.free()
 	var file := FileAccess.open(folder.path_join("acceptance.json"),FileAccess.WRITE)
 	file.store_string(JSON.stringify({"checks":checks,"failures":failures,"metrics":metrics},"\t")); file.close()
 	print("CHALLENGER_HELLCAT: %d checks, %d failures; %s" % [checks,failures,JSON.stringify(metrics)])

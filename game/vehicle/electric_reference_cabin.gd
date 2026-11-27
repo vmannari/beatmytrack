@@ -2,6 +2,74 @@ extends RefCounted
 ## Formed glasshouse for the premium Electric fastback; front is negative Z.
 const Surface = preload("res://vehicle/electric_reference_mesh.gd")
 const Body = preload("res://vehicle/electric_reference_body.gd")
+static var quarter_meshes: Dictionary = {}
+
+# Slide one existing longitudinal grid line across the formed C-pillar to
+# meet a pointed quarterlight. Both finishes use the same boundary vertices.
+static func finish_quarter_glass(parent: Node3D) -> void:
+	for side: float in [-1.0, 1.0]:
+		var suffix := str(side).replace(".", "_")
+		var panel := parent.get_node("ReferenceRearQuarterPanel" + suffix) as MeshInstance3D
+		var source := panel.mesh as ArrayMesh
+		if not quarter_meshes.has(source):
+			if quarter_meshes.size() >= 8:
+				quarter_meshes.clear()
+			quarter_meshes[source] = _quarter_parts(source)
+		var pieces: Array = quarter_meshes[source]
+		panel.mesh = pieces[1]
+		var glass := MeshInstance3D.new()
+		glass.name = "VoltRearQuarterGlass" + suffix
+		glass.mesh = pieces[0]
+		glass.material_override = (parent.get_node("ReferenceRearSideGlass" + suffix) as MeshInstance3D).get_active_material(0)
+		parent.add_child(glass)
+
+static func _quarter_parts(source: ArrayMesh) -> Array:
+	var arrays := source.surface_get_arrays(0)
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var position: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normal: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var bent := position.duplicate()
+	var shading := normal.duplicate()
+	var rows: Dictionary = {}
+	for i: int in uv.size():
+		var row := roundi(uv[i].y * 10000.0)
+		if not rows.has(row): rows[row] = []
+		rows[row].append(i)
+	const DIVISION := 2.0 / 9.0
+	for row: Array in rows.values():
+		row.sort_custom(func(a: int,b: int) -> bool: return uv[a].x < uv[b].x)
+		var height: float = uv[row[0]].y
+		const TIP_HEIGHT := 0.5
+		var span := pow(height / TIP_HEIGHT, 0.79) if height <= TIP_HEIGHT else pow((1.0-height)/(1.0-TIP_HEIGHT), 0.82)
+		var end := DIVISION + 0.47 * span
+		for i: int in row:
+			var u := uv[i].x
+			var target := u * end / DIVISION if u <= DIVISION else lerpf(end,1.0,(u-DIVISION)/(1.0-DIVISION))
+			for col: int in range(1,row.size()):
+				var left: int = row[col-1]
+				var right: int = row[col]
+				if target > uv[right].x: continue
+				var t := inverse_lerp(uv[left].x,uv[right].x,target)
+				bent[i] = position[left].lerp(position[right],t)
+				shading[i] = normal[left].lerp(normal[right],t).normalized()
+				break
+	var meshes: Array = []
+	for pane: bool in [true,false]:
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for face: int in range(0,indices.size(),3):
+			var middle := (uv[indices[face]].x + uv[indices[face+1]].x + uv[indices[face+2]].x) / 3.0
+			if (middle < DIVISION) != pane: continue
+			for offset: int in 3:
+				var i := indices[face+offset]
+				surface.set_normal(shading[i])
+				surface.set_uv(Vector2(uv[i].x / DIVISION,uv[i].y) if pane else uv[i])
+				surface.add_vertex(bent[i])
+		surface.index()
+		surface.generate_tangents()
+		meshes.append(surface.commit())
+	return meshes
 
 static func cubic(a: float,b: float,c: float,d: float,t: float) -> float:
 	var s: float=1.0-t
@@ -99,13 +167,22 @@ static func build(car: CarVisual,paint: Material,trim: Material,glass: Material)
 	# Blue-grey side glass stays dark while separating the individual panes.
 	var side_glass: Material=glass.duplicate()
 	if side_glass is ShaderMaterial:
+		(side_glass as ShaderMaterial).set_shader_parameter("pane_type",1)
 		(side_glass as ShaderMaterial).set_shader_parameter("glass_tint_srgb",Vector3(0.095,0.140,0.175))
 	var top_glass: Material=glass.duplicate()
 	if top_glass is ShaderMaterial:
+		(top_glass as ShaderMaterial).set_shader_parameter("pane_type",1)
 		(top_glass as ShaderMaterial).set_shader_parameter("show_frit",false)
 	var roof_glass: Material=top_glass.duplicate()
 	if roof_glass is ShaderMaterial:
+		(roof_glass as ShaderMaterial).set_shader_parameter("pane_type",2)
 		(roof_glass as ShaderMaterial).set_shader_parameter("glass_tint_srgb",Vector3(0.026,0.043,0.055))
+	var rail := CompactFinish.alloy(Color("737882"))
+	rail.metallic = 0.65
+	rail.roughness = 0.20
+	var pillar := CompactFinish.alloy(Color("1c1d23"))
+	pillar.metallic = 0.36
+	pillar.roughness = 0.24
 	var sections: Array=[["ReferenceCanopyGlass",0.0,0.285,top_glass,24],["ReferencePanoramicRoof",0.289,0.756,roof_glass,20]]
 	for section: Array in sections:
 		var label: String=section[0]
@@ -133,22 +210,22 @@ static func build(car: CarVisual,paint: Material,trim: Material,glass: Material)
 			return top_point(lerpf(0.02,0.98,u),lerpf(begin,end,v)),trim,Vector3.UP,car.simple_model)
 	for edge: int in range(2):
 		Surface.patch(car.body,"ReferenceRoofRail"+str(edge),4,72,func(u: float,v: float)->Vector3:
-			return top_point(lerpf(0.0,0.02,u) if edge==0 else lerpf(0.98,1.0,u),v),paint,Vector3.UP,car.simple_model)
+			return top_point(lerpf(0.0,0.02,u) if edge==0 else lerpf(0.98,1.0,u),v),rail,Vector3.UP,car.simple_model)
 	for side: float in [-1.0,1.0]:
 		var hint:=Vector3(side,0.2,0.0)
 		var suffix: String=str(side)
 		Surface.patch(car.body,"ReferenceWindowBottom"+suffix,60,4,func(u: float,v: float)->Vector3:
 			return side_point(side,u,lerpf(0.0,0.075,v)),paint,hint,car.simple_model)
 		Surface.patch(car.body,"ReferenceWindowTop"+suffix,60,4,func(u: float,v: float)->Vector3:
-			return side_point(side,u,lerpf(0.945,1.0,v)),paint,hint,car.simple_model)
+			return side_point(side,u,lerpf(0.945,1.0,v)),pillar,hint,car.simple_model)
 		# Each glass pane is separate, with the A, B and C pillars occupying the
 		# intervening surface rather than floating above a single black window.
 		Surface.patch(car.body,"ReferenceAPillar"+suffix,16,24,func(u: float,v: float)->Vector3:
-			return side_point(side,lerpf(0.0,glass_start(v),u),lerpf(0.075,0.945,v)),paint,hint,car.simple_model)
+			return side_point(side,lerpf(0.0,glass_start(v),u),lerpf(0.075,0.945,v)),pillar,hint,car.simple_model)
 		Surface.patch(car.body,"ReferenceFrontSideGlass"+suffix,28,24,func(u: float,v: float)->Vector3:
 			return side_point(side,lerpf(glass_start(v),b_center(v)-0.012,u),lerpf(0.075,0.945,v)),side_glass,hint,car.simple_model)
 		Surface.patch(car.body,"ReferenceBPillar"+suffix,4,24,func(u: float,v: float)->Vector3:
-			return side_point(side,b_center(v)+lerpf(-0.012,0.012,u),lerpf(0.075,0.945,v)),trim,hint,car.simple_model)
+			return side_point(side,b_center(v)+lerpf(-0.012,0.012,u),lerpf(0.075,0.945,v)),pillar,hint,car.simple_model)
 		Surface.patch(car.body,"ReferenceRearSideGlass"+suffix,22,24,func(u: float,v: float)->Vector3:
 			return side_point(side,lerpf(b_center(v)+0.012,c_center(v)-0.008,u),lerpf(0.075,0.945,v)),side_glass,hint,car.simple_model)
 		Surface.patch(car.body,"ReferenceCPillar"+suffix,3,24,func(u: float,v: float)->Vector3:

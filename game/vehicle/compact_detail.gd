@@ -82,6 +82,11 @@ static func build(car: CarVisual, blue: Material, cream: Material, trim: Materia
 	var rubber := VisualGeometry.material(Color("303234"))
 	var bright := CompactFinish.alloy(Color("b5b8ae"))
 	var amber := VisualGeometry.material(Color("d58b32"))
+	var mirror_glass := ShaderMaterial.new()
+	mirror_glass.shader = preload("res://vehicle/electric_glass.gdshader")
+	mirror_glass.set_shader_parameter("mirror_surface",true)
+	mirror_glass.set_shader_parameter("show_frit",false)
+	mirror_glass.set_shader_parameter("glass_tint_srgb",Vector3(0.29,0.35,0.37))
 	await _front(car, blue, cream, trim, alloy,cooperate)
 	if cooperate.is_valid() and not await cooperate.call(): return
 	# The arch rolls out from the actual body skin to a narrow dark opening lip.
@@ -90,17 +95,15 @@ static func build(car: CarVisual, blue: Material, cream: Material, trim: Materia
 			CompactCoachwork.build_arch(car,side,axle,blue,trim)
 			if cooperate.is_valid() and not await cooperate.call(): return
 		await _door(car,side,trim,cooperate)
-		var handle_z: float=CompactCoachwork.DOOR_REAR-0.15
-		VisualGeometry.box(car.body,Vector3(0.018,0.046,0.17),Vector3(side*(CompactCoachwork.body_width(0.835,handle_z)+0.008),0.835,handle_z),trim)
-		VisualGeometry.box(car.body,Vector3(0.023,0.021,0.13),Vector3(side*(CompactCoachwork.body_width(0.846,handle_z)+0.019),0.846,handle_z),bright)
+		_door_pull(car,side,trim,bright)
 		# Sit above the stock arch and the widest fitted fender shoulder.
 		var marker_z: float=-0.940
 		var marker_y: float=0.870
 		VisualGeometry.box(car.body,Vector3(0.020,0.032,0.066),Vector3(side*(CompactCoachwork.body_width(marker_y,marker_z)+0.015),marker_y,marker_z),amber)
-		CompactCoachwork.build_mirror(car,side,trim,bright)
+		CompactCoachwork.build_mirror(car,side,trim,mirror_glass)
 		# Slim drip rails, black windscreen gasket, separate wiper blades.
 		car._seam(car.body,Vector3(side*0.63,1.483,-0.34),Vector3(side*0.63,1.483,1.12),0.010,cream)
-		car._seam(car.body,Vector3(side*0.67,1.083,-0.934),Vector3(side*0.16,1.12,-0.886),0.023,trim)
+		preload("res://vehicle/compact_glazing.gd").wiper(car,side,trim)
 		if cooperate.is_valid() and not await cooperate.call(): return
 	for vent: int in range(18):
 		var u: float=lerpf(-0.4,0.4,vent/17.0)
@@ -128,6 +131,49 @@ static func build(car: CarVisual, blue: Material, cream: Material, trim: Materia
 		var side: float = signf((rotor.get_parent() as Node3D).position.x)
 		rim_detail(car.wheel_kit_frame(rotor),side,alloy,trim,bright)
 		if cooperate.is_valid() and not await cooperate.call(): return
+
+static func _door_pull(car: CarVisual, side: float, trim: Material, bright: Material) -> void:
+	var center := CompactCoachwork.DOOR_REAR-0.15
+	# A rounded recessed cup sits behind a raised, tapered alloy latch.
+	for latch: bool in [false,true]:
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rings: Array[PackedVector3Array] = []
+		var normals: Array[PackedVector3Array] = []
+		for row: int in range(3):
+			var ring := PackedVector3Array()
+			var normal_ring := PackedVector3Array()
+			for i: int in range(24):
+				var angle := TAU*i/24.0
+				var u := cos(angle)
+				var v := sin(angle)
+				var radius: float = [1.0,0.84,0.58][row]
+				var z := center + (0.079 if latch else 0.097)*signf(u)*pow(absf(u),0.62)*radius
+				var y := (0.844 if latch else 0.835)+(0.011 if latch else 0.031)*signf(v)*pow(absf(v),0.78)*radius
+				var depth := [0.008,0.021,0.023] if latch else [0.002,0.006,0.004]
+				ring.append(Vector3(side*(CompactCoachwork.body_width(y,z)+depth[row]),y,z))
+				normal_ring.append(Vector3(side,v*(1.0-row/2.0)*0.8,u*(1.0-row/2.0)*0.3).normalized())
+			rings.append(ring)
+			normals.append(normal_ring)
+		for i: int in range(24):
+			var j := (i+1)%24
+			for row: int in range(2):
+				for k: int in ([0,1,2,0,2,3] if side>0 else [0,2,1,0,3,2]):
+					var ring_index := row if k<2 else row+1
+					var index := i if k==0 or k==3 else j
+					tool.set_normal(normals[ring_index][index])
+					tool.add_vertex(rings[ring_index][index])
+			if i>0 and j!=0:
+				for index: int in ([0,i,j] if side>0 else [0,j,i]):
+					tool.set_normal(Vector3(side,0,0))
+					tool.add_vertex(rings[2][index])
+		tool.index()
+		var part := MeshInstance3D.new()
+		part.name = ("DoorLatch" if latch else "DoorCup")+("Left" if side<0 else "Right")
+		part.mesh = tool.commit()
+		part.material_override = bright if latch else trim
+		car.body.add_child(part)
+
 
 static func rim_detail(parent: Node3D,side: float,alloy: Material,trim: Material,bright: Material) -> void:
 	var lip := Node3D.new()

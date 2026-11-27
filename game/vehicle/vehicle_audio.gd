@@ -5,6 +5,7 @@ const BANK: String = "res://assets/audio/vehicles/"
 const COMPRESSED_LOOPS: Array[String] = ["road", "wind", "water", "sand_roll", "sand", "sand_debris", "kerb_roll", "loose", "grass"]
 const IMPACTS: Array[String] = ["impact_0","impact_1","impact_2"]
 const BODY_CLIPS: Array[String] = ["impact_0","impact_1","impact_2","chassis","snow_hit"]
+const KERB_GAIN: float = 0.75 # About -2.5 dB for both axle strikes and rolling contact.
 const GRIT: Array[String] = ["grit_0","grit_1","grit_2"]
 const GRIT_SPACING: Array[float] = [4.2,6.6,5.1,3.7]
 const STREAM_CACHE_BYTES: int = 24 * 1024 * 1024
@@ -30,6 +31,7 @@ var last_jump_velocity: float = 0.0
 var was_silent: bool = true
 var event_count: int = 0
 var engine_envelope: float = 0.0
+var coast_pedal: float = 0.0
 var grit_distance: float = 0.0
 var grit_cooldown: float = 0.0
 var grit_count: int = 0
@@ -42,7 +44,7 @@ var contact_radius: float = 1.0
 var pending_kerb: float = 0.0
 var kerb_hold: float = 0.0
 var held_kerb: float = 0.0
-var kerb_touching: bool = false
+var previous_kerb_axles: int = 0
 var kerb_cooldown: float = 0.0
 var kerb_count: int = 0
 var bridge_layer_known: bool = false
@@ -132,15 +134,15 @@ func _stream(clip: String, looping: bool) -> AudioStream:
 
 func configure(id: String, config: HandlingConfig, car: Node3D = null) -> void:
 	model.configure(id,config.maximum_speed)
+	coast_pedal = config.coast_pedal
 	surface_model.configure(config)
 	contact_radius = config.collision_radius
 	if car!=null: visible_contact.configure(car,car is CarVisual)
 	else: visible_contact.outline = PackedVector2Array()
 	# Only the selected vehicle's six engine loops are retained by this race.
-	var bank_id: String = "pickup" if model.vehicle_id == "forklift" else VehicleCatalog.chassis_id(model.vehicle_id)
 	for i: int in range(3):
-		engine_load[i].stream = _stream(bank_id+"_%d_load"%i,true)
-		engine_coast[i].stream = _stream(bank_id+"_%d_coast"%i,true)
+		engine_load[i].stream = _stream(model.engine_bank+"_%d_load"%i,true)
+		engine_coast[i].stream = _stream(model.engine_bank+"_%d_coast"%i,true)
 	reset()
 
 func reset() -> void:
@@ -175,7 +177,7 @@ func reset() -> void:
 	pending_kerb = 0.0
 	kerb_hold = 0.0
 	held_kerb = 0.0
-	kerb_touching = false
+	previous_kerb_axles = 0
 	kerb_cooldown = 0.0
 	kerb_count = 0
 	bridge_layer_known = false
@@ -194,7 +196,7 @@ func reset() -> void:
 			player.stream_paused = false
 			# All recorded orders represent one engine. Start even muted voices
 			# at that engine's idle frequency, rather than their native bank RPM.
-			player.pitch_scale = model.rpm/model.anchors[i]
+			player.pitch_scale = model.playback_pitch(i)
 			if output_enabled: player.play()
 	for layer: String in layers:
 		var player: AudioStreamPlayer = layers[layer]
@@ -297,13 +299,13 @@ func _observe_surfaces(state: VehicleState, track: NativeTrack, incoming: Vector
 		(layers.kerb_roll as AudioStreamPlayer).volume_linear = 0.0
 	if track==null or theme=="desert" or state.track_elevated or state.jump_height>0.0 or state.roll_ticks>0:
 		_layer("kerb_roll",0.0,1.0,VehicleSimulation.STEP,true)
-		kerb_touching = false
+		previous_kerb_axles = 0
 		return
 	var current: float = surface_model.kerb
 	var crossed: float = current
 	# A fast narrow crossing can occur between render samples. Sweep only when
 	# current/previous contact or canonical heave indicates a real kerb nearby.
-	if is_finite(previous.x) and is_finite(previous.y) and (current>0.0 or kerb_touching or state.kerb_velocity.x>.04):
+	if is_finite(previous.x) and is_finite(previous.y) and (current>0.0 or previous_kerb_axles!=0 or state.kerb_velocity.x>.04):
 		var steps: int = clampi(ceili(previous.distance_to(state.position)/.15),1,8)
 		var from_heading: float = heading if is_finite(heading) else state.heading
 		for step: int in range(steps): # Current endpoint was already sampled above.
@@ -313,16 +315,25 @@ func _observe_surfaces(state: VehicleState, track: NativeTrack, incoming: Vector
 		pending_kerb = maxf(pending_kerb,crossed)
 		# Begin the continuous tyre/body contact on this real physics tick too.
 		# Render-side holds still bridge swept crossings and sparse presentation.
-		_layer("kerb_roll",_kerb_gain(speed,crossed),clampf(sqrt(speed/18.0),.65,1.35),VehicleSimulation.STEP,false)
-		if not kerb_touching and kerb_cooldown==0.0:
-			_event("chassis",lerpf(.15,.36,smoothstep(.5,24.0,speed))*(.65+.35*sqrt(crossed)),.78)
+		var compression: float = smoothstep(0.0,0.45,state.kerb_velocity.x)
+		_layer("kerb_roll",_kerb_gain(speed,crossed,compression),_kerb_pitch(speed),VehicleSimulation.STEP,false)
+		var new_axles: int = surface_model.kerb_axles & ~previous_kerb_axles
+		var swept_entry: bool = previous_kerb_axles==0 and current==0.0
+		if (new_axles!=0 or swept_entry) and kerb_cooldown==0.0:
+			var bump: float = lerpf(.13,.33,smoothstep(.5,24.0,speed))*(.65+.35*sqrt(crossed))
+			var pitch: float = .74 if new_axles==SurfaceAudioModel.REAR_AXLE else .83
+			_event("chassis",KERB_GAIN*bump*(1.0+.40*compression),pitch*model.body_pitch)
 			kerb_count += 1
-			kerb_cooldown = .08
-	kerb_touching = current>0.0
+			kerb_cooldown = .045
+	previous_kerb_axles = surface_model.kerb_axles
 	if crossed==0.0 or speed<=.5: _layer("kerb_roll",0.0,1.0,VehicleSimulation.STEP,true)
 
-func _kerb_gain(speed: float, contact: float) -> float:
-	return 1.5*smoothstep(.35,3.0,speed)*(.25+smoothstep(.4,22.0,speed)*.35)*sqrt(contact)
+func _kerb_gain(speed: float, contact: float, compression: float) -> float:
+	return KERB_GAIN*(1.35+.35*compression)*smoothstep(.35,3.0,speed)*(.25+smoothstep(.4,22.0,speed)*.35)*sqrt(contact)
+
+func _kerb_pitch(speed: float) -> float:
+	# The recorded suspension pulses quicken with speed. Keep the tyre detail in band.
+	return lerpf(.64,1.43,smoothstep(1.0,36.0,speed))*lerpf(1.0,model.body_pitch,.45)
 
 func _ensure_snow() -> void:
 	if layers.has("snow"): return
@@ -416,7 +427,12 @@ func collision(impulse: Vector2, incoming: Vector2 = Vector2.ZERO, normal: Vecto
 		strength *= lerpf(0.45,1.0,directness)
 	var severity: float = smoothstep(1.2,22.0,strength)
 	impact_index = 0 if strength<5.0 else (1 if strength<13.0 else 2)
-	_event(IMPACTS[impact_index],lerpf(0.18,0.98,severity)*lerpf(0.55,1.0,directness),[1.04,0.96,1.01,0.92][impact_count%4])
+	# Small taps have a short, higher ring. Heavy hits carry the recorded tail
+	# closer to its natural pitch, while the struck body still colours the decay.
+	var resonance: float = lerpf(model.body_pitch,1.0,severity*.45)
+	var variation: float = [1.0,.98,1.025,.99][impact_count%4]
+	var pitch: float = resonance*lerpf(1.13,.95,severity)*variation
+	_event(IMPACTS[impact_index],lerpf(0.12,0.98,severity)*lerpf(0.55,1.0,directness),pitch)
 	impact_count += 1
 	impact_cooldown = lerpf(0.12,0.23,severity)
 
@@ -478,39 +494,52 @@ func present(state: VehicleState, frame: DriveFrame, track: NativeTrack, delta: 
 	var dt: float = minf(maxf(delta,0.0),0.1)
 	if countdown: bridge_layer_known = false
 	var previous_gear: int = model.gear
-	var changed: bool = model.advance(state,frame,dt)
+	var changed: bool = model.advance(state,frame,dt,countdown)
 	# Smooth acceleration already has the engine's RPM drop and shift cut.
 	# Reserve the body thud for downshifts, including impact deceleration.
 	if changed and model.gear<previous_gear and not countdown and not was_silent: _event("chassis",0.12,1.32)
-	var weights: Vector3 = EngineAudioBlend.rpm_gains(model.weights())
+	var weights: Vector3 = model.weights()
 	var load_blend: float = clampf(model.load_amount,0.08,1.0)
 	var load_gains: Vector2 = EngineAudioBlend.load_gains(load_blend)
 	var engine_level: float = lerpf(0.31,0.72,load_blend)
+	if model.vehicle_id == "super_rally":
+		# Independent microphone passages use equal-power fades between takes.
+		load_gains = Vector2(sqrt(model.load_amount), 0.84 * sqrt(1.0-model.load_amount))
+	else:
+		weights = EngineAudioBlend.rpm_gains(weights)
 	if model.vehicle_id == "electric":
-		# No combustion idle or gear changes; the motor rises with wheel speed.
-		engine_level = lerpf(0.12,0.38,load_blend) * smoothstep(0.15,3.0,state.velocity.length())
-	if model.shift_remaining>0.0: engine_level *= 0.56
+		# Passing through neutral unloads the motor; lifting further brings
+		# the coast harmonic forward as regeneration takes up the load.
+		var drive: float = smoothstep(coast_pedal,1.0,model.load_amount)
+		var regen: float = 1.0-smoothstep(0.0,coast_pedal,model.load_amount) if frame.brake==0 else 0.0
+		load_gains = EngineAudioBlend.load_gains(drive)
+		engine_level = (.12+.26*drive+.11*regen)*smoothstep(.15,3.0,state.velocity.length())
+	if model.shift_remaining>0.0:
+		var shift_progress: float = 1.0-model.shift_remaining/model.shift_duration
+		engine_level *= lerpf(.48,1.0,smoothstep(.25,1.0,shift_progress))
 	engine_envelope = lerpf(engine_envelope,engine_level,1.0-exp(-dt*22.0))
 	for i: int in range(3):
 		# Muted banks must track the same engine too: clipping their rate would
 		# let their phase diverge before they reenter the audible blend.
-		var pitch: float = model.rpm/model.anchors[i]
+		var pitch: float = model.playback_pitch(i)
 		engine_load[i].pitch_scale = pitch
 		engine_coast[i].pitch_scale = pitch
 		engine_load[i].volume_db = linear_to_db(maxf(0.0001,weights[i]*load_gains.x*engine_envelope))
 		engine_coast[i].volume_db = linear_to_db(maxf(0.0001,weights[i]*load_gains.y*engine_envelope))
 	var speed: float = state.velocity.length()
-	var grounded: bool = state.jump_height<=0.0 and state.roll_ticks==0 and not countdown and model.vehicle_id != "hovercraft"
+	var body_grounded: bool = state.jump_height<=0.0 and state.roll_ticks==0 and not countdown
+	var grounded: bool = body_grounded and model.vehicle_id != "hovercraft"
 	if pending_scrape>0.0:
 		held_scrape = pending_scrape
 		held_scrape_speed = pending_scrape_speed
 		scrape_hold = 0.06 # Bridge adjacent ticks and render frames between physics ticks.
 	else:
 		scrape_hold = maxf(0.0,scrape_hold-dt)
-	if not grounded: scrape_hold = 0.0
+	if not body_grounded: scrape_hold = 0.0
 	var scrape_motion: float = smoothstep(0.5,4.0,held_scrape_speed)
 	var scrape_gain: float = sqrt(maxf(held_scrape,0.18))*scrape_motion*0.82 if scrape_hold>0.0 else 0.0
-	_layer("scrape",scrape_gain,0.80+clampf(held_scrape_speed/40.0,0.0,1.0)*0.42,dt,not grounded)
+	var scrape_pitch: float = (0.80+clampf(held_scrape_speed/40.0,0.0,1.0)*0.42)*model.body_pitch
+	_layer("scrape",scrape_gain,scrape_pitch,dt,not body_grounded)
 	pending_scrape = 0.0
 	pending_scrape_speed = 0.0
 	var rolling: float = smoothstep(0.4,22.0,speed) if grounded else 0.0
@@ -527,10 +556,11 @@ func present(state: VehicleState, frame: DriveFrame, track: NativeTrack, delta: 
 		held_kerb = kerb_contact
 		kerb_hold = .04
 	else: kerb_hold = maxf(0.0,kerb_hold-dt)
-	if not grounded or speed<=.5 or desert: kerb_hold = 0.0
+	if not grounded or speed<=.5 or desert or state.track_elevated: kerb_hold = 0.0
 	# Keep tyre/body character across speeds. Extreme resampling made
 	# slow kerbs sound like separate knocks and fast kerbs like a thin buzz.
-	_layer("kerb_roll",_kerb_gain(speed,held_kerb) if kerb_hold>0.0 else 0.0,clampf(sqrt(speed/18.0),.65,1.35),dt,not grounded or kerb_hold==0.0)
+	var compression: float = smoothstep(0.0,.45,state.kerb_velocity.x)
+	_layer("kerb_roll",_kerb_gain(speed,held_kerb,compression) if kerb_hold>0.0 else 0.0,_kerb_pitch(speed),dt,kerb_hold==0.0)
 	pending_kerb = 0.0
 	var sand_contact: bool = surface_model.sand>0.0
 	# Modest speed-driven spectral motion; pedal/acceleration change intensity.

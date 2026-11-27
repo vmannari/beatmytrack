@@ -5,6 +5,13 @@ extends RefCounted
 
 const LABELS: Array[String] = ["Stable", "Agile", "Flow", "Slide", "Loose"]
 const VEHICLES: Array[String] = ["pickup"]
+const REFINED_LABEL: String = "Refined handling"
+
+const REFINEMENTS: Dictionary = {
+	"kart": {"partial_grass_drag_scale": 3.5 / 5.5},
+	"electric": {"regeneration": 12.0, "blend_regeneration_with_brake": true},
+	"hovercraft": {"thrust_lateral_damping": 1.05},
+}
 
 # Steering, grip and recovery are tuned separately for each car. Engine, brakes,
 # top speed, collision dimensions and vehicle-specific pedal layouts stay intact.
@@ -26,6 +33,8 @@ const TUNING: Dictionary = {
 }
 
 static func names(vehicle_id: String) -> Array[String]:
+	if REFINEMENTS.has(vehicle_id):
+		return [REFINED_LABEL]
 	var result: Array[String] = []
 	if vehicle_id in VEHICLES:
 		result.assign(LABELS)
@@ -33,11 +42,13 @@ static func names(vehicle_id: String) -> Array[String]:
 
 static func config(vehicle_id: String, preset_index: int) -> HandlingConfig:
 	var result: HandlingConfig = VehicleCatalog.config(vehicle_id)
-	if vehicle_id not in VEHICLES or preset_index < 0 or preset_index >= names(vehicle_id).size():
+	var choices: Array[String] = names(vehicle_id)
+	if preset_index < 0 or preset_index >= choices.size():
 		return result
-	var changes: Dictionary = TUNING[vehicle_id][preset_index]
+	var refined: bool = REFINEMENTS.has(vehicle_id)
+	var changes: Dictionary = REFINEMENTS[vehicle_id] if refined else TUNING[vehicle_id][preset_index]
 	for property: String in changes:
 		result.set(property, changes[property])
-	result.profile_name = "%s / %s" % [result.profile_name, LABELS[preset_index]]
-	result.version += "-test-%d" % (preset_index + 1)
+	result.profile_name = "%s / %s" % [result.profile_name, choices[preset_index]]
+	result.version += "-refined-1" if refined else "-test-%d" % (preset_index + 1)
 	return result

@@ -318,13 +318,7 @@ func _mark(a: Vector3, b: Vector3, dirt: float, surface_kind: int = -1, strength
 	var loose: float = 1.0 if surface_kind in [1,2,7,10] else 0.0
 	if surface_kind in [0,9]: loose = clampf(dirt,0.0,1.0)*0.49
 	mark_custom[cursor] = Color(float(surface_kind)/10.0,strength if start_strength < 0.0 else start_strength,loose,strength if end_strength < 0.0 else end_strength)
-	if trail_visibility.active:
-		trail_visibility.record(cursor,mark_colors,mark_custom)
-	else:
-		instances.set_instance_transform(cursor,mark_transforms[cursor])
-		instances.set_instance_color(cursor,mark_colors[cursor])
-		instances.set_instance_custom_data(cursor,mark_custom[cursor])
-		instances.visible_instance_count = mini(CAPACITY,instances.visible_instance_count+1)
+	trail_visibility.record(cursor,mark_colors,mark_custom)
 	cursor = (cursor + 1) % CAPACITY
 
 

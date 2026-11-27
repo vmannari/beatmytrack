@@ -3,7 +3,7 @@ extends RefCounted
 ## Simplified owner-supplied CC-BY Challenger; native immutable meshes, no rig/interior.
 ## Attribution: legal/challenger_hellcat_notices.txt; preprocessing: scripts/prepare_challenger.py.
 ## Presentation only: Rally-like canonical handling and wheel contacts stay unchanged.
-const KEY: String = "super-rally-hellcat-23/"
+const KEY: String = "super-rally-hellcat-24/"
 const NOSE_INPUT: Array[float] = [1.72,1.80,1.88,1.96,2.04,2.1171]
 const NOSE_OUTPUT: Array[float] = [1.72,1.90,2.080,2.145,2.205,2.2571]
 const NOSE_TANGENT: Array[float] = [1.0,2.25,1.20,0.80,0.70,0.65]
@@ -147,16 +147,63 @@ static func _hood_height(x: float,z: float) -> float:
 
 static func _paint(color: Color) -> StandardMaterial3D:
 	var result: StandardMaterial3D = CompactFinish.paint(color)
-	result.roughness = 0.40
-	result.metallic = 0.06
-	result.metallic_specular = 0.38
-	result.clearcoat = 0.24
-	result.clearcoat_roughness = 0.32
+	result.roughness = 0.35
+	result.metallic = 0.20
+	result.metallic_specular = 0.44
+	result.clearcoat = 0.46
+	result.clearcoat_roughness = 0.25
 	return result
+
+static func windscreen_height(x: float, z: float) -> float:
+	var length := z+.60
+	var crown := 1.166+.487*length-.016*length*length-.258*x*x
+	return crown-smoothstep(-.58,-.26,z)*(.014-.010*smoothstep(.36,.62,absf(x)))
+
+static func _parked_wipers(root: Node3D, lining: Material) -> void:
+	for side: float in [-1.0,1.0]:
+		# The passenger blade parks slightly higher where the tips overlap.
+		var blade := func(u: float) -> Vector2:
+			var x := lerpf(-.682,.036,u) if side<0 else lerpf(-.012,.675,u)
+			var z := -.884+.234*x*x+.039*u+(.038 if side>0 else 0.0)
+			return Vector2(x,z)
+		_patch(root,"ParkedWiperBlade"+str(side),func(u: float,v: float) -> Vector3:
+			var path: Vector2 = blade.call(u)
+			var width := .0075*(.65+.35*sin(PI*u))
+			var z := path.y+cos(PI*v)*width
+			return Vector3(path.x,windscreen_height(path.x,z)+.006+.006*sin(PI*v),z),
+			lining,Vector3.UP,22,8)
+		var pivot := Vector2(side*.21,-.937+.018*side)
+		var joint: Vector2 = blade.call(.48)
+		_patch(root,"ParkedWiperArm"+str(side),func(u: float,v: float) -> Vector3:
+			var path := pivot.lerp(joint,u)
+			path.y -= .018*sin(PI*u)
+			var z := path.y+cos(PI*v)*lerpf(.008,.005,u)
+			return Vector3(path.x,windscreen_height(path.x,z)+.010+.007*u+.004*sin(PI*v),z),
+			lining,Vector3.UP,14,6)
+
+static func _door_pull(root: Node3D, side: float, paint: Material) -> void:
+	# The existing stamped oval is 134 mm long. Round the ends of the lift
+	# and seat them into its top edge, with a finger return below the crown.
+	_patch(root,"DoorPull"+str(side),func(u: float,v: float) -> Vector3:
+		var angle := v*TAU
+		var end_roll := sin(PI*u)
+		var z := lerpf(.324,.456,u)
+		var y := .909+.002*sin(PI*u)+.0065*end_roll*cos(angle)
+		var skin := .8894-.744*(y-.905)+.0255*(z-.39)
+		var projection := -.002+end_roll*(.012+.008*sin(angle))
+		return Vector3(side*(skin+projection),y,z),
+		paint,Vector3(side,0,0),24,16,[],func(_u: float,v: float)->Vector3:
+			var angle := v*TAU
+			return Vector3(side*sin(angle),cos(angle)+.55*sin(angle),0).normalized())
 
 static func _materials(car: CarVisual) -> Dictionary:
 	if car.has_meta("hellcat_materials"): return car.get_meta("hellcat_materials")
-	var glass := CompactFinish.glass(Color("101b20"))
+	var glass := ShaderMaterial.new()
+	glass.shader = preload("res://vehicle/electric_glass.gdshader")
+	glass.set_shader_parameter("pane_type",1)
+	glass.set_shader_parameter("glass_tint_srgb",Vector3(.084,.114,.134))
+	var brightwork := CompactFinish.alloy(Color("75818a"))
+	brightwork.roughness = .27
 	var contour := VisualGeometry.material(Color("303b40"))
 	contour.roughness = 0.85; contour.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var led := VisualGeometry.material(Color("a3b7bf"))
@@ -166,7 +213,8 @@ static func _materials(car: CarVisual) -> Dictionary:
 	var vent_metal := CompactFinish.alloy(Color("30383a"))
 	vent_metal.roughness = 0.55; vent_metal.metallic = 0.25
 	var result: Dictionary = {"paint":car.paint_materials.body,"accent":car.paint_materials.accent,"detail":car.paint_materials.detail,
-		"glass":glass,"contour":contour,"mirror":CompactFinish.alloy(Color("657578")),"dark":CompactFinish.rubber(Color("172125")),
+		"glass":glass,"gasket":CompactFinish.rubber(Color("202428")),"brightwork":brightwork,
+		"contour":contour,"mirror":CompactFinish.alloy(Color("657578")),"dark":CompactFinish.rubber(Color("172125")),
 		"chrome":CompactFinish.alloy(Color("8e999a")),"rubber":CompactFinish.rubber(Color("192125")),
 		"red":car.brake_material,"white":VisualGeometry.material(Color("354956")),"reverse":VisualGeometry.material(Color("778789")),"amber":VisualGeometry.material(Color("b96820")),
 		"led":led,"lens_red":red_lens,"vent_metal":vent_metal}
@@ -185,6 +233,7 @@ static func _asset(car: CarVisual, parent: Node3D, group: String, roles: Array[S
 		if not assets.has(path): assets[path] = ResourceLoader.load(path,"ArrayMesh",ResourceLoader.CACHE_MODE_REPLACE)
 		var part := MeshInstance3D.new(); part.name = "Hellcat_"+group+"_"+str(item.role)
 		part.mesh = assets[path]; part.material_override = override if override != null else _materials(car)[item.role]
+		if group == "window_seal": part.material_override = _materials(car).gasket
 		if item.role == "contour":
 			part.mesh = preload("res://vehicle/challenger_panel_contours.gd").mesh(part.mesh,car.simple_model)
 			part.material_override = preload("res://vehicle/panel_contour.gd").material(part.material_override)
@@ -204,7 +253,9 @@ static func build(car: CarVisual) -> void:
 	# A plain exterior underside replaces the source's cabin floor slabs.
 	VisualGeometry.box(car.body,Vector3(1.48,0.018,3.50),Vector3(0,0.285,0),car.underside_material)
 	_panel_returns(car.body,car.paint_materials.body,_materials(car).dark)
+	_parked_wipers(car.body,_materials(car).gasket)
 	for side: float in [-1.0,1.0]:
+		_door_pull(car.body,side,car.paint_materials.body)
 		for axle: float in [-1.28,1.28]:
 			var pivot := Node3D.new(); pivot.position = Vector3(side*0.83,0.37,axle); car.add_child(pivot)
 			var group: String = _wheel_group(pivot.position)
@@ -218,6 +269,14 @@ static func build(car: CarVisual) -> void:
 	for category: String in ["hood","aero","body"]: kit(car,category)
 
 static func _panel_returns(root: Node3D, paint: Material, lining: Material) -> void:
+	# Sections through the lamp surround. Each station records height and
+	# half-width at the forward lip and at the fender behind it.
+	var outer_lamp: Array[Vector3] = [
+		Vector3(.584,.755,.779),Vector3(.597,.766,.785),Vector3(.611,.773,.789),
+		Vector3(.635,.780,.792),Vector3(.657,.782,.796),Vector3(.681,.783,.801),
+		Vector3(.702,.784,.804),Vector3(.718,.784,.802),Vector3(.733,.781,.798),
+		Vector3(.750,.776,.789),Vector3(.762,.770,.778),Vector3(.772,.759,.764),
+		Vector3(.778,.741,.751),Vector3(.782,.727,.745)]
 	# Follow the two roof drains with a narrow return below the panel seam.
 	var roof_rail: Array[Vector3] = [
 		Vector3(.540,1.268,-.231),Vector3(.542,1.313,-.141),Vector3(.541,1.334,-.084),
@@ -229,16 +288,25 @@ static func _panel_returns(root: Node3D, paint: Material, lining: Material) -> v
 		var x := lerpf(-.674,.674,u)
 		return Vector3(x,.937+.014*pow(x/.674,2),lerpf(-.981,-.851,v)),
 		lining,Vector3.UP,16,1)
+	_patch(root,"WindscreenHeaderReturn",func(u: float,v: float) -> Vector3:
+		var x := lerpf(-.673,.673,u)
+		return Vector3(x,1.327-.187*x*x-.100*v,-.119+.013*v),
+		lining,Vector3.FORWARD,32,1)
 	for side: float in [-1.0,1.0]:
-		# Seat the fender against the outboard wall of the lamp pocket.
+		# Roll the lip into the measured fender. Both ends tuck behind the skin.
 		_patch(root,"HeadlampFenderReturn"+str(side),func(u: float,v: float) -> Vector3:
-			var bow := sin(PI*v)
-			var a := u*PI*.5
-			var x := .748+.026*bow+(.050-.003*bow)*sin(a)
-			var y := lerpf(.598,.781,v)-.009*sin(a)
-			return Vector3(side*x,y,-2.101+.010*(1-bow)+.105*(1-cos(a))),
-			paint,Vector3.ZERO,10,16,[],func(u: float,v: float) -> Vector3:
-				return Vector3(side*sin(u*PI*.5),.16*(2*v-1),-cos(u*PI*.5)).normalized())
+			var station := v*(outer_lamp.size()-1)
+			var i := mini(floori(station),outer_lamp.size()-2)
+			var section := outer_lamp[i].lerp(outer_lamp[i+1],station-i)
+			var x := lerpf(section.y-.001,section.z-.002,u)+.0015*sin(PI*u)
+			return Vector3(side*x,section.x,lerpf(-2.100,-2.042,u)),
+			paint,Vector3(side,0,-.4),12,2*(outer_lamp.size()-1))
+		_patch(root,"HeadlampPocketWall"+str(side),func(u: float,v: float) -> Vector3:
+			var station := v*(outer_lamp.size()-1)
+			var i := mini(floori(station),outer_lamp.size()-2)
+			var section := outer_lamp[i].lerp(outer_lamp[i+1],station-i)
+			return Vector3(side*(section.y-lerpf(.034,.001,u)),section.x,lerpf(-2.065,-2.100,u)),
+			lining,Vector3(-side,0,-1),4,2*(outer_lamp.size()-1))
 		_patch(root,"CowlCornerReturn"+str(side),func(u: float,v: float) -> Vector3:
 			var z := lerpf(-.895,-.548,u)
 			var x := lerpf(.64,.808,v)
@@ -268,6 +336,7 @@ static func kit(car: CarVisual, category: String) -> void:
 	if not car.editable_kits: root.name = "HellcatKit_"+category; car.body.add_child(root)
 	if category == "hood":
 		_asset(car,root,"hood")
+		_extractor_vanes(root,_materials(car).vent_metal)
 		hood(root,car.paint_materials.body,car.paint_materials.accent,kind)
 	elif category == "aero":
 		if kind == "stock": _asset(car,root,"aero")
@@ -319,6 +388,17 @@ static func aero(root: Node3D, paint: Material, accent: Material, kind: String =
 	if kind == "biwing": _box(root,"HellcatLowerWing",Vector3(0,height-0.15,profile.z-0.04),Vector3(profile.x*1.85,0.035,0.22),paint)
 	if wing:
 		for side: float in [-1.0,1.0]: _box(root,"HellcatWingEnd"+kind+str(side),Vector3(side*profile.x,height+0.005,profile.z),Vector3(0.018,0.13,profile.w*1.95),paint,0.010)
+
+static func _extractor_vanes(root: Node3D, finish: Material) -> void:
+	for side: float in [-1.0,1.0]:
+		for slot: int in 4:
+			var center_z := -1.57+.060*slot
+			_patch(root,"HoodExtractorVane"+str(side)+"_"+str(slot),func(u: float,v: float) -> Vector3:
+				var width := .064*(.96+.04*sin(PI*v))
+				var z := center_z+lerpf(-.007,.008,v)
+				var bed := .902+.038*(z+1.57)
+				return Vector3(side*(.535+lerpf(-width,width,u)),bed+.001+.004*v+.0015*sin(PI*v),z),
+				finish,Vector3.UP,8,6)
 
 static func body(root: Node3D, paint: Material, accent: Material, kind: String = "stock") -> void:
 	if kind == "stock": return

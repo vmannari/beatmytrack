@@ -284,6 +284,24 @@ func run() -> void:
 				var count := native.get_faces().size()/3
 				saved_triangles += triangles-count
 				triangles = count
+			var coachwork := preload("res://tests/support/challenger_coachwork.gd")
+			if group == "body" and role in ["paint","contour"]:
+				native = coachwork.fair_flanks(native,role=="contour")
+			if group == "body" and role == "dark":
+				native = coachwork.seat_lamp_carrier(native)
+			if group == "body" and role == "glass":
+				var panes := coachwork.windows()
+				saved_triangles += triangles
+				native = panes.glass
+				triangles = native.get_faces().size()/3
+				saved_triangles -= triangles
+				for trim: String in ["gasket","brightwork"]:
+					var trim_mesh: ArrayMesh = panes[trim]
+					var trim_count := trim_mesh.get_faces().size()/3
+					var trim_file := tier+"_body_"+trim+".res"
+					assert(ResourceSaver.save(trim_mesh,destination+trim_file)==OK)
+					entries.append({"group":group,"role":trim,"mesh":trim_file,"triangles":trim_count,"bounds":str(trim_mesh.get_aabb())})
+					saved_triangles -= trim_count
 			assert(ResourceSaver.save(native,destination+file) == OK)
 			entries.append({"group":group,"role":role,"mesh":file,"triangles":triangles,"bounds":str(native.get_aabb())})
 		result.tiers[tier] = entries
@@ -304,6 +322,7 @@ func run() -> void:
 	provenance.tiers.erase("full")
 	provenance.tiers.simple.conversion_triangles = provenance.tiers.simple.triangles
 	provenance.tiers.simple.triangles -= saved_triangles
+	provenance.opaque_glazing = "Six fitted opaque laminated panes with separate molded seals, satin trim and inset cabin backing. Native coachwork bake from the measured coupe apertures."
 	if conversion.tiers.simple.has("clean_panels"): provenance.native_symmetry = "one packed right-hand source supplies both halves and hard-normal splits; qualified triangle count retained"
 	for tier: String in ["simple"]:
 		var actual: int = 0

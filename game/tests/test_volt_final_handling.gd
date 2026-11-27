@@ -30,7 +30,8 @@ func run() -> void:
 	new_values.erase("profile_name")
 	new_values.erase("winter_road_grip")
 	check(old_values == new_values, "physical fields match Turn 5 plus approved parking correction")
-	check(PRESETS.names("electric").is_empty(), "final Volt offers no experimental choices")
+	check(PRESETS.names("electric") == ["Refined handling"], "Volt offers one comparison tune")
+	check(PRESETS.config("electric", -1).snapshot() == final.snapshot(), "current option retains the selected Volt tune")
 	check(PRESETS.config("electric", 5).snapshot() == final.snapshot(), "direct test selection cannot replace final Volt")
 	for start_speed: float in [0.0, 50.0, 100.0, 140.0, 180.0]:
 		var before := VehicleSimulation.new(chosen)

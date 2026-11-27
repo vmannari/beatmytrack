@@ -1,6 +1,6 @@
 extends "res://tests/analyze_shallow_collisions.gd"
 ## Actual resolved contacts, directional mixing, lifecycle and native PCM previews.
-const OUT: String = "res://../docs/evidence/directional-collision-audio-2026-10-10"
+var OUT: String = "res://../docs/evidence/directional-collision-audio-2026-10-10"
 var audio_checks: int = 0
 var audio_failures: int = 0
 
@@ -17,6 +17,8 @@ func expect(ok: bool, message: String) -> void:
 		print("FAIL: "+message)
 
 func run() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--evidence-dir="): OUT = argument.trim_prefix("--evidence-dir=")
 	var audio := ObservedAudio.new()
 	audio.use_windows_impacts = false
 	root.add_child(audio)

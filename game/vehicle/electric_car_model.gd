@@ -7,11 +7,13 @@ static var glass_shader: ShaderMaterial
 
 static func build(car: CarVisual) -> void:
 	car.body.name = "ElectricFastback"
-	var paint := CompactFinish.paint(Color("b8bbb9"))
-	paint.roughness = 0.36
-	paint.metallic = 0.18
-	paint.clearcoat = 0.26
-	var accent := CompactFinish.paint(Color("272f33"))
+	var paint := CompactFinish.paint(Color(VehicleLivery.VOLT_COBALT))
+	paint.roughness = 0.28
+	paint.metallic = 0.42
+	paint.metallic_specular = 0.54
+	paint.clearcoat = 0.78
+	paint.clearcoat_roughness = 0.16
+	var accent := CompactFinish.paint(Color(VehicleLivery.VOLT_VIOLET))
 	var alloy := CompactFinish.alloy(Color("9ba8ab"))
 	var bright := CompactFinish.alloy(Color("bac6c6"))
 	var trim := CompactFinish.rubber(Color("152025"))

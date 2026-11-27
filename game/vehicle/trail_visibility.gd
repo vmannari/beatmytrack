@@ -2,13 +2,11 @@ class_name TrailVisibility
 extends RefCounted
 ## Preserve the renderer's single MultiMesh and full ring; compact only its draw view.
 const PAGE_SIZE: int = 512
-var active: bool = false
-var _retained_count: int = 0
-var retained_count: int:
-	get: return _retained_count if active else instances.visible_instance_count
+var retained_count: int = 0
 var instances: MultiMesh
 var _transforms: Array[Transform3D]
 var _bounds: Array[AABB] = []
+var _writing_bounds := AABB()
 var _valid: Array[bool] = []
 var _all_bounds := AABB()
 var _has_bounds: bool = false
@@ -33,8 +31,7 @@ func _init(resource: MultiMesh, transforms: Array[Transform3D]) -> void:
 	_buffer.resize(instances.instance_count*20)
 
 func clear() -> void:
-	_retained_count = 0
-	active = false
+	retained_count = 0
 	_valid.fill(false)
 	_offsets.fill(-1)
 	_has_bounds = false
@@ -44,16 +41,18 @@ func clear() -> void:
 	instances.custom_aabb = AABB()
 
 func record(index: int, colors: PackedColorArray, custom: PackedColorArray) -> void:
-	_retained_count = mini(instances.instance_count,_retained_count+1)
+	retained_count = mini(instances.instance_count,retained_count+1)
 	var page: int = index/PAGE_SIZE
 	if _selection & (1 << page) == 0: _view_dirty = true
 	var box: AABB = _transforms[index]*_mesh_bounds
+	# During overwrite the old tail of the page is still visible. Accumulate
+	# the new page as it is written so its final mark can retire the old bounds.
+	_writing_bounds = box if index%PAGE_SIZE == 0 else _writing_bounds.merge(box)
 	_bounds[page] = _bounds[page].merge(box) if _valid[page] else box
 	_valid[page] = true
 	if index%PAGE_SIZE == PAGE_SIZE-1:
 		_view_dirty = true
-		_bounds[page] = _transforms[page*PAGE_SIZE]*_mesh_bounds
-		for item: int in range(1,PAGE_SIZE): _bounds[page] = _bounds[page].merge(_transforms[page*PAGE_SIZE+item]*_mesh_bounds)
+		_bounds[page] = _writing_bounds
 	_all_bounds = _all_bounds.merge(box) if _has_bounds else box
 	_has_bounds = true
 	# Keep ring-order GPU values current as each mark arrives. View changes can
@@ -67,19 +66,8 @@ func record(index: int, colors: PackedColorArray, custom: PackedColorArray) -> v
 		instances.set_instance_custom_data(slot,custom[index])
 	if not _packed: instances.visible_instance_count = retained_count
 
-func present(camera: Camera3D, colors: PackedColorArray, custom: PackedColorArray, world: Transform3D = Transform3D.IDENTITY) -> void:
+func present(camera: Camera3D, _colors: PackedColorArray, _custom: PackedColorArray, world: Transform3D = Transform3D.IDENTITY) -> void:
 	if camera == null or retained_count < PAGE_SIZE*2: return
-	if not active:
-		_retained_count = instances.visible_instance_count
-		active = true
-		for index: int in range(_retained_count):
-			var page: int = index/PAGE_SIZE
-			var box: AABB = _transforms[index]*_mesh_bounds
-			_bounds[page] = _bounds[page].merge(box) if _valid[page] else box
-			_valid[page] = true
-			_all_bounds = _all_bounds.merge(box) if _has_bounds else box
-			_has_bounds = true
-			_pack(index,colors,custom)
 	var pose: Transform3D = camera.global_transform
 	var projection: Projection = camera.get_camera_projection()
 	# One metre of conservative padding covers a half-metre camera refresh

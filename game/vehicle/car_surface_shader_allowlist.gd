@@ -10,7 +10,10 @@ const HASHES: Dictionary={
 # These fragment-only finishes still cover precisely the same triangles.
 # Keep their original frame keys for the offline reduction banks. Every other
 # source revision retains its own digest and requires a fresh geometry review.
-const RUBBER_REVISIONS := {
+const FINISH_REVISIONS := {
+	"res://vehicle/electric_glass.gdshader": [
+		"eb236b3a8356db01dae2605966de1e7c6df5e43276f10ef8a73b1869ee2de687",
+		HASHES["res://vehicle/electric_glass.gdshader"]],
 	"res://vehicle/compact_tire.gdshader": [
 		"3dc2d26183d033ed1296dea38ef1322fbb0bf95de472e8d2f8ccb0dd13af8651",
 		"62d0eb8ce0f31209c9aec6da3ccd43288114ab02be2bc70fca73c536a5fa2891"],
@@ -21,5 +24,5 @@ const RUBBER_REVISIONS := {
 
 static func frame_signature(shader: Shader) -> String:
 	var digest := shader.code.sha256_text()
-	var pair: Array = RUBBER_REVISIONS.get(shader.resource_path, [])
+	var pair: Array = FINISH_REVISIONS.get(shader.resource_path, [])
 	return pair[1] if not pair.is_empty() and digest == pair[0] else digest

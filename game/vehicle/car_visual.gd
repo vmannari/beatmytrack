@@ -869,14 +869,13 @@ func _hatchback(paint: Material, glass: Material, trim: Material, blue: Material
 	_builder("compact_coachwork").build_roof(self,roof_paint)
 	_builder("compact_glazing").sheet(self,true,trim)
 	_builder("compact_glazing").sheet(self,false,trim)
-	var door_bevels: Array[float] = [0.035,0.025,0.025,0.055]
-	var quarter_bevels: Array[float] = [0.025,0.070,0.045,0.025]
+	var glazing = _builder("compact_glazing")
+	var satin := CompactFinish.alloy(Color("7c898c"))
+	satin.roughness = 0.36
 	for side: float in [-1.0,1.0]:
-		var suffix: String="Left" if side<0 else "Right"
-		# Both openings share their sill, roof rail, pillar and dark gasket.
-		_builder("compact_glazing").window(self,_builder("compact_coachwork").side_window_corners(side,true),Vector3(side,0.277,0),trim,0.0,door_bevels,null,"DoorWindow"+suffix)
-		_builder("compact_glazing").window(self,_builder("compact_coachwork").side_window_corners(side,false),Vector3(side,0.277,0),trim,0.0,quarter_bevels,null,"QuarterWindow"+suffix)
-		_seam(body,Vector3(side*0.70,1.02,-0.92),Vector3(side*0.12,1.04,-0.93),0.022,trim)
+		glazing.side_window(self, side, true, trim, satin)
+		glazing.side_window(self, side, false, trim, satin)
+		glazing.pillar(self, side, trim)
 	# A fine inset perimeter crease defines the pressed roof's rolled edge.
 	var roof_line := CompactFinish.paint(Color("b3aa95"))
 	var roof_highlight := CompactFinish.paint(Color("dcd1b6"))

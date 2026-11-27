@@ -120,7 +120,7 @@ vec3 panel_emblem(vec3 pigment, vec3 p, vec3 n, vec4 panel, float level, vec4 pl
 	return mix(pigment,ink.rgb,ink.a);
 }
 
-vec3 apply_graphics(vec3 pigment, vec3 p, vec3 n) {
+vec3 apply_graphics(vec3 pigment, vec3 p, vec3 n, float facing) {
 	if (!graphics_enabled) return pigment;
 	pigment = graphic_pigment(pigment,p,n);
 	// The Forklift has one rear-facing panel. Existing cars keep their X/Z mapping.

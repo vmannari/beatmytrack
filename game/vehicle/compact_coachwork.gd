@@ -62,7 +62,14 @@ static func build_body(car: CarVisual, paint: Material) -> void:
 
 static func body_width(y: float, z: float) -> float:
 	# Front taper belongs to the continuous nose curve, never a separate side.
-	return width_at_height(y)-front_roll(y,body_upper(z))*(1-smoothstep(-1.015,-0.95,z))
+	var base := width_at_height(y)-front_roll(y,body_upper(z))*(1-smoothstep(-1.015,-0.95,z))
+	# A pressed swage rises into the rear haunch. Both ends blend into the stock fenders.
+	var panel := smoothstep(-1.30,-0.72,z) * (1.0-smoothstep(0.72,1.66,z))
+	var lift := smoothstep(-0.90,1.28,z)
+	var ridge := (y-lerpf(0.744,0.810,lift))/0.085
+	var hollow := (y-lerpf(0.577,0.625,lift))/0.119
+	var sill := (y-0.425)/0.054
+	return base + panel*(0.016*exp(-ridge*ridge)-0.033*exp(-hollow*hollow)+0.008*exp(-sill*sill))*smoothstep(0.33,0.39,y)*(1.0-smoothstep(0.90,0.99,y))
 
 static func body_height(v: float,upper: float) -> float:
 	return lerpf(0.33,0.80,v*3.0) if v<=1.0/3.0 else lerpf(0.80,upper,(v-1.0/3.0)*1.5)
@@ -312,7 +319,7 @@ static func build_nose(car: CarVisual,paint: Material) -> void:
 		var front: Vector3=front_rim_point(lerpf(-1,1,u),0)
 		return Vector3(front.x,0.33,lerpf(front.z,-1.84,v)),car.underside_material,Vector3.DOWN,Rect2(0,0,1,1))
 
-static func build_mirror(car: CarVisual, side: float, rubber: Material, metal: Material) -> void:
+static func build_mirror(car: CarVisual, side: float, rubber: Material, glass: Material) -> void:
 	var center := Vector3(side*0.932,1.065,-0.74)
 	var half_size := Vector3(0.103,0.0825,0.032)
 	var prefix: String = "MirrorLeft" if side<0 else "MirrorRight"
@@ -334,7 +341,8 @@ static func build_mirror(car: CarVisual, side: float, rubber: Material, metal: M
 		var corner: float = maxf(0,absf(x)-0.063)
 		var height: float = 0.019+sqrt(maxf(0,0.014*0.014-corner*corner))
 		y=lerpf(-height,height,v)*1.5
-		return center+Vector3(x,y,0.033),metal,Vector3.BACK,Rect2(0,0,1,1))
+		var crown := 0.0025*(1.0-pow(x/0.077,2))*(1.0-pow(y/0.050,2))
+		return center+Vector3(x,y,0.034+crown),glass,Vector3.BACK,Rect2(0,0,1,1))
 	var mount := MeshInstance3D.new()
 	mount.name = prefix+"Mount"
 	var capsule := CapsuleMesh.new()
@@ -500,7 +508,10 @@ static func _patch(car: CarVisual, label: String, columns: int, rows: int, sampl
 	tool.index()
 	tool.generate_tangents()
 	var resource: ArrayMesh = tool.commit()
-	if ResourceLoader.exists(path): resource.custom_aabb = (load(path) as ArrayMesh).get_aabb()
+	if label=="CurvedBody" or label.begins_with("RolledWheelArch") or label.begins_with("ArchRubberSeal") or (label.begins_with("Mirror") and label.ends_with("Glass")):
+		resource.custom_aabb = resource.get_aabb()
+	elif ResourceLoader.exists(path):
+		resource.custom_aabb = (load(path) as ArrayMesh).get_aabb()
 	meshes[key] = resource
 	_attach(car,label,resource,surface)
 

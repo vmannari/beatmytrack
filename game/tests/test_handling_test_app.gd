@@ -25,12 +25,13 @@ func run() -> void:
 	while not app.startup_complete: await process_frame
 	var track: NativeTrack = TrackCompiler.compile(TrackDocument.create_default())
 	track.metadata.cloud_version = "handling-test-fixture"
-	VehicleCatalog.selected = "pickup"
+	VehicleCatalog.selected = "electric"
 	app._show_screen("tracks")
 	app.selected_track = track
 	await app._start_race(track, false, true)
 	var game: Node = app.game
 	game.set_physics_process(false)
+	check(game.handling.version == "electric-29" and not game.attempt_practice, "ordinary Free Race uses the current Volt tune")
 	app.cloud_ticket = {"ticket_id": "issued-canonical-ticket"}
 	game.resume_ticket_id = "issued-canonical-ticket"
 	game.select_handling_test(0)

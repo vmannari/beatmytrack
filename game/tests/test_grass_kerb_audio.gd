@@ -58,9 +58,12 @@ func run() -> void:
 		var first: float = float(audio.levels.grass)
 		for frame: int in range(60): audio.present(state,input,track,1.0/60,false)
 		var settled: float = float(audio.levels.grass)
-		check(first>=settled*.85,"grass reaches audible level on first displayed contact: "+id)
-		check(first>.12*(.20/.35),"quieter grass remains audible immediately: "+id)
-		rows.append({"car":id,"first":first,"settled":settled,"ratio":first/settled})
+		if id=="hovercraft":
+			check(first==0.0 and settled==0.0,"air cushion produces no tyre rustle")
+		else:
+			check(first>=settled*.85,"grass reaches audible level on first displayed contact: "+id)
+			check(first>.12*(.20/.35),"quieter grass remains audible immediately: "+id)
+		rows.append({"car":id,"first":first,"settled":settled,"ratio":first/settled if settled>0.0 else null})
 		track.cells.fill(0)
 		audio.present(state,input,track,1.0/60,false)
 		check(float(audio.levels.grass)==0,"return to asphalt clears grass immediately")
@@ -74,8 +77,11 @@ func run() -> void:
 				for sample: int in range(12): audio.present(state,input,track,1.0/60,false)
 				gains.append(float(audio.levels.grass))
 				pitches.append((audio.layers.grass as AudioStreamPlayer).pitch_scale)
-			check(gains[0]<gains[1] and gains[1]<gains[2],"grass rustle grows with travel speed: "+id)
-			check(pitches[0]<pitches[1] and pitches[1]<pitches[2],"grass rustle pace rises with travel speed: "+id)
+			if id=="hovercraft":
+				check(gains.max()==0.0,"hovering stays free of tyre rustle across speeds")
+			else:
+				check(gains[0]<gains[1] and gains[1]<gains[2],"grass rustle grows with travel speed: "+id)
+				check(pitches[0]<pitches[1] and pitches[1]<pitches[2],"grass rustle pace rises with travel speed: "+id)
 		await process_frame
 	if not baseline:
 		audio.configure("compact",VehicleCatalog.config("compact"))
@@ -99,6 +105,7 @@ func run() -> void:
 		check(audio.surface_model.grass==.5 and float(audio.levels.grass)>.08*(.20/.35),"quieter first two-wheel grass contact is audible without waiting for the car centre")
 		await shoulder_contact(audio)
 	var kerb_track: NativeTrack = make_track(true)
+	if not baseline: check_axle_entries(audio)
 	check(audio.layers.has("kerb_roll"),"dedicated continuous tyre/body kerb rumble exists")
 	if audio.layers.has("kerb_roll"):
 		for id: String in VehicleCatalog.IDS:
@@ -108,7 +115,10 @@ func run() -> void:
 			state.heading = PI*.5
 			state.velocity = Vector2(18,0)
 			for frame: int in range(12): audio.present(state,input,kerb_track,1.0/60,false)
-			check(float(audio.levels.kerb_roll)>.25,"riding real kerb keeps rumble audible: "+id)
+			if id=="hovercraft":
+				check(float(audio.levels.kerb_roll)==0.0,"hovering above the strip produces no tyre rumble")
+			else:
+				check(float(audio.levels.kerb_roll)>.25,"riding real kerb keeps rumble audible: "+id)
 			for context: String in ["stationary","air","roll","deck","pause","countdown"]:
 				audio.reset()
 				state.velocity = Vector2.ZERO if context=="stationary" else Vector2(18,0)
@@ -160,6 +170,28 @@ func run() -> void:
 	await create_timer(.15).timeout
 	print("GRASS_KERB_AUDIO: %d checks, %d failures"%[checks,failures])
 	quit(1 if failures else 0)
+
+func check_axle_entries(audio: ObservedAudio) -> void:
+	var track: NativeTrack = make_track(false)
+	# Both axles fit on this strip. Entering it should sound each axle once,
+	# including rear-first entry when reversing and long uninterrupted contact.
+	track.kerbs._strip(Vector2(-20,0),Vector2(20,0),Vector2(-20,12),Vector2(20,12),40,80,120)
+	for direction: float in [1.0,-1.0]:
+		audio.configure("compact",VehicleCatalog.config("compact"))
+		var state := VehicleState.new()
+		state.position.y = -4.0 if direction>0.0 else 16.0
+		state.velocity.y = direction*8.0
+		var pitches: Array[float] = []
+		for tick: int in range(360):
+			var previous: Vector2 = state.position
+			state.position += state.velocity*VehicleSimulation.STEP
+			var count_before: int = audio.kerb_count
+			audio.begin_physics_feedback()
+			audio.resolved_contact(state,track,state.velocity,previous,0.0)
+			if audio.kerb_count>count_before: pitches.append(audio.events[(audio.event_index-1+audio.events.size())%audio.events.size()].pitch_scale)
+		check(pitches.size()==2,"each axle sounds once across a broad raised strip")
+		if pitches.size()==2:
+			check((pitches[0]-pitches[1])*direction>0,"front and rear notes follow the order of contact")
 
 func shoulder_contact(audio: ObservedAudio) -> void:
 	var doc: Dictionary = TrackDocument.create_blank()

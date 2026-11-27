@@ -132,6 +132,7 @@ func _bind(node: Node3D, inverse: Transform3D, paints: Array[StandardMaterial3D]
 					surface.shader = toon_finish
 				else: surface.shader = FINISH
 				surface.set_meta("weathering_finish",true)
+				surface.set_meta("weathering_source",source)
 				LiveryGraphics.uniforms(surface,_car.livery,_car.vehicle_id,source in paints and not wheel)
 				surface.set_shader_parameter("paint_color", source.albedo_color)
 				surface.set_shader_parameter("paint_roughness", source.roughness)

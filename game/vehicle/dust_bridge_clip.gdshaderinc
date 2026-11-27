@@ -2,7 +2,8 @@
 uniform int dust_bridge_count = 0;
 uniform vec4 dust_bridge_axes[16]; // World XZ origin and longitudinal unit vector.
 uniform vec4 dust_bridge_sizes[16]; // Length, half width, height, ramp length.
-uniform vec4 dust_bridge_roof = vec4(2.2,0.42,0.65,0.0); // Clearance, thickness, sandstone arch drop, desert.
+uniform int dust_bridge_profiles[16]; // Basic slab, sandstone soffit, or tapered deck.
+uniform vec4 dust_bridge_roof = vec4(2.2,0.42,0.65,0.52); // Clearance, basic thickness, sandstone drop, tapered thickness.
 uniform bool dust_upper_layer = false;
 // Cosmetic road relief moves the bridge and its emitted clouds together.
 uniform float dust_bridge_height_offset = 0.0;
@@ -63,13 +64,15 @@ float dust_bridge_visibility_at_height(vec3 world, float birth_height) {
 		if (edge < -0.4) { continue; }
 		float deck = size.z * min(smoothstep(0.0, size.w, along), 1.0 - smoothstep(size.x-size.w, size.x, along));
 		float underside = deck-dust_bridge_roof.y;
-		if (dust_bridge_roof.w > 0.5) {
+		if (dust_bridge_profiles[i] == 1) {
 			if (deck < dust_bridge_roof.x) {
 				underside = deck + min(-0.06,-deck+mix(-0.05,dust_bridge_roof.x,smoothstep(1.0,dust_bridge_roof.x,deck)));
 			} else {
 				float t = clamp((along-size.w)/max(size.x-2.0*size.w,0.001),0.0,1.0);
 				underside = max(dust_bridge_roof.x,deck-dust_bridge_roof.y-dust_bridge_roof.z*(1.0-sin(t*3.14159265359)));
 			}
+		} else if (dust_bridge_profiles[i] == 2) {
+			underside = deck-dust_bridge_roof.w*mix(0.75,1.0,smoothstep(dust_bridge_roof.x,size.z,deck));
 		}
 		bool above = dust_upper_layer && birth_height >= deck-0.05;
 		float layer = above

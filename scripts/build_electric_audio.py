@@ -15,6 +15,10 @@ def main():
         for mode in ("load", "coast"):
             # Integral cycles at every partial make each one-second loop seamless.
             harmonics = ((1, .48), (2, .18), (3, .07), (7, .018))
+            if mode == "coast":
+                # Lift-off favours an octave above the driving tone. Keeping a
+                # common fundamental lets the inverter glide through the blend.
+                harmonics = ((1, .22), (2, .34), (3, .055), (4, .07))
             gain = .42 if mode == "load" else .24
             pcm = array("h")
             for index in range(44100):

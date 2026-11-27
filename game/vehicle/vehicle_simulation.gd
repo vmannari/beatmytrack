@@ -17,6 +17,7 @@ const ROLL_CONTINUE_SPEED: float = 18.0 # Remaining lateral m/s needed for anoth
 var state := VehicleState.new()
 var config: HandlingConfig
 var kerb_probe := VehicleState.new()
+var _soil_probe := VehicleState.new()
 var bridge_elevation: BridgeElevation
 var _prepared_ground: PlaygroundData
 
@@ -162,8 +163,17 @@ func _step(frame: DriveFrame, ground: PlaygroundData = null) -> void:
 	# Unequal resistance across the car pulls it toward the wheels that left the
 	# road. This is a bounded continuous yaw demand rather than an impulse, so a
 	# one-wheel excursion is noticeable and settles immediately after rejoining.
-	var left_soil: float = (wheel_soil.x + wheel_soil.z) * 0.5
-	var right_soil: float = (wheel_soil.y + wheel_soil.w) * 0.5
+	var drag_contacts: Vector4 = wheel_soil
+	var grass_drag_scale: float = 1.0
+	if config.partial_grass_drag_scale < 1.0:
+		var grass_wheels := Vector4(float(wheel_soil.x == 0.5), float(wheel_soil.y == 0.5), float(wheel_soil.z == 0.5), float(wheel_soil.w == 0.5))
+		var coverage: float = grass_wheels.dot(Vector4.ONE) * 0.25
+		grass_drag_scale = lerpf(config.partial_grass_drag_scale, 1.0, smoothstep(0.5, 1.0, coverage))
+		# Only scale grass resistance. Keep original contacts for dirt pickup,
+		# surface grip and roughness, with full drag when all four wheels are off.
+		drag_contacts -= grass_wheels * (0.5 * (1.0 - grass_drag_scale))
+	var left_soil: float = (drag_contacts.x + drag_contacts.z) * 0.5
+	var right_soil: float = (drag_contacts.y + drag_contacts.w) * 0.5
 	var soil_drag_rate: float = (7.5 + speed * 0.38) * smoothstep(3.0,14.0,speed) * config.soil_drag_multiplier
 	soil_drag_rate *= 1.0 + 0.25 * desert_loose
 	var brake_turn: float = brake * absf(state.steering) * smoothstep(4.0, 12.0, longitudinal)
@@ -343,8 +353,9 @@ func _step(frame: DriveFrame, ground: PlaygroundData = null) -> void:
 	var resistance: float = (config.rolling_resistance + config.drag * speed * speed) / config.mass
 	resistance += surface.y
 	# Soil drag dissipates sideways momentum too, including under throttle.
-	var average_soil: float = (wheel_soil.x+wheel_soil.y+wheel_soil.z+wheel_soil.w)*0.25
-	var soil_contact: float = maxf(pickup,average_soil)
+	var average_soil: float = (drag_contacts.x+drag_contacts.y+drag_contacts.z+drag_contacts.w)*0.25
+	var drag_pickup: float = pickup * grass_drag_scale if pickup == 0.5 else pickup
+	var soil_contact: float = maxf(drag_pickup,average_soil)
 	# Stronger high-speed scrub makes a full off-track excursion costly while
 	# averaging the probes keeps one or two escaped wheels proportional.
 	var soil_drag: float = soil_contact * soil_drag_rate
@@ -355,7 +366,7 @@ func _step(frame: DriveFrame, ground: PlaygroundData = null) -> void:
 	# Retain the tuned low-speed powered escape, especially for the kart.
 	# Above 24 m/s grass takes the full penalty even with throttle held.
 	var grass_drive: float = 1.0 - throttle * (1.0-smoothstep(14.0,24.0,speed))
-	soil_drag += grass_contact * (1.5 + speed * 0.75) * smoothstep(0.0, 2.0, speed) * config.soil_drag_multiplier * grass_drive
+	soil_drag += grass_contact * (1.5 + speed * 0.75) * smoothstep(0.0, 2.0, speed) * config.soil_drag_multiplier * grass_drive * grass_drag_scale
 	next_lateral = move_toward(next_lateral, 0.0, soil_drag * STEP)
 	resistance += soil_drag
 	next_longitudinal = move_toward(next_longitudinal, 0.0, resistance * STEP)
@@ -522,6 +533,9 @@ func _pedal_acceleration(speed: float, throttle: float, brake: float) -> float:
 		elif speed > 0.15 or throttle > 0.0:
 			state.reverse_wait = 0.0
 		if speed > 0.15 or throttle > 0.0:
+			if speed > 0.15 and config.blend_regeneration_with_brake:
+				var lift_deceleration: float = config.regeneration * clampf(1.0 - throttle / config.coast_pedal, 0.0, 1.0)
+				return -lerpf(lift_deceleration, config.braking_force / config.mass, brake)
 			# Brake wins simultaneous pedals; no accidental burnout/boost.
 			return -signf(speed) * config.braking_force / config.mass * brake
 		if state.reverse_wait >= config.reverse_delay or speed < -0.15:
@@ -547,7 +561,7 @@ func _pedal_acceleration(speed: float, throttle: float, brake: float) -> float:
 func _step_kerbs(previous: Vector2, previous_heading: float, ground: PlaygroundData) -> void:
 	var heights := Vector4.ZERO
 	var rise: float = 0.0
-	if ground != null and not state.track_elevated and state.jump_height == 0.0:
+	if ground != null and not state.track_elevated and state.jump_height == 0.0 and ground.may_cross_kerb(previous,state.position,config):
 		kerb_probe.position = previous
 		kerb_probe.heading = previous_heading
 		var last: Vector4 = ground.kerb_heights(kerb_probe,config)
@@ -560,8 +574,10 @@ func _step_kerbs(previous: Vector2, previous_heading: float, ground: PlaygroundD
 			kerb_probe.position = previous.lerp(state.position,t)
 			kerb_probe.heading = lerp_angle(previous_heading,state.heading,t)
 			heights = ground.kerb_heights(kerb_probe,config)
-			for wheel: int in range(4): rise += maxf(0.0,heights[wheel]-last[wheel])*0.25
+			if heights != last:
+				for wheel: int in range(4): rise += maxf(0.0,heights[wheel]-last[wheel])*0.25
 			last = heights
+	if rise == 0.0 and heights == Vector4.ZERO and state.kerb_offset == Vector3.ZERO and state.kerb_velocity == Vector3.ZERO: return
 	var speed: float = state.velocity.length()
 	# A low kerb dissipates a little speed. It never supplies a collision impulse,
 	# airborne mode, steering kick or forward energy. Capped for long rumble runs.
@@ -587,16 +603,17 @@ func _wheel_soil_contacts(ground: PlaygroundData) -> Vector4:
 	if ground == null: return Vector4.ZERO
 	# Fixed order: front-left, front-right, rear-left, rear-right. Probes use
 	# canonical axle dimensions and the current deck for deterministic replays.
-	var contacts := Vector4.ZERO
-	var probe := VehicleState.new()
-	probe.track_elevated = state.track_elevated
-	var index: int = 0
-	for axle: float in [0.5, -0.5]:
-		for side: float in [-0.5, 0.5]:
-			probe.position = state.position + state.forward()*config.wheelbase*axle + state.right()*config.track_width*side
-			contacts[index] = ground.tire_pickup(probe)
-			index += 1
-	return contacts
+	var axle: Vector2 = state.forward()*config.wheelbase*0.5
+	var side: Vector2 = state.right()*config.track_width*0.5
+	_soil_probe.track_elevated = state.track_elevated
+	_soil_probe.position = state.position + axle - side
+	var front_left: float = ground.tire_pickup(_soil_probe)
+	_soil_probe.position = state.position + axle + side
+	var front_right: float = ground.tire_pickup(_soil_probe)
+	_soil_probe.position = state.position - axle - side
+	var rear_left: float = ground.tire_pickup(_soil_probe)
+	_soil_probe.position = state.position - axle + side
+	return Vector4(front_left,front_right,rear_left,ground.tire_pickup(_soil_probe))
 
 
 func _grass_contact(contacts: Vector4, center: float) -> float:

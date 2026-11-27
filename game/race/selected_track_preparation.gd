@@ -1,6 +1,5 @@
 extends RefCounted
 ## One selected-track CPU job. Scope validation and publication stay on main.
-const ROADS = preload("res://editor/road_preparation.gd")
 const DISK = preload("res://track/road_mesh_disk_cache.gd")
 static var discarded: Array = []
 static var cleanup_tree: SceneTree
@@ -9,9 +8,13 @@ static func start(track: NativeTrack, entry: Dictionary, document: Dictionary, o
 	var bundle = preload("res://race/bundled_race_world.gd")
 	var method: String = bundle.renderer() if track.metadata.get("metadata_only",false) else bundle.renderer_for_track(track)
 	var lookup: Dictionary = {}
-	var prepared: Dictionary = {} if bundle.available(track,method) else ROADS.prepare_worker(track,false,lookup)
+	var roads: Script
+	var prepared: Dictionary = {}
+	if not bundle.available(track,method):
+		roads = load("res://editor/road_preparation.gd")
+		prepared = roads.prepare_worker(track,false,lookup)
 	var jobs = preload("res://editor/work_job.gd")
-	var work: Callable = run.bind(track,entry,document,prepared,str(lookup.get("miss_key","")),method)
+	var work: Callable = run.bind(track,entry,document,prepared,str(lookup.get("miss_key","")),method,roads)
 	var job: RefCounted = jobs.start_owned(work,owner,current) if owner != null else jobs.start(work,owner_tree)
 	ensure_cleanup(owner_tree)
 	return job
@@ -22,17 +25,22 @@ static func ensure_cleanup(owner_tree: SceneTree) -> void:
 		owner_tree.process_frame.connect(reap_discarded)
 		owner_tree.root.tree_exiting.connect(finish)
 
-static func run(cancelled: Callable, selected: NativeTrack, entry: Dictionary, document: Dictionary, prepared: Dictionary = {}, miss_key: String = "", method: String = "") -> Dictionary:
+static func run(cancelled: Callable, selected: NativeTrack, entry: Dictionary, document: Dictionary, prepared: Dictionary = {}, miss_key: String = "", method: String = "", roads: Script = null) -> Dictionary:
 	var track: NativeTrack = selected
 	if track.metadata.get("metadata_only",false):
 		track = preload("res://backend/cloud_tracks.gd").compile_document(entry,document,cancelled)
 	if track == null or cancelled.call(): return {}
 	var receipt: Dictionary = {}
-	var disk_key: Array = ROADS.disk_key_for(track)
 	var bundled: bool = preload("res://race/bundled_race_world.gd").available(track,method)
 	var packet: Dictionary = prepared
-	if not bundled and packet.is_empty(): packet = ROADS.prepare(track,false,false,cancelled,false,{},miss_key,null,null,false)
-	if not bundled: packet = ROADS.with_winter_cover(packet,track,cancelled)
+	var disk_key: Array = []
+	if not bundled:
+		# Owned jobs receive the provider from main. Standalone synchronous
+		# callers can prepare the same unbundled packet directly.
+		if roads == null: roads = load("res://editor/road_preparation.gd")
+		disk_key = roads.disk_key_for(track)
+		if packet.is_empty(): packet = roads.prepare(track,false,false,cancelled,false,{},miss_key,null,null,false)
+		packet = roads.with_winter_cover(packet,track,cancelled)
 	if cancelled.call(): return {}
 	# Prime existing query/gate data and the bounded numeric support cache in
 	# this same worker. Do not construct another bridge/Desert field or repeat

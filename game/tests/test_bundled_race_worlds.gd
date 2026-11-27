@@ -36,15 +36,28 @@ func cancelled_read(path: String) -> void:
 	root.add_child(old)
 	Bundled.prefetch(track,old)
 	check(Bundled.READS.pending.size() == 1,"one mesh load for a race")
+	var shared_path: String = Bundled.ROOT+track.compiled_content_hash+".shared.res"
+	var request = Bundled.READS.pending.get(shared_path)
+	check(request != null and request.scene_requested,"the committed race starts material preparation alongside the mesh read")
 	old.free()
 	var next := Node.new()
 	root.add_child(next)
 	Bundled.prefetch(track,next)
 	check(Bundled.READS.pending.size() == 1,"a fresh race can take over a pending read")
+	check(request != null and Bundled.READS.pending.get(shared_path) == request and request.cover.get_ref() == next,"the replacement cover owns the original material and mesh reads")
+	var staged: Resource = Bundled.READS.read_scene(shared_path,Bundled.scene_path(track.compiled_content_hash,Bundled.renderer()))
+	Bundled.prefetch(track,next)
+	check(staged != null and staged == request.scene and staged == Bundled.READS.read_scene(shared_path,Bundled.scene_path(track.compiled_content_hash,Bundled.renderer())),"qualifying cover shares one material scene across preparation and installation")
+	var programs: Node = root.get_node_or_null("BundledRacePrograms")
+	check(programs != null and not programs.shaders.is_empty() and programs.shaders.size() <= programs.LIMIT and programs.retained_bytes > 0 and programs.retained_bytes <= programs.SOURCE_LIMIT,"installed shader retention is bounded independently of world entries")
+	if programs != null:
+		programs.notification(Node.NOTIFICATION_OS_MEMORY_WARNING)
+		check(programs.shaders.is_empty(),"memory warning drops retained shader references")
 	next.free()
 	var deadline: int = Time.get_ticks_msec()+10000
 	while not Bundled.READS.pending.is_empty() and Time.get_ticks_msec() < deadline: await process_frame
 	check(Bundled.READS.pending.is_empty(),"cancelled reads retire without holding a world")
+	if programs != null: check(programs.retained_bytes == 0,"retiring a read cannot repopulate programs after pressure")
 
 func compare_track(item: Dictionary, method: String) -> void:
 	var t: NativeTrack
@@ -64,7 +77,8 @@ func compare_track(item: Dictionary, method: String) -> void:
 	fresh.cache_race_world = true
 	fresh.persist_race_world = false
 	fresh.persist_road_meshes = false
-	if not item.native:
+	# Built-in grids can carry the same authored road pieces as creator documents.
+	if not t.metadata.get("creator_document",{}).get("pieces",[]).is_empty():
 		fresh.race_road_packet = Roads.with_winter_cover(Roads.prepare(t,true,false,Callable(),false,{},"",bridge.road_surface,bridge.visual_relief),t,Callable())
 	root.add_child(fresh)
 	WORLDS.trim_cache()

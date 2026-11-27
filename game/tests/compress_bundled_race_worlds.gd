@@ -14,15 +14,34 @@ func run() -> void:
 	if not checking: DirAccess.make_dir_recursive_absolute(output)
 	ProjectSettings.set_setting("compression/formats/zstd/compression_level",15)
 	var count: int = 0
+	var programs: Dictionary = {}
+	var required: Dictionary = {}
 	for filename: String in DirAccess.get_files_at(input):
 		if not filename.ends_with(".res"): continue
 		var target: String = "" if checking else output.path_join(filename)
-		if not reblock(input.path_join(filename),target):
+		var path: String = input.path_join(filename)
+		if not reblock(path,target):
 			printerr("Invalid compressed resource ",filename)
 			quit(1)
 			return
 		count += 1
+		if not checking: continue
+		if filename.begins_with("program-"):
+			var shader := ResourceLoader.load(path,"Shader",ResourceLoader.CACHE_MODE_IGNORE) as Shader
+			if shader == null or filename != "program-"+shader.code.sha256_text()+".res":
+				printerr("Invalid race shader ",filename)
+				quit(1)
+				return
+			programs[filename] = true
+		elif filename.get_slice(".",0).length() == 64 and not filename.ends_with(".shared.res") and not filename.ends_with(".gates.res"):
+			for dependency: String in ResourceLoader.get_dependencies(path):
+				var resource_path: String = dependency.rsplit("::",true,1)[-1]
+				if resource_path.begins_with("res://race/baked_worlds/program-"): required[resource_path.get_file()] = true
 	if count == 0: quit(1); return
+	if checking and (required.is_empty() or required != programs):
+		printerr("External shader resources do not match the installed scene dependencies")
+		quit(1)
+		return
 	print("RACE_WORLD_COMPRESSION ",count," resources")
 	quit()
 

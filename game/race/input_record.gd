@@ -30,14 +30,41 @@ static func legacy(frames: Variant) -> Array:
 		elif value is Array:
 			# Existing diagnostic and pre-update input-only journals remain exact.
 			if value.size() < 3 or value.size() > 5: return []
+			var channels: Array[int] = []
 			for channel: int in range(value.size()):
-				if not value[channel] is int: return []
+				var number: Variant = value[channel]
+				if not (number is int or number is float) or not is_finite(float(number)) or floorf(float(number)) != float(number): return []
 				var low: int = -127 if channel == 0 else 1 if channel == 4 else 0
 				var high: int = 127 if channel == 0 else 2 if channel == 4 else 255
 				if value[channel] < low or value[channel] > high or (channel == 4 and index != 0): return []
-			result.append(value)
+				channels.append(int(number))
+			result.append(channels)
 		else: return []
 	return result
+
+static func wire(frames: Variant, rewinds: Array) -> Dictionary:
+	if not (frames is PackedInt64Array or frames is Array): return {}
+	if frames.is_empty() or frames.size() > MAX_INPUTS: return {}
+	if frames is Array:
+		frames = legacy(frames)
+		if frames.is_empty(): return {}
+	var bytes := PackedByteArray()
+	bytes.resize(frames.size()*6)
+	for index: int in range(frames.size()):
+		var row: Array = unpack(frames[index],index) if frames is PackedInt64Array else frames[index]
+		if row.size() not in [3,4,5]: return {}
+		var offset: int = index*6
+		bytes[offset] = row.size()
+		bytes[offset+1] = int(row[0])+127
+		bytes[offset+2] = int(row[1])
+		bytes[offset+3] = int(row[2])
+		if row.size() >= 4: bytes[offset+4] = int(row[3])
+		if row.size() == 5: bytes[offset+5] = int(row[4])
+	var packet: Dictionary = {"schema":"bmt-packed-input-v1","replay_schema":"bmt-replay-v1","frame_count":frames.size(),"controls":Marshalls.raw_to_base64(bytes)}
+	if not rewinds.is_empty():
+		packet.replay_schema = "bmt-replay-v2"
+		packet.rewinds = rewinds
+	return packet
 
 static func count(recording: Dictionary) -> int:
 	if recording.get("frames") is Array:

@@ -72,6 +72,8 @@ func run() -> void:
 	for group: Array in groups:
 		check(group.all(func(node: MeshInstance3D) -> bool: return node.visible),"teardown reveals cancelled program")
 	await check_distant_groups()
+	await check_covered_batches()
+	check_effect_cover()
 	stage.queue_free()
 	await process_frame
 	print("WORLD_RENDER_BUCKETS: %d checks, %d failures" % [checks,failures])
@@ -103,4 +105,58 @@ func check_distant_groups() -> void:
 		check(near.visible and not far.visible,"nearby material warms first")
 		await distant.prepare_distant(drawn,func() -> bool: return true)
 		check(distant.distant_complete and distant.distant_ok and far.visible,"distant material completes before reveal")
+	stage.free()
+
+func check_effect_cover() -> void:
+	var ground := Node3D.new()
+	root.add_child(ground)
+	var prep = PREPARATION.new()
+	ground.add_child(prep)
+	var meshes: Array[MeshInstance3D] = []
+	for label in ["Road","BridgeAsphalt","Hazard","GroupedBridge","Lamp","Hidden"]:
+		var mesh := MeshInstance3D.new()
+		mesh.name = label
+		mesh.mesh = BoxMesh.new()
+		ground.add_child(mesh)
+		meshes.append(mesh)
+	meshes[2].add_to_group("race_hazard_rendering")
+	meshes[3].add_to_group(BridgeRenderPreparation.GROUP)
+	meshes[4].add_child(OmniLight3D.new())
+	meshes[5].hide()
+	prep.cover_finished_ground(ground)
+	check(not meshes[0].visible and not meshes[5].visible,"static road leaves stop drawing under the effect cover")
+	check(meshes.slice(1,5).all(func(mesh: MeshInstance3D) -> bool: return mesh.visible),"bridge, hazard and light owners keep their draw context")
+	prep.release()
+	check(meshes[0].visible and not meshes[5].visible,"release restores only borrowed visibility")
+	ground.free()
+
+func check_covered_batches() -> void:
+	var stage := Stage.new()
+	root.add_child(stage)
+	stage.camera = Camera3D.new()
+	stage.add_child(stage.camera)
+	var geometry: Array[MeshInstance3D] = []
+	for index: int in range(3):
+		var node := MeshInstance3D.new()
+		node.mesh = BoxMesh.new()
+		node.layers = 1 << index
+		stage.add_child(node)
+		geometry.append(node)
+	for cancel: bool in [false,true]:
+		PREPARATION.warmed.clear()
+		var prep := PREPARATION.new()
+		stage.add_child(prep)
+		prep.programs_per_draw = 1
+		prep.isolate_draws = true
+		prep.hold(stage)
+		var visible_counts: Array[int] = []
+		var draw: Callable = func() -> bool:
+			visible_counts.append(geometry.filter(func(node: MeshInstance3D) -> bool: return node.visible).size())
+			await process_frame
+			return true
+		var finished: bool = await prep.prepare(draw,func() -> bool: return not cancel or visible_counts.size() < 2)
+		check(finished != cancel,"covered batch completion follows the active request")
+		check(visible_counts == ([1,1] if cancel else [1,1,1]),"each covered draw submits only its outstanding program")
+		prep.free()
+		check(geometry.all(func(node: MeshInstance3D) -> bool: return node.visible),"complete and cancelled covered draws both restore all leaves")
 	stage.free()

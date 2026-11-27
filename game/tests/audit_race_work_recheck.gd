@@ -343,9 +343,9 @@ func audit_extras(client: Node, folder: String) -> void:
 	var ready := CompletedIconIO.new()
 	var pixels := Image.create(176,112,false,Image.FORMAT_RGBA8)
 	pixels.fill(Color(0.1,0.2,0.3,1))
-	ready.result = {"image":pixels}
+	ready.result = {key:pixels}
 	cache._io = ready
-	cache._io_job = {"vehicle":id,"key":key,"epoch":cache._epoch}
+	cache._io_jobs.assign([{"vehicle":id,"key":key,"epoch":cache._epoch}])
 	cache._io_kind = "read"
 	var hits: int = cache.disk_hits
 	var icon_start: int = Time.get_ticks_usec()

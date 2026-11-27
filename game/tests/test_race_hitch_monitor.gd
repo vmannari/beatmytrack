@@ -42,6 +42,13 @@ func run() -> void:
 	game.preference_records = records
 	game.initial_track = NativeTrack.read("res://resources/tracks/ellipse.json")
 	game.production_mode = true
+	# Register the probe before the bounded inventory is collected at race startup.
+	var bridge_probe := MeshInstance3D.new()
+	bridge_probe.name = "DiagnosticBridge"
+	bridge_probe.mesh = BoxMesh.new()
+	bridge_probe.add_to_group("race_bridge_rendering")
+	bridge_probe.hide()
+	game.get_node("World").add_child(bridge_probe)
 	root.add_child(game)
 	var monitor: Node = game.hitch_diagnostics
 	monitor.persist_enabled = false
@@ -127,6 +134,14 @@ func run() -> void:
 	check(monitor._thread == null and monitor._saved_revision == monitor._revision, "asynchronous persistence completes without blocking a racing callback")
 	game.set_physics_process(false)
 	var state_before: Dictionary = RewindHistory.properties(game.sim.state)
+	monitor.events.clear()
+	monitor._previous_frame_us = 8000
+	monitor._last_usec = Time.get_ticks_usec() - 60000
+	monitor._process(0.0)
+	check(monitor.events.size() == 1, "an isolated 60 ms driving frame is retained")
+	monitor._last_usec = Time.get_ticks_usec() - 60000
+	monitor._process(0.0)
+	check(monitor.events.size() == 1, "a steady 60 ms cadence does not create an event per frame")
 	game._process(0.0)
 	game.sand_dust.tyre_emitters[0].emitting = true
 	game.sand_dust.spray_emitters[1].emitting = true
@@ -139,13 +154,8 @@ func run() -> void:
 	check(monitor.header.render_items.all(func(item: Dictionary) -> bool: return item.shader_rids.size() <= 4 and item.shader_sources.size() <= 4), "shader identity and original source descriptions retain the four-role bound")
 	check(monitor.latest.night_preparation.contexts == 0 and not monitor.latest.night_preparation.drawn, "capture reports when Night lighting contexts have not been prepared")
 	check(monitor.latest.previous_render_context.sampling_ms >= 0 and monitor.latest.previous_render_context.width > 0 and monitor.latest.motion.jump_height == game.sim.state.jump_height, "render context and jump state are observed")
-	var bridge_probe := MeshInstance3D.new()
-	bridge_probe.name = "DiagnosticBridge"
-	bridge_probe.mesh = BoxMesh.new()
-	bridge_probe.add_to_group("race_bridge_rendering")
-	game.get_node("World").add_child(bridge_probe)
 	bridge_probe.global_position = game.camera.global_transform * Vector3(0, 0, -10)
-	monitor._collect_render_items(bridge_probe)
+	bridge_probe.show()
 	monitor._render_next_usec = Time.get_ticks_usec() + 200000
 	monitor._pre_draw()
 	var first_bridge: Dictionary = monitor._bridge_context
@@ -154,7 +164,13 @@ func run() -> void:
 	check(monitor._bridge_context.sample_wall_ms >= first_bridge.sample_wall_ms and monitor._bridge_context.first_candidate_ids.is_empty(), "bridge sampling refreshes inside the 200 ms world-sampling window")
 	monitor._process(0.0)
 	check(monitor.latest.previous_bridge_context == monitor._bridge_context and monitor.latest.bridge_preparation.meshes == 0, "bridge context and covered preparation markers accompany the measured interval")
+	check(monitor.latest.completed_laps == game.track_session.completed_laps, "hitch context follows the race lap counter")
 	bridge_probe.free()
+	monitor.events.clear(); monitor.history.clear()
+	monitor.observe(monitor.latest, true)
+	var pending_capture: Dictionary = monitor._capture_for_writer()
+	monitor.observe(monitor.latest, false)
+	check(pending_capture.events[0].after.is_empty() and monitor.events[0].after.size() == 1, "later frames cannot modify an in-flight log revision")
 	monitor.events.clear(); monitor.history.clear()
 	for index: int in range(80): monitor.history.append(monitor.latest)
 	for index: int in range(monitor.MAX_EVENTS):

@@ -18,7 +18,9 @@ func frames(count: int = 3) -> void:
 	for _index: int in range(count): await process_frame
 
 func settle() -> void:
-	if app.menu_page_motion != null: app._finish_menu_page_slide()
+	var deadline: int = Time.get_ticks_msec() + 15000
+	while app.menu_page_motion != null and Time.get_ticks_msec() < deadline: await process_frame
+	check(app.menu_page_motion == null,"the actual page animation settles")
 	await frames(5)
 
 func rail_button(id: String) -> Button:
@@ -62,6 +64,7 @@ func run() -> void:
 		root.size = dimensions
 		app._show_screen("tracks")
 		await settle()
+		var visited := {"tracks":app.menu_body}
 		# The press that opens a mode must not immediately settle its new slide.
 		for item: Array in [["sun","daily"],["target","challenges"],["flag","tracks"]]:
 			var mode_point: Vector2 = rail_button(item[0]).get_global_rect().get_center()
@@ -69,14 +72,40 @@ func run() -> void:
 			check(app.screen == item[1] and app.menu_page_motion != null and not is_zero_approx(app.menu_body.position.y),"touch starts visible slide to "+str(item[1]))
 			touch(mode_point,false)
 			check(app.menu_page_motion != null,"release preserves slide to "+str(item[1]))
-			check(not app.menu_page_motion.is_running(),"incoming "+str(item[1])+" waits for layout before sliding")
-			for draw: int in range(6):
-				if DisplayServer.get_name() == "headless": await process_frame
-				else: await RenderingServer.frame_post_draw
-			check(app.menu_page_motion != null and app.menu_page_motion.is_running(),"prepared "+str(item[1])+" starts sliding")
+			var departure: Control = app.outgoing_menu_page
+			check(app.menu_page_motion.is_running() or not is_zero_approx(departure.position.y),"press starts the transition to "+str(item[1]))
+			await frames(2)
+			check(not is_instance_valid(departure) or not is_zero_approx(departure.position.y),"departure moves on the first frames of the "+str(item[1])+" transition")
 			await settle()
+			if visited.has(item[1]):
+				check(app.menu_body == visited[item[1]],"return to Free Race keeps its original browser")
+			visited[item[1]] = app.menu_body
+		# Reverse the choice before the incoming body has drawn. The restored
+		# rail must immediately accept the next press at its original position.
+		var origin: Control = app.menu_body
+		app._request_race_mode("daily")
+		app._request_race_mode("free")
+		var restored_rail: Control = origin.find_child("RaceModes",true,false)
+		check(app.screen == "tracks" and app.menu_body == origin and is_equal_approx(restored_rail.modulate.a,1.0),"reversing before first draw keeps the visible Free Race rail")
+		check(app._race_mode_bodies["daily"].body == visited.daily and app._race_mode_bodies["challenges"].body == visited.challenges,"inactive race modes keep their original controls")
+		check(not visited.daily.is_visible_in_tree() and not visited.challenges.can_process(),"parked race pages remain hidden and inactive")
+		await frames(3)
+		check(app.screen == "tracks" and app.content.find_child("TrackBrowser",true,false) != null,"a late Daily page cannot replace the restored Free Race page")
+		app._request_race_mode("daily")
+		app.menu_page_motion.custom_step(0.16)
+		var daily_y: float = app.menu_body.position.y
+		var tracks_y: float = origin.position.y
+		var rail_position: Vector2 = app.race_mode_transition_rail.global_position
+		app._request_race_mode("free")
+		check(app.menu_body == origin and is_equal_approx(origin.position.y,tracks_y),"mid-slide reversal preserves the incoming browser position")
+		check(is_equal_approx(app.outgoing_menu_page.position.y,daily_y) and app.race_mode_transition_rail.global_position.is_equal_approx(rail_position),"mid-slide reversal preserves the outgoing Daily position and fixed rail")
+		await settle()
 		# A mouse press starts on the temporary rail, then lifts after arrival.
 		app._request_race_mode("rivalry")
+		var departing: Control = app.outgoing_menu_page
+		await frames(2)
+		check(is_instance_valid(departing) and departing.position.y > 0.0,"Free Race begins moving while the Rivalry podium is being prepared")
+		await frames()
 		var rivalry_page: WeeklyRivalryPage = app.content.find_child("WeeklyRivalryPage",true,false)
 		var podium_car: Node = rivalry_page.find_child("RivalryPodiumCar_1",true,false)
 		var builds: int = rivalry_page.content_builds
@@ -109,11 +138,11 @@ func run() -> void:
 			check(app.screen == item[1],"rapid touch selects "+str(item[1])+" before release")
 			touch(point,false)
 			check(app.screen == item[1],"rapid touch release retains "+str(item[1]))
+			timings.append({"viewport":str(dimensions),"mode":item[1],"dispatch_ms":(Time.get_ticks_usec()-began)/1000.0})
+			await frames(2)
 			if item[1] == "rivalry":
 				check(app.content.find_child("WeeklyRivalryPage",true,false) == rivalry_page,"return retains the actual Rivalry page")
 				check(is_instance_valid(rivalry_page) and rivalry_page.content_builds == builds,"unchanged Rivalry return avoids rebuilding its cars and controls")
-			timings.append({"viewport":str(dimensions),"mode":item[1],"dispatch_ms":(Time.get_ticks_usec()-began)/1000.0})
-			await frames(2)
 		await settle()
 		check(app.menu_body.position == Vector2.ZERO,"rapid input leaves the final page settled")
 		check(not is_instance_valid(app.race_mode_transition_rail),"rapid input disposes the temporary rail")
@@ -140,6 +169,9 @@ func run() -> void:
 	check(app.content.find_child("WeeklyRivalryPage",true,false) != old_page,"account scope change discards the old retained page")
 	await settle()
 	await capture("rivalry-final")
+	app._notification(Node.NOTIFICATION_OS_MEMORY_WARNING)
+	await frames()
+	check(app._race_mode_bodies.is_empty() and app.menu_body.is_visible_in_tree(),"memory pressure releases parked race pages and preserves the current page")
 	app.queue_free()
 	await frames()
 	if not output.is_empty():

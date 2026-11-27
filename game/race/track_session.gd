@@ -14,6 +14,7 @@ var finish_armed: bool = false
 var initialized: bool = false
 var missed_checkpoint: int = -1
 var last_progress: float = 0.0
+var driver_feedback: bool = true
 var _widths: Array[Vector2] = []
 var _road_widths: Array[Vector2] = []
 var _centers := PackedVector2Array()
@@ -403,7 +404,7 @@ func advance(track: NativeTrack, from: Vector2, to: Vector2, route_index: int, e
 		var crossing_layer: bool = _crossing_layer(track,from,to,fraction,route_index,elevated,previous_layer)
 		var wrong_layer: bool = _layers[next_checkpoint] != crossing_layer
 		if wrong_layer or not _inside(next_checkpoint,point):
-			if point.distance_squared_to(_centers[next_checkpoint]) < 1600.0:
+			if driver_feedback and point.distance_squared_to(_centers[next_checkpoint]) < 1600.0:
 				# A lower road may cross the plane of a future deck gate. Only
 				# warn on its intended route approach, not that earlier branch.
 				var progress: float = _route_progress_near(track,point,route_index,int(crossing_layer))
@@ -416,15 +417,18 @@ func advance(track: NativeTrack, from: Vector2, to: Vector2, route_index: int, e
 		consumed = fraction
 		next_checkpoint += 1
 		missed_checkpoint = -1
-	if next_checkpoint+1 < _centers.size():
+	if driver_feedback and next_checkpoint+1 < _centers.size():
 		var later: float = _crossing(next_checkpoint+1,from,to)
 		if later >= 0.0 and _inside(next_checkpoint+1,from.lerp(to,later)) and _layers[next_checkpoint+1] == _crossing_layer(track,from,to,later,route_index,elevated,previous_layer):
 			# A returning arm can cross that later plane while the required
 			# gate is still ahead. Such an early crossing is not a bypass.
 			var point: Vector2 = from.lerp(to,later)
 			if _notice_offset(track,_route_progress_near(track,point,route_index,int(_layers[next_checkpoint+1]))) >= 0.0 and not _on_notice_approach(point): missed_checkpoint = next_checkpoint
-	_update_display_progress(track,to,route_index,int(elevated))
-	if next_checkpoint < _centers.size() and missed_checkpoint < 0:
+	# The verifier needs this projection only until departure arms the finish.
+	# Gate acceptance, including an incomplete lap crossing, still runs every tick.
+	if driver_feedback or not finish_armed:
+		_update_display_progress(track,to,route_index,int(elevated))
+	if driver_feedback and next_checkpoint < _centers.size() and missed_checkpoint < 0:
 		# A cut can rejoin beyond a bend without ever crossing its gate plane
 		# (or the next gate). Report it on reentry instead of at a later gate
 		# or the finish. This read model never consumes or relaxes any gate.

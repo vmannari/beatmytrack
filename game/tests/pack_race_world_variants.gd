@@ -1,5 +1,6 @@
 ﻿extends SceneTree
 ## Write a renderer-specific scene while sharing byte-identical stored mesh data.
+var shaders = preload("res://tests/pack_race_shader_programs.gd").new()
 func _initialize() -> void: run.call_deferred()
 
 func signature(item: Variant) -> String:
@@ -70,6 +71,7 @@ func run() -> void:
 	quit()
 
 func save_scene(artifact: Resource, keys: Array[String], indices: Dictionary, path: String) -> bool:
+	if not shaders.externalize(artifact.scene,path.get_base_dir()): return false
 	var data: Dictionary = artifact.scene.get("_bundled")
 	var values: Array = data.variants.duplicate()
 	var slots := PackedInt32Array()
@@ -82,4 +84,5 @@ func save_scene(artifact: Resource, keys: Array[String], indices: Dictionary, pa
 	artifact.scene = PackedScene.new()
 	artifact.scene.set("_bundled",data)
 	artifact.set_meta("shared_slots",slots)
+	shaders.mark_synchronous_if_needed(artifact)
 	return ResourceSaver.save(artifact,path,ResourceSaver.FLAG_COMPRESS) == OK

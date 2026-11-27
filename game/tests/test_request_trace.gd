@@ -23,6 +23,11 @@ func run() -> void:
 	check(response.ok and response.get("request_id") == ID,"initial cacheable request is correlated")
 	response = await client.request_api("/trace-cached")
 	check(response.ok and response.get("not_modified",false) and response.get("request_id") == ID,"304 cache reuse retains the current request's ID")
+	var evicted: Array[Dictionary] = []
+	collect_conditional(client,evicted)
+	client._read_cache.clear()
+	while evicted.is_empty(): await process_frame
+	check(evicted[0].get("not_modified",false) and evicted[0].data.get("value") == 1,"304 uses the representation that supplied the validator even after eviction")
 	response = await client.request_api("/trace-bad-id")
 	check(response.ok and not response.has("request_id"),"untrusted non-UUID header never reaches diagnostics")
 	response = client._checked({"ok":true,"data":{},"request_id":ID},"/me",HTTPClient.METHOD_GET)
@@ -48,3 +53,6 @@ func run() -> void:
 
 func collect_cancelled(client: Node, values: Array[Dictionary]) -> void:
 	values.append(await client.request_public("/trace-slow",91))
+
+func collect_conditional(client: Node, values: Array[Dictionary]) -> void:
+	values.append(await client.request_public("/trace-cached",92))

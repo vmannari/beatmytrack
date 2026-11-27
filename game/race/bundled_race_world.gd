@@ -72,10 +72,9 @@ static func read(track: NativeTrack, key: Array) -> Dictionary:
 	if not key[6] or key[7] != [true,false,true,false,true]: return {}
 	var id: String = track.compiled_content_hash
 	if preload("res://race/bundled_world_geometry.gd").digest(track) != CATALOG.TRACKS[id][1]: return {}
-	# The pinned engine leaks RefCounted shader objects when scene materials
-	# deserialize on a worker. Keep native materials on main and hold their
-	# external resources until the scene has taken its references.
-	var world: Resource = ResourceLoader.load(scene_path(id,method),"",ResourceLoader.CACHE_MODE_IGNORE)
+	# Qualified packaged scenes reference external shader programs already
+	# held on main. A direct read without a preparation owner stays synchronous.
+	var world: Resource = READS.read_scene(ROOT+id+".shared.res",scene_path(id,method))
 	var shared: Resource = READS.take(ROOT+id+".shared.res")
 	if shared == null or shared.get_meta("cache_id","") != id: return {}
 	if world == null or world.get_script() != ARTIFACT or world.cache_id != id: return {}

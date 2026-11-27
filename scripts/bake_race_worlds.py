@@ -10,7 +10,7 @@ import tempfile
 
 
 SOURCE_PATTERNS = (
-    "track/*.gd", "track/*.gdshader", "track/*.gdshaderinc", "rendering/*.gd",
+    "track/*.gd", "track/*.gdshader", "track/*.gdshaderinc", "track/outcrop_surface.tres", "assets/scenery/outcrops.tres", "rendering/*.gd",
     "editor/road*.gd", "editor/track_compiler.gd", "editor/track_document.gd",
     "editor/creator_preview_masks.gd", "vehicle/visual_geometry.gd",
     "vehicle/compact_coachwork.gd", "assets/textures/*", "assets/scenery_lods_v1/*",
@@ -58,9 +58,13 @@ def catalog_text(manifest, identity):
             f'const SOURCE_FILES: Array = {sources}\n')
 
 
-def outputs(manifest):
+def outputs(manifest, programs):
     return {key + suffix for key in manifest["tracks"] for suffix in (".res", ".mobile.res", ".shared.res", ".gates.res")} | {
-        "programs-" + method + ".res" for method in RENDERERS}
+        "programs-" + method + ".res" for method in RENDERERS} | programs
+
+
+def shader_programs(directory):
+    return {file.name for file in directory.glob("program-*.res") if re.fullmatch(r"program-[0-9a-f]{64}\.res", file.name)}
 
 
 def build_identity_text(original, digest):
@@ -107,12 +111,13 @@ def main():
             manifest = read_manifest(work)
             if catalog.read_text(encoding="utf-8") != catalog_text(manifest, before):
                 raise ValueError("Installed catalog differs from the current source or track geometry")
-            missing = sorted(name for name in outputs(manifest) if not (destination / name).is_file())
+            expected = outputs(manifest, shader_programs(destination))
+            missing = sorted(name for name in expected if not (destination / name).is_file())
             identity = identity_file.read_bytes()
             if missing or build_identity_text(identity, before[1]) != identity:
                 raise ValueError(f"Missing assets or stale export identity: {missing}")
             godot("compress_bundled_race_worlds", destination, "--check")
-            print(f"Checked {len(manifest['tracks'])} tracks and {len(outputs(manifest))} resources")
+            print(f"Checked {len(manifest['tracks'])} tracks and {len(expected)} resources")
             return
 
         stage = work / "publish"
@@ -132,12 +137,17 @@ def main():
         if read_manifest(stage) != manifest:
             raise ValueError("Checkpoint and visual inputs differ")
         godot("compress_bundled_race_worlds", stage, "--check")
-        if {path.name for path in stage.glob("*.res")} != outputs(manifest) or source_identity(project) != before:
+        programs = shader_programs(stage)
+        expected = outputs(manifest, programs)
+        if {path.name for path in stage.glob("*.res")} != expected or source_identity(project) != before:
             raise ValueError("Incomplete bake or scenery inputs changed during generation")
         (work / "catalog.gd").write_text(catalog_text(manifest, before), encoding="utf-8", newline="\n")
         destination.mkdir(exist_ok=True)
-        for file in sorted(stage.glob("*.res")):
+        # Install immutable dependencies before any scene can reference them.
+        for file in sorted(stage.glob("*.res"), key=lambda path: (path.name not in programs, path.name)):
             os.replace(file, destination / file.name)
+        for name in shader_programs(destination) - expected:
+            (destination / name).unlink()
         os.replace(work / "catalog.gd", catalog)
         # Other asset builds can legitimately refresh vehicle and version fields.
         # Use the latest identity and leave it alone when the fingerprint matches.
@@ -148,7 +158,7 @@ def main():
             if identity_file.read_bytes() != identity:
                 raise RuntimeError("The client identity changed during publication. Refresh the build identity before export.")
             os.replace(work / "identity.gd", identity_file)
-        print(f"Installed {len(outputs(manifest))} resources for {len(manifest['tracks'])} tracks")
+        print(f"Installed {len(expected)} resources for {len(manifest['tracks'])} tracks")
 
 
 if __name__ == "__main__":

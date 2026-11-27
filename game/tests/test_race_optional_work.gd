@@ -69,12 +69,12 @@ func snapshots(folder: String) -> void:
 	report.observations.deferred_snapshot = {"latest":Snapshots.IO.read(destination),"completed_writes":writer.completed_writes-writes}
 
 func ready_image(cache: Node, kind: String, key: String) -> Image:
-	var pixels := Image.create(176,112,false,Image.FORMAT_RGBA8)
+	var pixels := Image.create(HeaderIcons.SIZE.x,HeaderIcons.SIZE.y,false,Image.FORMAT_RGBA8)
 	pixels.fill(Color(0.1,0.2,0.3,1))
 	var ready := CompletedIconIO.new()
-	ready.result = {"image":pixels}
+	ready.result = {(key if kind=="read" else "image"):pixels}
 	cache._io = ready
-	cache._io_job = {"vehicle":"compact","key":key,"epoch":cache._epoch}
+	cache._io_jobs.assign([{"vehicle":"compact","key":key,"epoch":cache._epoch}])
 	cache._io_kind = kind
 	return pixels
 

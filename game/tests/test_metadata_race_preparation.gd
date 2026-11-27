@@ -6,10 +6,14 @@ class HeldCloud extends "res://backend/cloud_tracks.gd":
 	signal released
 	var downloads: int = 0
 	func _ready() -> void: pass
-	func download(_entry: Dictionary) -> bool:
+	func download_document(entry: Dictionary, _cancelled: Callable = Callable()) -> Dictionary:
 		downloads += 1
 		await released
-		return true
+		var document := cached_document(entry)
+		return document if not document.is_empty() and _retain_metadata(entry) else {}
+class ProbeRace extends "res://core/features/race.gd":
+	func run_start_race(track: NativeTrack, _editor: bool, _offline: bool = false, _issued: Dictionary = {}, _prepared_loading: RaceLoading = null, _daily_request: Dictionary = {}) -> void:
+		get_parent().prepared = track
 class ProbeAccount extends "res://backend/account_controller.gd":
 	func _ready() -> void: add_child(client)
 class ProbeApp extends "res://core/app.gd":
@@ -21,9 +25,8 @@ class ProbeApp extends "res://core/app.gd":
 		online.client.configure("http://127.0.0.1:18181")
 		cloud = HeldCloud.new();cloud.client = online.client;add_child(cloud)
 		lifecycle = TrackLifecycle.new();lifecycle.cloud = cloud;add_child(lifecycle)
+		_install_feature_resource("res://core/features/race.gd",ProbeRace)
 	func _notice(message: String) -> void: notices.append(message)
-	func _start_race(track: NativeTrack, _editor: bool, _offline: bool = false, _issued: Dictionary = {}, _prepared_loading: RaceLoading = null, _daily_request: Dictionary = {}) -> void:
-		prepared = track # Actual ticket/world integration remains covered by TestApp.
 func _initialize() -> void: run.call_deferred()
 func check(ok: bool, label: String) -> void:
 	checks += 1

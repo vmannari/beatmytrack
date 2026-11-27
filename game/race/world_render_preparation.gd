@@ -19,6 +19,8 @@ var _material_keys: Dictionary = {}
 var _world: WeakRef
 var _hold_context: String = ""
 var _active_margins: Array[Dictionary] = []
+var _covered_leaves: Array[WeakRef] = []
+var isolate_draws: bool = false
 
 func hold(world: Node) -> void:
 	_world = weakref(world)
@@ -33,7 +35,7 @@ func hold_geometry(geometry: GeometryInstance3D) -> void:
 	var camera: Camera3D = get_parent().get("camera") if get_parent() != null else null
 	if camera != null:
 		if _hold_context.is_empty(): _hold_context = Graphics.context(_view(),_world.get_ref(),camera)
-		if Graphics.cacheable(geometry) and Graphics.ready(_hold_context,Graphics.receipt_key(geometry,_hold_context,_material_keys)): return
+		if Graphics.cacheable(geometry) and Graphics.ready(_hold_context,_receipt(geometry,key,_hold_context)): return
 	if not pending.has(key):
 		pending[key] = []
 		_pending_keys.append(key)
@@ -43,12 +45,12 @@ func hold_geometry(geometry: GeometryInstance3D) -> void:
 func _view() -> Viewport:
 	return get_parent().showroom_viewport if "showroom_viewport" in get_parent() else get_viewport()
 
-# Distant static programs can use the same covered frames as start effects.
+# Static scenery can use the same covered frames as start effects.
 # Finish both preparations before releasing input or the first camera view.
 var distant_complete: bool = false
 var distant_ok: bool = false
 
-func split_distant(camera: Camera3D, start: Vector3) -> Node:
+func split_distant(camera: Camera3D, start: Vector3, ground: Node = null) -> Node:
 	var world: Node = _world.get_ref() if _world != null else null
 	if world == null or camera == null: return null
 	if Graphics.spatial_context(Graphics.context(_view(),world,camera)): return null
@@ -61,6 +63,8 @@ func split_distant(camera: Camera3D, start: Vector3) -> Node:
 			if not node is MeshInstance3D or not Graphics.cacheable(node):
 				nearby = true
 				break
+			if node.get_parent() == ground and _static_ground_leaf(node):
+				continue
 			var bounds: AABB = node.global_transform*node.get_aabb()
 			if bounds.grow(48.0).has_point(start) or _in_frustum(bounds,planes):
 				nearby = true
@@ -70,12 +74,27 @@ func split_distant(camera: Camera3D, start: Vector3) -> Node:
 			distant = load("res://race/world_render_preparation.gd").new()
 			get_parent().add_child(distant)
 			distant._world = _world
-			distant.programs_per_draw = 1
+			distant.programs_per_draw = programs_per_draw
+			distant.isolate_draws = isolate_draws
 		distant.pending[key] = pending[key]
 		distant._pending_keys.append(key)
 		pending.erase(key)
 		_pending_keys.erase(key)
 	return distant
+
+static func _static_ground_leaf(node: Node) -> bool:
+	return node is MeshInstance3D and node.get_child_count() == 0 and Graphics.cacheable(node) \
+		and str(node.name) not in BridgeRenderPreparation.NAMES \
+		and not node.is_in_group(BridgeRenderPreparation.GROUP) and not node.is_in_group("race_hazard_rendering")
+
+func cover_finished_ground(ground: Node) -> void:
+	# Wheel proxies draw in front of the camera. The final covered draw below
+	# uses the entire scenery, with the real weathered car, bridges and hazards.
+	if ground == null: return
+	for node: Node in ground.get_children():
+		if _static_ground_leaf(node) and node.is_visible_in_tree():
+			node.hide()
+			_covered_leaves.append(weakref(node))
 
 static func _in_frustum(bounds: AABB, planes: Array[Plane]) -> bool:
 	var center: Vector3 = bounds.get_center()
@@ -114,7 +133,7 @@ func prepare(draw: Callable, current: Callable) -> bool:
 				if actual != key:
 					if not pending.has(actual): pending[actual] = []; _pending_keys.append(actual)
 					pending[actual].append(reference)
-				elif Graphics.cacheable(node) and Graphics.ready(context,Graphics.receipt_key(node,context,_material_keys)): node.show()
+				elif Graphics.cacheable(node) and Graphics.ready(context,_receipt(node,key,context)): _finish_geometry(reference)
 				else: refreshed.append(reference)
 			bucket.assign(refreshed)
 			if bucket.is_empty(): pending.erase(key); continue
@@ -128,7 +147,7 @@ func prepare(draw: Callable, current: Callable) -> bool:
 					var distance: Vector3 = (node.to_local(camera.global_position)-bounds.get_center()).abs()
 					node.extra_cull_margin = maxf(node.extra_cull_margin,maxf(distance.x,maxf(distance.y,distance.z))+camera.near+1.0)
 				node.show()
-				sources.append({"node":weakref(node),"key":key,"receipt":Graphics.receipt_key(node,context,_material_keys)})
+				sources.append({"node":weakref(node),"key":key,"receipt":_receipt(node,key,context)})
 			if sources.is_empty(): pending.erase(key); continue
 			submitted.append({"key":key,"bucket":bucket,"sources":sources})
 			# Leave a failed program at this cursor so its remaining geometry
@@ -154,33 +173,57 @@ func prepare(draw: Callable, current: Callable) -> bool:
 			_fast_draws = 0
 			_batch_programs = 1
 		frame_groups += 1
-		var valid_context: bool = epoch == Graphics.generation and context == Graphics.context(_view(),world,camera)
+		var next_context: String = Graphics.context(_view(),world,camera)
+		var valid_context: bool = epoch == Graphics.generation and context == next_context
 		if not valid_context: _fast_draws = 0; _batch_programs = 1
 		_material_keys.clear()
 		for group: Dictionary in submitted:
 			var valid: bool = drawn and valid_context
 			for source: Dictionary in group.sources:
 				var node: Object = source.node.get_ref()
-				if not is_instance_valid(node) or _key(node,_material_keys) != source.key or Graphics.receipt_key(node,context,_material_keys) != source.receipt: valid = false
+				if not is_instance_valid(node) or _key(node,_material_keys) != source.key or _receipt(node,source.key,context) != source.receipt: valid = false
 			if valid:
 				for source: Dictionary in group.sources:
 					# Expanded staging bounds may select a different set of local
 					# lights. Spatial views publish only their normal full captures.
 					if not Graphics.spatial_context(context) and Graphics.cacheable(source.node.get_ref()): Graphics.complete(context,source.receipt,epoch)
+					if isolate_draws: _finish_geometry(source.node)
 				for reference: WeakRef in group.bucket:
-					var node: Object = reference.get_ref()
-					if is_instance_valid(node): node.show()
+					_finish_geometry(reference)
 				pending.erase(group.key)
 			elif group.bucket.is_empty():
 				for source: Dictionary in group.sources:
 					if is_instance_valid(source.node.get_ref()): group.bucket.append(source.node)
 		# Rescan unresolved groups after a failed draw, mutation or invalidation.
 		_key_cursor = 0
-		context = Graphics.context(_view(),world,camera)
+		context = next_context
 	_material_keys.clear()
 	_pending_keys.clear()
 	_key_cursor = 0
+	reveal_covered()
 	return current.call()
+
+func _finish_geometry(reference: WeakRef) -> void:
+	var node: GeometryInstance3D = reference.get_ref()
+	if not is_instance_valid(node): return
+	# A completed leaf need not be redrawn behind the cover for every later
+	# program. Keep parents visible so child lights and effects retain context.
+	if isolate_draws and node.get_child_count() == 0 and Graphics.cacheable(node):
+		node.hide()
+		_covered_leaves.append(reference)
+	else:
+		node.show()
+
+func reveal_covered() -> void:
+	for reference: WeakRef in _covered_leaves:
+		var node: GeometryInstance3D = reference.get_ref()
+		if is_instance_valid(node): node.show()
+	_covered_leaves.clear()
+
+func _receipt(node: GeometryInstance3D, program: String, context: String) -> String:
+	# In ordinary daylight the validated program is already its full receipt.
+	if not Graphics.spatial_context(context): return program
+	return Graphics.receipt_key(node,context,_material_keys)
 
 static func _key(node: GeometryInstance3D, materials: Dictionary = {}) -> String:
 	return Graphics.geometry_key(node,materials)
@@ -189,6 +232,7 @@ static func _material_key(material: Material, cache: Dictionary) -> String:
 	return Graphics._material_key(material,cache)
 
 func release() -> void:
+	reveal_covered()
 	for entry: Dictionary in _active_margins:
 		var node: Object = entry.node.get_ref()
 		if is_instance_valid(node): node.extra_cull_margin = entry.margin

@@ -31,7 +31,7 @@ func write(row: Dictionary, count: int) -> void:
 		encoder.mark_transforms[index] = Transform3D(Basis(Vector3(0.15,0,0),Vector3(0.15,0.01,0),Vector3(0.0,0.0,0.32)),point)
 		encoder.mark_colors[index] = Color(0.32,0.205,0.11,0.15+(local%7)*0.1)
 		encoder.mark_custom[index] = Color(float(local%11)/10.0,0.35,1.0,0.65)
-		if view.active: view.record(index,encoder.mark_colors,encoder.mark_custom)
+		if view == encoder.trail_visibility or view.active: view.record(index,encoder.mark_colors,encoder.mark_custom)
 		else:
 			encoder.instances.set_instance_transform(index,encoder.mark_transforms[index])
 			encoder.instances.set_instance_color(index,encoder.mark_colors[index])

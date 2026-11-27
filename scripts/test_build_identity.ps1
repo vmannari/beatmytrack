@@ -5,6 +5,11 @@ $ErrorActionPreference = 'Stop'
 $fixtureRoot = Join-Path (Split-Path -Parent $PSScriptRoot) ('build/build-identity-fixture-' + [guid]::NewGuid().ToString('N'))
 [System.IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'game/tests')) | Out-Null
 $encoding = New-Object System.Text.UTF8Encoding($false)
+foreach ($relative in $script:CheckpointLayoutDependencies) {
+    $destination = Join-Path $fixtureRoot $relative
+    [System.IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
+    [System.IO.File]::WriteAllText($destination, "# fixture $relative", $encoding)
+}
 [System.IO.File]::WriteAllText((Join-Path $fixtureRoot 'game/project.godot'), "[application]`nconfig/base_version=`"fixture`"`nconfig/version=`"old`"`n", $encoding)
 [System.IO.File]::WriteAllText((Join-Path $fixtureRoot 'game/export_presets.cfg'), "exclude_filter=`"tests/*`"`nversion/name=`"`"`n", $encoding)
 [System.IO.File]::WriteAllText((Join-Path $fixtureRoot 'game/car.gd'), "extends Node`n", $encoding)
@@ -38,6 +43,12 @@ function Get-HeaderHash {
     if (-not $match.Success) { throw 'Generated header fingerprint is missing.' }
     return $match.Groups[1].Value
 }
+function Get-AppearanceHash {
+    $text = [System.IO.File]::ReadAllText((Join-Path $fixtureRoot 'game/core/build_identity.gd'))
+    $match = [regex]::Match($text, 'HEADER_APPEARANCE_SHA256: String = "([a-f0-9]{64})"')
+    if (-not $match.Success) { throw 'Generated appearance fingerprint is missing.' }
+    return $match.Groups[1].Value
+}
 $headerBefore = Get-HeaderHash
 [System.IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'game/backend')) | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $fixtureRoot 'game/backend/transport.gd'), '# unrelated transport', $encoding)
@@ -60,7 +71,7 @@ foreach ($relative in @('game/ui/own_profile_page.gd','game/ui/header_car_picker
     if ((Get-HeaderHash) -cne $headerBefore) { throw "Non-rendering source invalidated header pictures: $relative" }
     if (@(Get-GaragePreviewVehicles $relative).Count -ne 0) { throw "Non-rendering source invalidated carousel pictures: $relative" }
 }
-foreach ($relative in @('game/ui/profile_car.gd','game/ui/profile_car_renderer.gd','game/ui/rivalry_podium_studio.gd','game/ui/header_car_appearance_cache.gd','game/ui/new_visual_helper.gd')) {
+foreach ($relative in @('game/ui/header_icon_renderer.gd','game/ui/header_simple_cache.gd','game/ui/rivalry_simple_car.gd','game/ui/header_car_appearance_cache.gd','game/ui/rivalry_preview_finish.gdshader')) {
     $priorHeader = Get-HeaderHash
     [System.IO.File]::WriteAllText((Join-Path $fixtureRoot $relative), '# visual source or unknown dependency', $encoding)
     Write-ClientBuildIdentity $fixtureRoot $fixtureRoot | Out-Null
@@ -92,4 +103,20 @@ $project = [System.IO.File]::ReadAllText((Join-Path $fixtureRoot 'game/project.g
 Write-ClientBuildIdentity $fixtureRoot $fixtureRoot | Out-Null
 if ((Get-PreviewHash) -ceq $renderPreview) { throw 'Project rendering changes must invalidate old pictures.' }
 if ((Get-HeaderHash) -ceq $renderHeader) { throw 'Rendering changes must invalidate header appearances.' }
-Write-Host 'BUILD_IDENTITY: 33 checks passed; isolated fixture retained in build/.'
+$appearance = Get-AppearanceHash
+foreach ($relative in @('game/editor/view_state.gd','game/race/race.gd','game/track/bridge_mesh_builder.gd','game/assets/audio/vehicles/engine.wav','game/vehicle/vehicle_audio.gd','game/ui/header_car_appearance_cache.gd')) {
+    $destination = Join-Path $fixtureRoot $relative
+    [System.IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
+    [System.IO.File]::WriteAllText($destination, '# unrelated to icon pixels', $encoding)
+}
+Write-ClientBuildIdentity $fixtureRoot $fixtureRoot | Out-Null
+if ((Get-AppearanceHash) -cne $appearance) { throw 'Editor, race, audio and cache scheduling changes must keep saved icons.' }
+foreach ($relative in @('game/ui/header_icon_renderer.gd','game/track/ink.gdshader','game/vehicle/compact_coachwork.gd','game/assets/liveries/stripe.svg','godot-version.txt')) {
+    $destination = Join-Path $fixtureRoot $relative
+    [System.IO.File]::AppendAllText($destination, '# changed visual input', $encoding)
+    Write-ClientBuildIdentity $fixtureRoot $fixtureRoot | Out-Null
+    $nextAppearance = Get-AppearanceHash
+    if ($nextAppearance -ceq $appearance) { throw "Rendering input must invalidate saved icons: $relative" }
+    $appearance = $nextAppearance
+}
+Write-Host 'BUILD_IDENTITY: 39 checks passed; isolated fixture retained in build/.'

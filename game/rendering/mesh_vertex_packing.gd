@@ -21,6 +21,13 @@ static func pack_cooperative(source: ArrayMesh, cooperate: Callable = Callable()
 		var position_stride: int=RenderingServer.mesh_surface_get_format_vertex_stride(format,count)
 		var normal_stride: int=RenderingServer.mesh_surface_get_format_normal_tangent_stride(format,count)
 		var attribute_stride: int=RenderingServer.mesh_surface_get_format_attribute_stride(format,count)
+		if road_packer != null and count <= 16384 and int(original.get("index_count",0)) > 0 and original.get("lods",[]).is_empty() and road_packer.has_method("pack_indexed_tile"):
+			var indexed: Dictionary = road_packer.pack_indexed_tile(original,position_stride,normal_stride,attribute_stride)
+			if not indexed.is_empty():
+				if int(indexed.vertex_count) != count:
+					surfaces[surface] = indexed
+					changed = true
+				continue
 		if road_packer != null and count <= 16384 and int(original.get("index_count",0)) == 0 and original.get("lods",[]).is_empty():
 			if cooperate.is_valid() and not await cooperate.call(): return source
 			var packed: Dictionary = road_packer.pack_road_vertices(original,position_stride,normal_stride,attribute_stride)

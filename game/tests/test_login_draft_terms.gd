@@ -6,6 +6,7 @@ var output: String = ""
 var continued: int = 0
 
 class FixtureAccount extends "res://backend/account_controller.gd":
+	signal bootstrap_replied(result: Dictionary)
 	var google_requests: int = 0
 	var developer_requests: int = 0
 	func _ready() -> void:
@@ -14,6 +15,7 @@ class FixtureAccount extends "res://backend/account_controller.gd":
 		capabilities = {"development_auth":true, "google_browser_configured":true}
 	func sign_in_google() -> void: google_requests += 1
 	func sign_in_developer() -> void: developer_requests += 1
+	func _check_service() -> Dictionary: return await bootstrap_replied
 
 func _initialize() -> void: run.call_deferred()
 
@@ -114,9 +116,24 @@ func run() -> void:
 	check(account.developer_requests == 1,"agreed developer action reaches the existing controller once")
 	await click(panel.guest_button)
 	check(continued == 1,"agreed guest action dispatches once")
-	await click(panel.terms_check)
+	account.start_session()
 	await click(panel.google_button)
-	check(panel.terms_attention and account.google_requests == 1,"unchecking restores the gate and explains another attempted sign-in")
+	check(account.busy and panel.google_button.disabled and account.google_requests == 1,"first provider click is acknowledged during startup discovery")
+	account.choose_provider(account.sign_in_developer)
+	account.bootstrap_replied.emit({"ok":true})
+	check(account.google_requests == 2 and account.developer_requests == 1,"successful discovery dispatches only the first selection")
+	account.start_session()
+	await click(panel.google_button)
+	await click(panel.guest_button)
+	account.bootstrap_replied.emit({"ok":true})
+	check(continued == 2 and account.google_requests == 2,"Guest cancels a provider selection waiting on discovery")
+	account.start_session()
+	await click(panel.google_button)
+	await click(panel.terms_check)
+	account.bootstrap_replied.emit({"ok":true})
+	check(not panel.terms_check.button_pressed and account.google_requests == 2,"withdrawing agreement cancels the pending provider")
+	await click(panel.google_button)
+	check(panel.terms_attention and account.google_requests == 2,"unchecking restores the gate and explains another attempted sign-in")
 	panel.terms_check.grab_focus()
 	for down: bool in [true,false]:
 		var key := InputEventKey.new()
@@ -136,7 +153,7 @@ func run() -> void:
 	panel.terms_check.button_pressed = false
 	account.changed.emit()
 	await click(panel.google_button)
-	check(panel.terms_attention and account.google_requests == 1,"unconfigured sign-in can explain missing terms without starting a provider request")
+	check(panel.terms_attention and account.google_requests == 2,"unconfigured sign-in can explain missing terms without starting a provider request")
 	panel.terms_check.button_pressed = true
 	check(panel.google_button.disabled and panel.development_button.disabled,"accepted terms do not bypass unavailable provider configuration")
 	account.configured = true

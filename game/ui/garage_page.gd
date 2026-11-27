@@ -49,8 +49,6 @@ var _menu_starts: Dictionary = {}
 var _departures: Array[Dictionary] = []
 var _gallery_departing: bool = false
 var _layout_presented: bool = false
-var _section_request: int = 0
-var _news_pending: bool = false
 var _news_opening: bool = false
 var _news_underlay_visible: bool = false
 
@@ -639,25 +637,22 @@ func _sync_workshop_access(clean: bool) -> void:
 	_workshop_wash_required = not clean
 	for button: Button in _workshop_tabs.get_children(): _style_workshop_button(button)
 
-func _set_news_pending(waiting: bool) -> void:
-	if _news_pending == waiting: return
-	_news_pending = waiting
-	_build_rail()
-
 func _build_rail() -> void:
 	var destinations: Array = [["cars", "Select car"], ["workshop", "Workshop"], ["records", "Record player"], ["trophies", "Trophy wall"]]
 	destinations.append(["news","News"])
 	rail.add_theme_constant_override("separation",8 if destinations.size() > 5 else 12)
-	var selected_section: String = "news" if _news_pending else section
 	for entry: Array in destinations:
 		var destination: String = entry[0]
-		var active: bool = destination == selected_section or (destination == "workshop" and selected_section in ["customise","tuning","care"])
+		var active: bool = destination == section or (destination == "workshop" and section in ["customise","tuning","care"])
 		var button_name: String = "Garage" + ("Browse" if destination == "cars" else destination.capitalize())
 		var button: Button = rail.get_node_or_null(NodePath(button_name))
 		if button == null:
 			button = MenuStyle.button("", _navigate_section.bind(destination))
 			button.name = button_name
 			rail.add_child(button)
+		elif button.get_meta("garage_active",false) == active:
+			continue
+		button.set_meta("garage_active",active)
 		button.set_meta("audio_cue","confirm" if active else "select")
 		button.icon = RailIcons.texture(destination)
 		button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -786,8 +781,9 @@ func _layout_wash_tools() -> void:
 
 func _update_wash_status() -> void:
 	var wash_tools: HBoxContainer = preview.get_node("GarageWashTools")
-	_wash_status_panel.visible = section == "care"
-	wash_tools.visible = section == "care"
+	_wash_status_panel.visible = section == "care" and _opening_section.is_empty()
+	wash_tools.visible = _wash_status_panel.visible
+	if not _opening_section.is_empty(): return
 	if wash_tools.visible and wash_tools.get_child_count() == 0:
 		# The three tool photographs are only displayed in Wash.
 		var group := ButtonGroup.new()
@@ -1002,6 +998,11 @@ func _queue_car_preview(index: int) -> void:
 	# A newer tap replaces this request without constructing intermediate cars.
 	if DisplayServer.get_name() == "headless": await get_tree().process_frame
 	else: await RenderingServer.frame_post_draw
+	_apply_car_preview.call_deferred(index,serial)
+
+func _apply_car_preview(index: int, serial: int) -> void:
+	# Construct the new native resources after the renderer releases the card's
+	# first draw. A second tap or leaving the page can still cancel the request.
 	if serial != _car_preview_serial or not is_inside_tree() or is_queued_for_deletion(): return
 	preview_car(index)
 
@@ -1108,7 +1109,7 @@ func refresh_cosmetics() -> void:
 
 func _navigate_section(next: String) -> void:
 	var destination: String = _workshop_section if next=="workshop" else next
-	if destination==section and section in ["tuning","customise"]: return
+	if destination == section: return
 	_show_section(destination)
 
 func _studio_prepared() -> void:
@@ -1119,33 +1120,20 @@ func _studio_prepared() -> void:
 		var destination: String=_opening_section
 		_opening_section=""
 		_show_section(destination)
+		_finish_menu_move()
 
 func _show_section(next: String, refresh_carousel: bool = true) -> void:
 	_finish_car_preview()
-	_section_request += 1
-	var request: int = _section_request
-	_set_news_pending(next == "news")
-	if progressive_entry and is_instance_valid(showroom) and showroom.preparing and not showroom.interaction_ready and next not in ["cars","news","achievements"]:
-		_opening_section=next
-		return
-	_opening_section=""
 	if next == "workshop": next = _workshop_section
 	if next == "car": next = "customise"
 	if next not in ["cars", "customise", "care", "tuning", "trophies", "records", "news", "achievements"]: return
-	if next == "news" and news_client != null:
-		if not is_visible_in_tree():
-			_set_news_pending(false)
-			return
-		var entry_service: Node = news_client
-		var ready: bool = await entry_service.prepare_entry()
-		if request != _section_request: return
-		_set_news_pending(false)
-		if not ready or not is_inside_tree() or not is_visible_in_tree() or entry_service != news_client: return
-	_set_news_pending(false)
+	if next == "news" and not is_visible_in_tree(): return
+	var waiting_for_studio: bool = progressive_entry and showroom.preparing and not showroom.interaction_ready and next not in ["cars","news","achievements"]
+	_opening_section = next if waiting_for_studio else ""
 	if next != "cars": _selection_camera.clear()
 	# Appearance and Parts share the retained editing view, including user orbit.
 	_finish_tools(not (section in ["customise","tuning"] and next in ["customise","tuning"]))
-	if next in ["customise","tuning","care"]: _workshop_wash_required = not _clean_for_customisation()
+	if not waiting_for_studio and next in ["customise","tuning","care"]: _workshop_wash_required = not _clean_for_customisation()
 	_customisation_locked = next in ["customise","tuning"] and _workshop_wash_required
 	if _customisation_locked: _customisation_camera.clear()
 	if not _customisation_locked and next=="customise" and section=="customise" and is_instance_valid(livery_menu) and _retained_livery_vehicle==vehicle_id:
@@ -1156,7 +1144,7 @@ func _show_section(next: String, refresh_carousel: bool = true) -> void:
 	section = next
 	actions.alignment = BoxContainer.ALIGNMENT_END if next == "cars" else BoxContainer.ALIGNMENT_BEGIN
 	if next in ["customise","tuning","care"]: _workshop_section = next
-	_workshop_tabs.visible = next in ["customise","tuning","care"]
+	_workshop_tabs.visible = next in ["customise","tuning","care"] and not waiting_for_studio
 	for child: Node in _workshop_tabs.get_children():
 		_workshop_tabs.remove_child(child)
 		child.queue_free()
@@ -1183,8 +1171,9 @@ func _show_section(next: String, refresh_carousel: bool = true) -> void:
 	if next == "cars": _car_menu_open = false
 	elif next not in ["trophies","records","news","achievements"]: _car_menu_open = true
 	if next != "news":
-		showroom.set_trophy_view(next == "trophies")
-		showroom.set_record_view(next == "records")
+		if not waiting_for_studio:
+			showroom.set_trophy_view(next == "trophies")
+			showroom.set_record_view(next == "records")
 		heading.text = "RECORD PLAYER" if next == "records" else "TROPHY WALL" if next == "trophies" else _car_name(vehicle_id)
 		preview.get_node("GarageViewControls").visible = next not in ["trophies","records"] and (not progressive_entry or showroom.interaction_ready)
 	pickers.clear()
@@ -1201,6 +1190,11 @@ func _show_section(next: String, refresh_carousel: bool = true) -> void:
 	_car_stats.visible = section == "cars"
 	tools_panel.visible = section not in ["cars", "care", "trophies"] and not _customisation_locked
 	_build_rail()
+	if waiting_for_studio:
+		tools_panel.show()
+		tools.add_child(MenuStyle.label("Preparing car…",20,true))
+		_start_menu_move()
+		return
 	if section == "cars":
 		if refresh_carousel: _refresh_thumbnails()
 		select_button = MenuStyle.button("", _confirm_car, true)
@@ -1258,15 +1252,11 @@ func _show_section(next: String, refresh_carousel: bool = true) -> void:
 	elif section == "tuning" and not _customisation_locked:
 		_build_tuning()
 	elif section == "news":
-		var news_menu: Control = load("res://ui/garage_news_menu.gd").new()
-		# The paper occupies the main area. Give its first layout that final
-		# size, so the entrance moves a finished sheet without resizing it.
 		tools_panel.size = main.size
 		tools.size = main.size
-		news_menu.size = main.size
-		news_menu.page = self
-		news_menu.service = news_client
-		tools.add_child(news_menu)
+		_start_menu_move()
+		_open_newspaper(tools)
+		return
 	elif section == "records":
 		records_menu = load("res://ui/garage_records_menu.gd").new()
 		records_menu.records = records
@@ -1279,6 +1269,25 @@ func _show_section(next: String, refresh_carousel: bool = true) -> void:
 	else:
 		tools.add_child(MenuStyle.label("Coming later", 18, true))
 	_start_menu_move()
+
+func _open_newspaper(panel: VBoxContainer) -> void:
+	const MENU_SCRIPT: String = "res://ui/garage_news_menu.gd"
+	if not ResourceLoader.has_cached(MENU_SCRIPT):
+		# Draw the selected rail and the start of its entrance before the first
+		# import of the newspaper's typefaces, artwork and page-turn shader.
+		var tree: SceneTree = get_tree()
+		if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
+		await tree.process_frame
+		while is_instance_valid(panel) and panel == tools and is_inside_tree() and not is_visible_in_tree():
+			await visibility_changed
+		if not is_instance_valid(panel) or panel != tools or not is_visible_in_tree(): return
+	var news_menu: Control = load(MENU_SCRIPT).new()
+	news_menu.size = main.size
+	news_menu.page = self
+	news_menu.service = news_client
+	news_menu.prepare_edition()
+	panel.add_child(news_menu)
+	if _news_opening: _set_panel_input(news_menu,false)
 
 func _add_test_drive_action() -> void:
 	var button := MenuStyle.button("", _request_free_drive)
@@ -1767,8 +1776,6 @@ func _finish_tools(restore_camera: bool = true) -> void:
 
 func _visibility_changed() -> void:
 	if not is_visible_in_tree():
-		_section_request += 1
-		_set_news_pending(false)
 		_cancel_car_preview()
 		if is_instance_valid(_purchase_dialog): _purchase_dialog.hide()
 		_finish_tools()
@@ -1836,6 +1843,7 @@ func _reset() -> void:
 	if _sticker_editing: _edit_sticker_position(false)
 
 func _toggle_wash() -> void:
+	if not _opening_section.is_empty(): return
 	if section != "care": return
 	if not showroom.wash_mode: _wash_achievement_pending = not _cleanliness.is_clean(showroom)
 	showroom.set_wash_mode(not showroom.wash_mode)

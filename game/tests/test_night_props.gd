@@ -45,6 +45,16 @@ func run() -> void:
 				var p: Vector3=(vertices[i]+vertices[i+1]+vertices[i+2])/3
 				closed=closed or (p.y>1.01 and Vector2(p.x,p.z).length()<0.42)
 			check(not closed,"barrel has an actual open top above the recessed fuel")
+		if kind=="burning_car":
+			var roof_blocks_fire: bool=false
+			var cabin_top:=Vector3(-0.62,2,-0.05)
+			var cabin_interior:=Vector3(-0.62,0.90,-0.05)
+			for i: int in range(0,vertices.size(),3):
+				var hit: Variant=Geometry3D.segment_intersects_triangle(cabin_top,cabin_interior,vertices[i],vertices[i+1],vertices[i+2])
+				if hit!=null:
+					roof_blocks_fire=true
+					break
+			check(not roof_blocks_fire,"cabin flame emerges through an actual opening in the wreck")
 		metrics.append({"kind":kind,"triangles":vertices.size()/3,"bounds":str(bounds)})
 		var doc: Dictionary=document(); doc.objects=[object(kind)]
 		doc.paint=[{"surface":0,"width":20.0,"shape":"square","points":[[0,0]]}]

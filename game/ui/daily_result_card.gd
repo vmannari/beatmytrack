@@ -34,6 +34,7 @@ var _loading: bool = false
 var _failed: bool = false
 var _retry: Button
 var _request_key: String = ""
+var _rendered_identity: Array = []
 
 func _ready() -> void:
 	name = "DailyRacePanel"
@@ -138,34 +139,48 @@ func _player() -> Dictionary:
 	var value: Variant = client.get("player") if client != null and client.signed_in() else null
 	return value if value is Dictionary else {}
 
-func configure(next_day: int, next_version: String, end: int) -> void:
+func _display_identity() -> Array:
+	var player := _player()
+	return [TranslationServer.get_locale(),player.get("display_name",""),player.get("country_code","")]
+
+func configure(next_day: int, next_version: String, end: int, entries: Variant = null) -> void:
 	day = next_day
 	version = next_version
 	ends_at = end
-	ensure_fresh()
+	ensure_fresh(entries)
 
 func refresh() -> void:
+	if preview: return
 	_refresh(true)
 
-func ensure_fresh() -> void:
-	_refresh(false)
+func ensure_fresh(entries: Variant = null) -> void:
+	_refresh(false,entries)
 
-func _refresh(force: bool) -> void:
-	result = Progress.best(Progress.load_entries(records),day,version,vehicle)
+func deactivate() -> void:
+	preview = true
+	_serial += 1
+	_loading = false
+
+func _refresh(force: bool, entries: Variant = null) -> void:
+	var next_result := Progress.best(entries if entries is Dictionary else Progress.load_entries(records),day,version,vehicle)
 	# The service client outlives menu pages. Reuse only this exact account,
 	# event, car and local comparison; elapsed time fences the UTC boundary.
-	var cache_key: String = _scope()+str([records.path if records != null else "",result.get("best_ms",0),NEARBY_LIMIT])
+	var cache_key: String = _scope()+str([records.path if records != null else "",next_result.get("best_ms",0),NEARBY_LIMIT])
+	var cache: Dictionary = client.get_meta("daily_card_standings",{}) if is_instance_valid(client) else {}
+	var cached: Dictionary = cache.get(cache_key,{})
 	# Activation/configuration can arrive several times during one page slide.
 	# Keep the original request and its retry clock for this exact comparison.
 	if not force and _loading and _request_key == cache_key: return
+	if not force and not _failed and _request_key == cache_key and not summary.is_empty() and cached.get("data") == summary and next_result == result and _rendered_identity == _display_identity():
+		var age: int = Time.get_ticks_msec()-int(cached.sample_msec)
+		if age >= 0 and age < FRESH_MSEC and int(summary.ends_at) == ends_at and int(summary.server_now)+age/1000 < ends_at: return
+	result = next_result
 	var had_failure: bool = _failed
 	_serial += 1
 	_request_key = cache_key
 	summary = {}
 	_loading = not preview and not version.is_empty() and client != null
 	_failed = false
-	var cache: Dictionary = client.get_meta("daily_card_standings",{}) if is_instance_valid(client) else {}
-	var cached: Dictionary = cache.get(cache_key,{})
 	var restored_from_disk: bool = false
 	if cached.is_empty():
 		var restored: Dictionary = MenuCache.read(records,cache_key,"standings")
@@ -242,6 +257,7 @@ func invalidate() -> void:
 
 func _render() -> void:
 	if not is_instance_valid(_time): return
+	_rendered_identity = _display_identity()
 	var played: bool = not result.is_empty()
 	_time.text = Rules.time_text(float(result.best_ms)/1000.0) if played else "—"
 	_time.visible = played and not summary.get("comparison") is Dictionary

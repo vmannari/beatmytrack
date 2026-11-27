@@ -103,10 +103,12 @@ func run() -> void:
 		built_during_entrance = false
 		first_draw = 0
 		building = true
+		var cold_menu: bool = not ResourceLoader.has_cached("res://ui/garage_news_menu.gd")
 		clicked = Time.get_ticks_usec()
 		page._navigate_section("news")
 		var returned: int = Time.get_ticks_usec()
-		check(page.tools.find_child("LeadStory",true,false) != null,"lead controls exist when entry returns")
+		check(page.section == "news" and page._menu_motion != null,"the newspaper entrance starts on the tap")
+		check((page.tools.find_child("LeadStory",true,false) == null) == cold_menu,"cold import yields for the transition and a warm lead appears immediately")
 		check(built_cars == 0,"entry does not synchronously construct the car photograph")
 		await settle()
 		var menu: Node = page.tools.find_child("GarageNewsMenu",true,false)
@@ -116,7 +118,7 @@ func run() -> void:
 			await frame()
 			view = menu.find_child("NewsLiveryCar",true,false)
 		check(view != null and view.presentation_ready and built_cars == 1,"one actual photograph finishes after the controls are available")
-		check(not built_during_entrance,"photograph preparation leaves the paper entrance free to animate")
+		check(built_during_entrance,"photograph preparation starts while the paper is moving")
 		if view == null or not view.presentation_ready or built_cars != 1:
 			print("PHOTO_DIAGNOSTIC ",JSON.stringify({"built":built_cars,"view":view != null,"active":menu._active(),"pending":menu._pending_photo.size(),"scheduled":menu._photo_scheduled,"model_ready":view.car.model_ready if view != null else false,"stage":view.car._model_stage if view != null else "none","yields":view.car.model_yields if view != null else 0}))
 		check(menu._selected_id == "own-car" and backend.calls == 0,"cached entry keeps the exact story without transport")

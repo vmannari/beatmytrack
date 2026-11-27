@@ -37,6 +37,7 @@ var _step: int = FORMAT
 var _rules_return: int = FORMAT
 var _draft_rules: Dictionary = {}
 var _source_scope: String = ""
+var slide_with_menu: bool = false
 var _source: Dictionary = {}
 var _serial: int = 0
 var _checking: bool = false
@@ -89,7 +90,7 @@ func _notification(what: int) -> void:
 func _ready() -> void:
 	name = "ChallengeCreate"
 	theme = MenuStyle.theme()
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_mode = Node.PROCESS_MODE_INHERIT if slide_with_menu else Node.PROCESS_MODE_ALWAYS
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation",10)
@@ -753,18 +754,18 @@ func get_ok_button() -> Button: return _create_button
 func close() -> void:
 	if _submitting: return
 	_serial += 1
-	hide()
+	if not slide_with_menu: hide()
 	set_process_input(false)
 	canceled.emit()
 
 func _input(event: InputEvent) -> void:
 	if _browser != null and ((_browser.filter_dialog != null and _browser.filter_dialog.visible) or (_browser.search_dialog != null and _browser.search_dialog.visible)): return
-	if visible and event.is_action_pressed("ui_cancel"):
+	if is_visible_in_tree() and event.is_action_pressed("ui_cancel"):
 		_back()
 		get_viewport().set_input_as_handled()
 
 func _process(_delta: float) -> void:
-	if visible and not _checking and not _submitting and (locked_result() or _step == CAR) and _source.get("status") in ["not_set","queued","verifying","unavailable"]:
+	if is_visible_in_tree() and not _checking and not _submitting and (locked_result() or _step == CAR) and _source.get("status") in ["not_set","queued","verifying","unavailable"]:
 		if (locked_result() or _source.get("status") != "not_set") and Time.get_ticks_msec() >= _next_check: _check_source()
 
 func _exit_tree() -> void:

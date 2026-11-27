@@ -53,8 +53,8 @@ func run() -> void:
 	check(app.screen == "account" and not app.online.configured,"startup reaches the offline account screen")
 	check(not is_instance_valid(app._retained_garage),"startup does not create a Garage page")
 	if DisplayServer.get_name() != "headless":
-		check(preload("res://ui/header_car_icons.gd").ready("compact",records),"equipped header is ready before startup releases")
-		check(app.header_car_cache.captures == 1,"startup retains the one required equipped-header capture")
+		check(not preload("res://ui/header_car_icons.gd").ready("compact",records),"an uncached custom paint uses its immediate header fallback")
+		check(app.header_car_cache.captures == 0,"first-menu readiness does not wait for a native header capture")
 	var loader: Node = app._garage_preloader
 	loader.set_process(false)
 	app._publishing_slots_foreground = false
@@ -87,7 +87,8 @@ func run() -> void:
 	check(VehicleCatalog.selected == "compact" and records.settings.selected_car == "compact","previews do not equip or save another car")
 	page.preview_car(VehicleCatalog.IDS.find("compact"))
 	page._show_section("tuning")
-	check(page._opening_section == "tuning" and page.section == "cars","early workshop action waits for the live car")
+	check(page._opening_section == "tuning" and page.section == "tuning" and page._menu_motion != null,"the early workshop opens during live car preparation")
+	check(page.tools_panel.visible and page.tools.find_child("GarageTuningWorkbench",true,false) == null,"car-dependent controls wait for the fitted car")
 	page._show_section("cars")
 	check(page._opening_section.is_empty(),"returning to Cars cancels the queued workshop destination")
 	app.cloud_starting = true
@@ -100,6 +101,7 @@ func run() -> void:
 	await frames()
 	check(page.showroom.car == null,"leaving before construction keeps the hidden studio parked")
 	app._show_screen("garage")
+	page._show_section("tuning")
 	await motion_finished()
 	began = Time.get_ticks_usec()
 	while page.showroom.preparing:
@@ -107,6 +109,8 @@ func run() -> void:
 		await process_frame
 	timings.live_preparation_ms = (Time.get_ticks_usec()-began)/1000.0
 	check(page.showroom.interaction_ready and page.showroom.showroom_ready,"live studio becomes ready")
+	check(page.section == "tuning" and page._opening_section.is_empty() and page.tools.find_child("GarageTuningWorkbench",true,false) != null,"the selected workshop gains its fitted tools as soon as the car is ready")
+	page._show_section("cars")
 	check(page.showroom.car.vehicle_id == "compact" and page.showroom.car.livery == liveries.compact,"first live reveal has the exact saved car and paint")
 	check(page.showroom.get_node_or_null("GarageOpeningPicture") == null,"temporary ghost releases after readiness")
 	check(page.showroom.find_children("*","SubViewport",true,false).size() == 3,"temporary warming viewport releases; original three remain")

@@ -25,7 +25,7 @@ void fragment() {
 	vec3 pigment = paint_color.rgb;
 	if (use_texture) pigment *= texture(albedo_texture,UV*uv_scale.xy+uv_offset.xy).rgb;
 	if (use_vertex_color) pigment *= COLOR.rgb;
-	pigment = apply_graphics(pigment,body_point,normalize(body_normal));
+	pigment = apply_graphics(pigment,body_point,normalize(body_normal),clamp(dot(normalize(NORMAL),VIEW),0.0,1.0));
 	vec3 n = normalize(world_normal) * (FRONT_FACING ? 1.0 : -1.0);
 	float key = max(dot(n,normalize(vec3(-0.65,0.85,0.55))),0.0);
 	float fill = max(dot(n,normalize(vec3(0.8,0.3,-0.5))),0.0);

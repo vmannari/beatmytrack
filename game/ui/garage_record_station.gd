@@ -22,7 +22,7 @@ static func build(root: Node3D) -> void:
 	var dark: Material = GarageFurnishings.rubber()
 	var brass: Material = GarageMaterials.finish("recordbrass","ad8852",0.65,0.39,1)
 	var deck: Material = GarageMaterials.finish("recorddeck","23313a",0.40,0.42,1)
-	var cone: Material = GarageEnvironment.surface("recorddriver","535e63",0.04,0.68)
+	var cone: Material = GarageEnvironment.surface("recorddriver","514943",0.02,0.83)
 	# One small shadowless listening lamp warms only this cabinet and hardware.
 	var lamp := OmniLight3D.new()
 	lamp.name = "GarageListeningLight"
@@ -125,50 +125,54 @@ static func build(root: Node3D) -> void:
 	for x: float in [-0.20,0.20]:
 		GarageEnvironment.box(player,Vector3(x,0.045,0.199),Vector3(0.040,0.022,0.018),brass)
 	# Compact matched speakers with separate cone, surround and tweeter.
-	var speaker_bounds: Array[AABB]=[]
+	var protected_bounds: Array[AABB]=[]
 	for x: float in [-0.86,0.86]:
 		# Protect the complete cabinet and drivers within the shared material
 		# batches, including every distance LOD. No extra draw groups are needed.
-		speaker_bounds.append(AABB(Vector3(x-0.135,0.89,-0.128),Vector3(0.27,0.40,0.308)).grow(0.0002))
+		protected_bounds.append(AABB(Vector3(x-0.135,0.89,-0.128),Vector3(0.27,0.40,0.308)).grow(0.0002))
 		GarageEnvironment.box(station,Vector3(x,1.09,0.04),Vector3(0.27,0.40,0.28),wood)
 		GarageEnvironment.box(station,Vector3(x,1.09,-0.106),Vector3(0.24,0.37,0.014),dark)
-		for dx: float in [-0.102,0.102]:
-			for y: float in [0.927,1.253]:
-				GarageFurnishings.tube(station,Vector3(x+dx,y,-0.114),Vector3(x+dx,y,-0.117),0.003,metal,4)
-		for spec: Vector2 in [Vector2(1.035,0.087),Vector2(1.215,0.035)]:
-			_driver(station,Vector3(x,spec.x,-0.115),spec.y,metal,dark,cone)
+		# Keep the diaphragm in front of the solid baffle, even at its deepest point.
+		var woofer := Vector3(x,1.047,-0.114)
+		_speaker_profile(station,woofer,[Vector2(0.100,0),Vector2(0.096,0.004)],deck)
+		_speaker_profile(station,woofer,[Vector2(0.096,0.004),Vector2(0.090,0.012),Vector2(0.082,0.009)],dark)
+		_speaker_profile(station,woofer,[Vector2(0.082,0.009),Vector2(0.031,0.001)],cone)
+		_speaker_profile(station,woofer,[Vector2(0.031,0.001),Vector2(0.023,0.007),Vector2(0,0.010)],cone)
+		var tweeter := Vector3(x,1.217,-0.114)
+		_speaker_profile(station,tweeter,[Vector2(0.042,0),Vector2(0.039,0.003),Vector2(0.017,0.001)],deck)
+		_speaker_profile(station,tweeter,[Vector2(0.017,0.001),Vector2(0.013,0.008),Vector2(0,0.011)],brass)
 		GarageEnvironment.box(station,Vector3(x,0.926,-0.116),Vector3(0.032,0.006,0.003),brass)
-	station.set_meta("garage_reduction_protected_bounds",speaker_bounds)
-	var sleeves := Node3D.new()
-	# A tabletop record crate, with solid slatted returns and an open hand slot.
-	var crate_center := Vector3(0.43,0.94,0)
-	GarageEnvironment.box(station,crate_center,Vector3(0.41,0.025,0.42),wood)
+	# The side and end boards rest on the console at y=0.89. A recessed
+	# floor supports the jackets at their existing flip pivots.
+	var crate_wood := wood.duplicate() as ShaderMaterial
+	crate_wood.set_shader_parameter("timber_tint",Color("a77e52"))
+	_crate_board(station,Vector3(0.43,0.950,0),Vector3(0.382,0.020,0.392),crate_wood)
 	for x: float in [-0.198,0.198]:
-		GarageEnvironment.box(station,crate_center+Vector3(x,0.067,0),Vector3(0.014,0.134,0.42),wood)
-	for z: float in [-0.203,0.203]:
-		GarageEnvironment.box(station,crate_center+Vector3(0,0.035,z),Vector3(0.39,0.065,0.014),wood)
-		GarageEnvironment.box(station,crate_center+Vector3(0,0.118,z),Vector3(0.39,0.032,0.014),wood)
-		for x: float in [-0.125,0.125]: GarageEnvironment.box(station,crate_center+Vector3(x,0.085,z),Vector3(0.14,0.037,0.014),wood)
-		GarageEnvironment.box(station,crate_center+Vector3(0,0.136,z),Vector3(0.39,0.004,0.017),brass)
+		_crate_board(station,Vector3(0.43+x,0.982,0),Vector3(0.014,0.184,0.42),crate_wood)
+	_crate_board(station,Vector3(0.43,0.982,0.203),Vector3(0.382,0.184,0.014),crate_wood)
+	_crate_board(station,Vector3(0.43,0.949,-0.203),Vector3(0.382,0.118,0.014),crate_wood)
+	# Two short shoulders leave a handhold below the front rail.
+	for x: float in [-0.123,0.123]:
+		_crate_board(station,Vector3(0.43+x,1.029,-0.203),Vector3(0.136,0.042,0.014),crate_wood)
+	_crate_board(station,Vector3(0.43,1.062,-0.203),Vector3(0.382,0.024,0.014),crate_wood)
+	# Retain the console joinery and player plinth in the same material batches.
+	protected_bounds.append(AABB(Vector3(-1.05,0.0,-0.35),Vector3(2.10,0.89,0.70)).grow(0.0002))
+	protected_bounds.append(AABB(Vector3(-0.545,0.8975,-0.285),Vector3(0.57,0.065,0.43)).grow(0.0002))
+	protected_bounds.append(AABB(Vector3(0.225,0.89,-0.21),Vector3(0.41,0.184,0.42)).grow(0.0002))
+	station.set_meta("garage_reduction_protected_bounds",protected_bounds)
+	var sleeves := Node3D.new()
 	sleeves.name = "GarageRecordSleeves"
 	station.add_child(sleeves)
 	update(station,{})
 
-static func _driver(parent: Node3D, at: Vector3, radius: float, alloy: Material, rubber: Material, cone: Material) -> void:
-	# Smooth rolled surround, recessed diaphragm and convex dust cap; all opaque
-	# and prepared into the existing static material batches.
-	var profiles: Array[Array] = [
-		[Vector2(radius*1.06,0),Vector2(radius*1.065,0.002),Vector2(radius,0.004)],
-		[Vector2(radius,0.003),Vector2(radius*0.96,0.008),Vector2(radius*0.90,0.011),Vector2(radius*0.82,0.004)],
-		[Vector2(radius*0.82,0.004),Vector2(radius*0.70,-0.004),Vector2(radius*0.28,-0.018)],
-		[Vector2(radius*0.29,-0.018),Vector2(radius*0.26,-0.009),Vector2(radius*0.16,-0.002),Vector2(0,0.001)]
-	]
-	var materials: Array[Material] = [alloy,rubber,cone,rubber]
-	for index: int in range(profiles.size()):
-		var profile: Array[Vector2] = []
-		profile.assign(profiles[index])
-		var part: MeshInstance3D = GarageFurnishings.lathe(parent,at,profile,materials[index])
-		part.rotation.x = -PI*0.5
+static func _crate_board(parent: Node3D, center: Vector3, size: Vector3, finish: Material) -> void:
+	var board := BoxMesh.new()
+	board.size = size
+	GarageFurnishings.mesh(parent,center,board,finish)
+
+static func _speaker_profile(parent: Node3D, at: Vector3, profile: Array[Vector2], finish: Material) -> void:
+	var part := GarageFurnishings.lathe(parent,at,profile,finish,16)
+	part.rotation.x = -PI*0.5
 
 static func update(station: Node3D, settings: Dictionary) -> void:
 	var chosen: Dictionary = Library.selected(settings)

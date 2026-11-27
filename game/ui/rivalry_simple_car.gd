@@ -53,7 +53,6 @@ func _ready() -> void:
 	resized.connect(_refresh)
 	visibility_changed.connect(_refresh)
 	_refresh()
-	presentation_ready = true
 
 func _create_car() -> CarVisual:
 	return CarVisual.new()
@@ -114,11 +113,15 @@ func _refresh() -> void:
 		extent = maxf(extent,maxf(absf(point.y)/depth,absf(point.x)/(depth*aspect)))
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.fov = clampf(rad_to_deg(2*atan(extent*1.08)),1,120)
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+	var visible_view: bool = is_visible_in_tree()
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if visible_view else SubViewport.UPDATE_DISABLED
 	_render_generation += 1
-	if DisplayServer.get_name() != "headless": _freeze_after_draw(_render_generation)
+	if not visible_view: return
+	presentation_ready = DisplayServer.get_name() == "headless"
+	if not presentation_ready: _freeze_after_draw(_render_generation)
 
 func _freeze_after_draw(generation: int) -> void:
 	await RenderingServer.frame_post_draw
 	if is_inside_tree() and not is_queued_for_deletion() and generation==_render_generation:
 		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		presentation_ready = true

@@ -32,6 +32,49 @@ func watch_header(node: Node) -> void:
 		check(not is_instance_valid(node._placeholder) or not node._placeholder.visible,"actual App first header has no visible placeholder")
 	,CONNECT_ONE_SHOT)
 
+func batch_review(folder: String, expected: Image) -> void:
+	var owner := LocalRecords.new(folder.path_join("batch/records.json"))
+	var directory: String = owner.path.get_base_dir().path_join("header_appearance_icons")
+	DirAccess.make_dir_recursive_absolute(directory)
+	var ids: Array[String] = ["kart","compact","forklift","electric","hovercraft"]
+	var paints: Dictionary = {}
+	for id: String in ids:
+		var paint: Dictionary = VehicleLivery.defaults(id)
+		paint.colors.body = "3388aa"
+		paints[id] = paint
+	owner.settings.vehicle_liveries = paints
+	for id: String in ids:
+		var path: String = directory.path_join(Icons.appearance_key(id,owner)+".png")
+		if id == "forklift": FileAccess.open(path,FileAccess.WRITE).store_string("broken PNG")
+		else: check(expected.save_png(path)==OK,"seed cached peer "+id)
+	var cache: Node = load("res://ui/header_car_appearance_cache.gd").new()
+	var admit: Array[bool] = [true]
+	cache.allowed = func() -> bool: return false
+	cache.read_allowed = func() -> bool: return admit[0]
+	root.add_child(cache)
+	cache.bind_records(owner)
+	cache._process(0.0)
+	cache.set_process(false)
+	check(cache._io_jobs.size()==ids.size() and cache._io_jobs[0].vehicle=="kart","one batch begins with selected car")
+	# A direct focus restore takes the selected result without dropping its peers.
+	cache.restore_selected()
+	check(cache.disk_hits==1 and cache._io_jobs.size()==ids.size()-1,"immediate restore retires only the duplicate read")
+	var deadline: int = Time.get_ticks_msec()+5000
+	while not cache._io.done and Time.get_ticks_msec()<deadline: await process_frame
+	admit[0] = false
+	cache._process(0.0)
+	check(cache.disk_hits==1 and cache._io_jobs.size()==ids.size()-1,"closed read policy holds all completed peers")
+	admit[0] = true
+	cache._process(0.0)
+	check(cache.disk_hits>1 and cache.disk_hits<=3 and cache._io!=null,"a frame uploads at most two peers")
+	cache._process(0.0)
+	check(cache.disk_hits==4 and cache._io==null and cache.captures==0,"cached peers finish despite corrupt file and without duplicate publication")
+	check(not Icons.ready("forklift",owner),"corrupt file never becomes a ready texture")
+	for id: String in ["kart","compact","electric","hovercraft"]:
+		check(pixels_equal(Icons.texture(id,owner),expected),"batch keeps exact pixels for "+id)
+	cache.queue_free()
+	await frames()
+
 func run() -> void:
 	OS.set_environment("BMT_API_URL","")
 	for argument: String in OS.get_cmdline_user_args():
@@ -108,6 +151,7 @@ func run() -> void:
 	cache.queue_free()
 	await frames()
 	policy.free()
+	await batch_review(folder,expected)
 	# Full App wiring: the selected saved PNG must precede the widget's ready.
 	check(records.save_records()==OK,"save isolated App preferences")
 	Icons.customized.clear()

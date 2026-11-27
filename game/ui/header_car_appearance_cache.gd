@@ -7,6 +7,7 @@ const Icons = preload("res://ui/header_car_icons.gd")
 const Work = preload("res://editor/work_job.gd")
 const SIZE := Icons.SIZE
 const FILE_LIMIT: int = 14
+const READS_PER_FRAME: int = 2
 var records: LocalRecords
 var allowed: Callable
 # Cached PNGs can load during account/menu preparation without a native capture.
@@ -26,7 +27,7 @@ var _epoch: int = 0
 var _jobs: Array[Dictionary] = []
 var _current: Dictionary = {}
 var _io: RefCounted
-var _io_job: Dictionary = {}
+var _io_jobs: Array[Dictionary] = []
 var _io_kind: String = ""
 var _draws: int = 0
 var _stage: String = ""
@@ -69,7 +70,7 @@ func bind_records(value: LocalRecords) -> void:
 	_current = {}
 	_release()
 	if _io != null: _io.cancel()
-	_io_job = {}
+	_io_jobs.clear()
 	records = value
 	if records != null:
 		directory = records.path.get_base_dir().path_join("header_appearance_icons")
@@ -100,9 +101,10 @@ func restore_selected() -> void:
 	# Work retains and reaps any cancelled thread; no worker is joined here.
 	for index: int in range(_jobs.size()-1,-1,-1):
 		if _jobs[index].key == key: _jobs.remove_at(index)
-	if _io_kind == "read" and _io_job.get("key") == key:
-		_io.cancel()
-		_io_job = {}
+	if _io_kind == "read":
+		for index: int in range(_io_jobs.size()-1,-1,-1):
+			if _io_jobs[index].key == key: _io_jobs.remove_at(index)
+		if _io_jobs.is_empty() and _io != null: _io.cancel()
 	Icons.publish(key,result.image)
 	disk_hits += 1
 	changed.emit(vehicle)
@@ -112,18 +114,11 @@ func _scan() -> void:
 	for vehicle: String in VehicleCatalog.IDS:
 		var paint: Dictionary = VehicleLivery.for_car(records.settings,vehicle)
 		var parts: Dictionary = VehicleCustomisation.for_car(records.settings,vehicle)
+		if paint == VehicleLivery.defaults(vehicle) and parts == VehicleCustomisation.defaults(): continue
 		var key: String = Icons.appearance_key(vehicle,records)
-		if paint == VehicleLivery.defaults(vehicle) and parts == VehicleCustomisation.defaults():
-			changed.emit(vehicle)
-			continue
-		if Icons.customized.has(key):
-			changed.emit(vehicle)
-			continue
-		if _current.get("key") == key or _io_job.get("key") == key: continue
-		var pending: bool = false
-		for job: Dictionary in _jobs:
-			if job.key == key: pending = true
-		if pending: continue
+		if Icons.customized.has(key): continue
+		if _current.get("key") == key or _io_jobs.any(func(job: Dictionary) -> bool: return job.key == key): continue
+		if _jobs.any(func(job: Dictionary) -> bool: return job.key == key): continue
 		for index: int in range(_jobs.size()-1,-1,-1):
 			if _jobs[index].vehicle == vehicle: _jobs.remove_at(index)
 		_jobs.append({"vehicle":vehicle,"paint":paint,"parts":parts,"key":key,"epoch":_epoch,"read":true})
@@ -178,19 +173,8 @@ func _process(_delta: float) -> void:
 	var completion_permitted: bool = reads_permitted if _io_kind == "read" else permitted
 	# Keep at most the existing completed job until its consumer is eligible.
 	# Invalid owner/appearance results can be discarded without GPU publication.
-	if _io != null and _io.done and (completion_permitted or _io_job.is_empty() or _io_job.get("epoch",-1)!=_epoch):
-		var result: Dictionary = _io.result if _io.result is Dictionary else {}
-		_io = null
-		if _valid(_io_job):
-			if result.get("image") is Image:
-				if _io_kind == "read": disk_hits += 1
-				Icons.publish(_io_job.key,result.image)
-				changed.emit(_io_job.vehicle)
-			elif _io_kind == "read" and DisplayServer.get_name() != "headless":
-				_io_job.read = false
-				_jobs.push_front(_io_job)
-		_io_job = {}
-		_io_kind = ""
+	if _io != null and _io.done and (completion_permitted or _io_jobs.is_empty()):
+		_publish_io()
 	if not permitted or (not _current.is_empty() and not _can_capture(_current)):
 		if not _current.is_empty():
 			if _valid(_current): _jobs.push_front(_current)
@@ -240,14 +224,19 @@ func _process(_delta: float) -> void:
 			remaining -= 1
 			var job: Dictionary = _jobs.pop_front()
 			if not _valid(job): continue
-			if Icons.customized.has(job.key): changed.emit(job.vehicle); continue
+			if Icons.customized.has(job.key): continue
 			if job.read:
 				if not reads_permitted:
 					_jobs.append(job)
 					continue
-				_io_job = job
+				_io_jobs.append(job)
+				# Decode the selected car and its peers in one worker. Dispatching
+				# a new worker per PNG adds a full frame to each cache hit.
+				while not _jobs.is_empty() and _jobs[0].read:
+					var peer: Dictionary = _jobs.pop_front()
+					if _valid(peer) and not Icons.customized.has(peer.key): _io_jobs.append(peer)
 				_io_kind = "read"
-				_io = Work.start(_read.bind(directory.path_join(job.key+".png")),get_tree())
+				_io = Work.start(_read_batch.bind(directory,_io_jobs.duplicate()),get_tree())
 			else:
 				if not permitted or not _can_capture(job):
 					_jobs.append(job)
@@ -264,6 +253,28 @@ func _process(_delta: float) -> void:
 	if idle(): set_process(false)
 	elif _current.is_empty() and _io == null: _wait_for_opportunity()
 
+func _publish_io() -> void:
+	var completed: RefCounted = _io
+	var reading: bool = _io_kind == "read"
+	var result: Dictionary = completed.result if completed.result is Dictionary else {}
+	var budget: int = mini(READS_PER_FRAME if reading else 1,_io_jobs.size())
+	for _index: int in range(budget):
+		# A change listener can rebind the cache to another records owner.
+		if _io != completed or _io_jobs.is_empty(): break
+		var job: Dictionary = _io_jobs.pop_front()
+		if not _valid(job) or Icons.customized.has(job.key): continue
+		var pixels: Image = result.get(job.key if reading else "image")
+		if pixels != null:
+			Icons.publish(job.key,pixels)
+			if reading: disk_hits += 1
+			changed.emit(job.vehicle)
+		elif reading and DisplayServer.get_name() != "headless":
+			job.read = false
+			_jobs.append(job)
+	if _io == completed and _io_jobs.is_empty():
+		_io = null
+		_io_kind = ""
+
 func _after_draw() -> void:
 	if canvas == null or _stage != "draw": return
 	if not allowed.is_valid() or not bool(allowed.call()) or not _can_capture(_current):
@@ -275,7 +286,7 @@ func _after_draw() -> void:
 	if _valid(_current):
 		var pixels: Image = canvas.get_texture().get_image()
 		captures += 1
-		_io_job = _current
+		_io_jobs.append(_current)
 		_io_kind = "write"
 		_io = Work.start(_write.bind(directory,_current.key,pixels,_saved_picture_keys()),get_tree())
 	_release()
@@ -312,7 +323,7 @@ func _exit_tree() -> void:
 	_release()
 	if _io != null: _io.cancel()
 	_io = null
-	_io_job.clear()
+	_io_jobs.clear()
 	_jobs.clear()
 	records = null
 	allowed = Callable()
@@ -327,6 +338,14 @@ static func _read(cancelled: Callable, path: String) -> Dictionary:
 	var pixels := Image.new()
 	if pixels.load_png_from_buffer(bytes)!=OK or pixels.get_size()!=SIZE: return {}
 	return {"image":pixels}
+
+static func _read_batch(cancelled: Callable, path: String, jobs: Array[Dictionary]) -> Dictionary:
+	var pictures: Dictionary = {}
+	for job: Dictionary in jobs:
+		if cancelled.call(): break
+		var pixels: Image = _read(cancelled,path.path_join(job.key+".png")).get("image")
+		if pixels != null: pictures[job.key] = pixels
+	return pictures
 
 static func _write(cancelled: Callable, path: String, key: String, pixels: Image, saved_keys: PackedStringArray = PackedStringArray()) -> Dictionary:
 	pixels.convert(Image.FORMAT_RGBA8)

@@ -72,6 +72,11 @@ func run() -> void:
 		check(document.get_parsed_text().contains(Engine.get_license_text()),"engine notice is verbatim")
 		await capture("engine-"+str(dimensions.x))
 		panel.call("_select",1)
+		check(selector.selected == 1 and document.modulate.a < 1.0 and document.get_parsed_text().contains(Engine.get_license_text()),"long notice selection responds before replacing the previous text")
+		panel.call("_select",0)
+		await settle()
+		check(selector.selected == 0 and document.get_parsed_text().contains(Engine.get_license_text()) and document.modulate.a == 1.0,"a newer selection cancels the pending library notice")
+		panel.call("_select",1)
 		await settle()
 		check(document.get_v_scroll_bar().max_value > document.size.y,"long engine notices can scroll")
 		if DisplayServer.get_name() != "headless":
@@ -116,7 +121,9 @@ func run() -> void:
 	for index: int in range(android_entries.size()):
 		if android_entries[index].id == "kart_driver": panel.call("_select",index)
 	await settle()
-	check(android_document.get_parsed_text() == FileAccess.get_file_as_string("res://legal/kart_driver_notices.txt"),"complete kart creator credit and modifications render verbatim")
+	# RichTextLabel exposes logical newlines even for a CRLF checkout.
+	var kart_notice := FileAccess.get_file_as_string("res://legal/kart_driver_notices.txt").replace("\r\n","\n")
+	check(android_document.get_parsed_text() == kart_notice,"complete kart creator credit and modifications render verbatim")
 	await capture("kart-driver")
 	await capture("final")
 	shell.queue_free()

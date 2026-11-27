@@ -9,6 +9,7 @@ signal settle_requested
 var menu: Control
 var modal_root: Node
 var pointer: int = -1
+var settle_point := Vector2.INF
 var origin := Vector2.ZERO
 var dragging: bool = false
 var rejected: bool = false
@@ -34,6 +35,7 @@ func _input(event: InputEvent) -> void:
 		if pointer != -1:
 			get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			settle_point = event.position
 			settle_requested.emit()
 			if not _modal_open(modal_root) and not _owns_gesture(menu,event.position):
 				get_viewport().set_input_as_handled()
@@ -47,6 +49,7 @@ func _input(event: InputEvent) -> void:
 				return
 			# Finish an earlier arrival before hit-testing the new touch. This avoids
 			# dropping a whole swipe just because it began during the settling tween.
+			settle_point = event.position
 			settle_requested.emit()
 			if event.canceled or _modal_open(modal_root) or _owns_gesture(menu, event.position): return
 			pointer = event.index

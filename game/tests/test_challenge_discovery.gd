@@ -84,6 +84,15 @@ func adapters() -> void:
 		await process_frame
 	check(client.paths.size() == 2 and "Night%20%26%20rain" in client.paths[-1] and "mode=group" in client.paths[-1],"in-flight refresh drains the latest search and filters")
 	check(not adapter.busy and not adapter.items.is_empty(),"latest discovery response settles")
+	adapter.items.append(sample(1))
+	var updated: Dictionary = sample(1)
+	updated.creator = "Updated driver"
+	client.answer = {"ok":true,"data":updated}
+	adapter.open(updated.code)
+	check(adapter.busy and adapter.selected == sample(1),"tapping another challenge immediately presents its known details")
+	while adapter.busy: await process_frame
+	check(adapter.selected.creator == "Updated driver","the detail response updates the same selection")
+	client.answer = {"ok":true,"data":{"items":[sample()],"next_cursor":null}}
 	client.authenticated = false
 	adapter.reset()
 	await adapter.refresh()
@@ -198,9 +207,16 @@ func run() -> void:
 		await capture("result-%dx%d" % [dimensions.x,dimensions.y])
 		app.challenge_result_view = false
 		app._challenges()
+		var menu_shell: Control = app.root_ui
+		app._create_challenge_dialog()
+		check(app.screen == "challenge_create" and app.menu_page_motion != null and app.content.get_child_count() == 0,"creation starts moving before the first form is built")
+		app._close_challenge_create()
+		check(app.screen == "challenges" and not app._challenge_create_builder.is_valid(),"leaving before the first draw cancels the pending form")
 		app._create_challenge_dialog()
 		await settle()
 		var create: ChallengeCreate = app.root_ui.find_child("ChallengeCreate",true,false)
+		check(app.root_ui == menu_shell and create == app.content.find_child("ChallengeCreate",true,false),"the incoming menu body owns the new form")
+		while app.menu_page_motion != null: await process_frame
 		create._source = {"status":"verified","run_id":"fixture","ms":98250}
 		create._checking = false
 		create._update()

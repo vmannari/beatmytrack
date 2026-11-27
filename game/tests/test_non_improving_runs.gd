@@ -72,6 +72,31 @@ func run() -> void:
 	var cloud := Cloud.new()
 	cloud.client = client
 	root.add_child(cloud)
+	var ranked: Dictionary = metadata.duplicate(true)
+	ranked.ticket_id = "00000000-0000-0000-0000-000000000004"
+	ranked.canonical_race_inputs_version = 1
+	ranked = cloud._submission_ticket(ranked)
+	check(ranked._wire_options.get("canonical") == true,"the issued ticket preserves the ranked input requirement through offline completion")
+	check(Cloud._queue_run_io(ranked,frames,"",rewind,folder,"owner"),"ranked controls and rewind are saved")
+	var ranked_name: String = str(ranked.ticket_id).sha256_text()
+	var ranked_job: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join(ranked_name+".job.json")))
+	var controls: Dictionary = Cloud._load_replay(directory.path_join(ranked_job.replay),ranked_job.replay_hash)
+	check(controls.schema == "bmt-packed-input-v1" and controls.replay_schema == "bmt-replay-v2" and controls.frame_count == frames.size() and controls.rewinds == rewind,"restart restores the complete ranked input envelope")
+	check(Marshalls.base64_to_raw(controls.controls).slice(0,6) == PackedByteArray([3,127,255,0,0,0]) and not controls.has("race_proof"),"the uploaded evidence preserves quantized inputs")
+	var tiered: Dictionary = ranked.duplicate(true)
+	tiered.ticket_id = "00000000-0000-0000-0000-000000000005"
+	tiered.tiered_race_verification_version = 1
+	tiered = cloud._submission_ticket(tiered)
+	check(Cloud._queue_run_io(tiered,frames,"",rewind,folder,"owner"),"new ranked ticket journals controls and motion together")
+	var tiered_name: String = str(tiered.ticket_id).sha256_text()
+	var tiered_job: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join(tiered_name+".job.json")))
+	var combined: Dictionary = Cloud._load_replay(directory.path_join(str(tiered_job.replay)),str(tiered_job.replay_hash))
+	check(combined.controls == controls.controls and combined.race_proof.schema == "bmt-packed-motion-v1" and combined.race_proof.count is int,"offline recovery restores the motion packet and original inputs")
+	var motion: PackedByteArray = Marshalls.base64_to_raw(combined.race_proof.data)
+	check(motion.size() == 21*proof.samples.size() and motion.decode_u32(21) == int(proof.samples[1][0]) and motion.decode_float(25) == float(proof.samples[1][1]),"packed motion uses the server record layout")
+	check(Cloud._queue_run_io(tiered,frames,"",rewind,folder,"owner"),"resaving the combined evidence is idempotent")
+	ranked.manifest = {"purpose":"creator_test"}
+	check(not cloud._submission_ticket(ranked)._wire_options.has("canonical"),"creator tickets retain one-lap publication checks")
 	var bad_job: Dictionary = job.duplicate(true)
 	bad_job.wire_options.unknown = 1
 	var invalid: Dictionary = await cloud._submit_saved(bad_job,directory.path_join(name+".job.json"))

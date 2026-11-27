@@ -54,11 +54,14 @@ static func build(world: Node3D, car: CarVisual) -> void:
 		_contact(world,Vector3(wheel.x*HandlingConfig.BODY_SCALE,0.007,wheel.z*HandlingConfig.BODY_SCALE),Vector2(0.60,0.8),0.66)
 
 static func _studio_glass(node: Node, materials: Dictionary) -> void:
+	if node is CarVisual: preload("res://presentation/rally_finish.gd").apply_paint(node)
 	if node is MeshInstance3D:
 		var surface: Material = node.get_active_material(0)
 		if surface is ShaderMaterial and surface.shader in [preload("res://vehicle/window_reflection.gdshader"),preload("res://vehicle/electric_glass.gdshader"),preload("res://vehicle/hovercraft_canopy.gdshader")]:
 			if not materials.has(surface):
 				var studio: ShaderMaterial = surface.duplicate() as ShaderMaterial
+				if surface.shader == preload("res://vehicle/window_reflection.gdshader"):
+					studio.shader = preload("res://presentation/rally_studio_glass.gdshader")
 				studio.set_shader_parameter("studio_mode",true)
 				materials[surface] = studio
 			node.material_override = materials[surface]

@@ -3,13 +3,18 @@ const Preparation = preload("res://track/night_render_preparation.gd")
 var checks: int = 0
 var failures: int = 0
 var output: String
+class ProbeCoordinator extends "res://core/features/race.gd":
+	func run_prepare_night_lighting(loading_id: int, prepared_game: Node, geometry_root: Node3D = null) -> Dictionary:
+		var app: Node = get_parent()
+		if app.cancel_night:
+			app.cancel_night = false
+			app._show_screen.call_deferred("tracks")
+		return await super.run_prepare_night_lighting(loading_id,prepared_game,geometry_root)
+
 class ProbeApp extends "res://core/app.gd":
 	var cancel_night: bool = false
-	func _prepare_night_lighting(loading_id: int, prepared_game: Node) -> Dictionary:
-		if cancel_night:
-			cancel_night = false
-			_show_screen.call_deferred("tracks")
-		return await super._prepare_night_lighting(loading_id,prepared_game)
+	func _install_feature_resource(path: String, resource: Resource) -> Object:
+		return super._install_feature_resource(path,ProbeCoordinator if path == "res://core/features/race.gd" else resource)
 func _initialize() -> void: run.call_deferred()
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -62,6 +67,11 @@ func run() -> void:
 		await frames(2)
 	Preparation.end(prepared)
 	Preparation.end(prepared)
+	if expected:
+		var clean: Dictionary = Preparation.begin(game.get_node("World"),game.camera,game.car)
+		check(clean.items > 0 and clean.items < snapshots.size(), "clean finish warms the car without expanding the circuit bounds")
+		check(clean.geometry.all(func(item: Dictionary) -> bool: return game.car.is_ancestor_of(item.node)), "only car receivers acquire temporary bounds")
+		Preparation.end(clean)
 	await frames()
 	check(game.camera.transform == pose and game.camera.size == size, "camera remains exact")
 	check(RewindHistory.properties(game.sim.state) == state and game.countdown_ticks == 360 and game.car_weathering.snapshot() == condition, "canonical state, countdown and condition remain exact")

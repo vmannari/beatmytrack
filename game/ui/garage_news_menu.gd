@@ -22,6 +22,7 @@ var _poll: Timer
 var _poll_count: int = 0
 var _refresh_button: Button
 var _waiting: bool = false
+var _edition_pending: bool = false
 var _selected_id: String = ""
 var _reading_scope: String = ""
 var _local_read_ids: Dictionary = {}
@@ -81,8 +82,17 @@ func _ready() -> void:
 	resized.connect(_queue_layout)
 	if service != null: service.changed.connect(_changed)
 	_render()
-	_open.call_deferred()
+	if not _edition_pending: _open.call_deferred()
 	_queue_layout()
+
+func prepare_edition() -> void:
+	if service == null: return
+	# The sheet can enter immediately. Its first article belongs to the
+	# current edition even when an expired cache still has a previous lead.
+	_edition_pending = true
+	if not await service.prepare_entry(): service.identity_changed()
+	_edition_pending = false
+	if _active(): _changed()
 
 func _build_paper() -> void:
 	_tabs.clear()
@@ -298,6 +308,7 @@ func _open() -> void:
 		if _active() and is_instance_valid(_ranking): _ranking.refresh()
 		return
 	if not _active() or service == null: return
+	if _tab == "news" and _edition_pending: return
 	if service.busy:
 		_waiting = true
 		return
@@ -413,9 +424,10 @@ func _rule(parent: Node, width: int = 1) -> void:
 	parent.add_child(line)
 
 func _using_examples() -> bool:
-	return _tab == "news" and (service == null or not service.available() or (service.items.is_empty() and service.feed_loaded))
+	return _tab == "news" and not _edition_pending and (service == null or not service.available() or (service.items.is_empty() and service.feed_loaded))
 
 func _stories() -> Array:
+	if _edition_pending: return []
 	if _using_examples():
 		if _examples.is_empty(): _examples = Examples.stories()
 		return _examples
@@ -778,10 +790,6 @@ func _prepare_news_photo(epoch: int) -> void:
 	# assembling an optional 3D photograph. Its first layout is also final.
 	if DisplayServer.get_name() == "headless": await get_tree().process_frame
 	else: await RenderingServer.frame_post_draw
-	# Finish the paper's entrance before photograph work can contend with it.
-	if page is GaragePage:
-		while epoch == _photo_epoch and _active() and page._menu_motion != null:
-			await get_tree().process_frame
 	if epoch != _photo_epoch: return
 	_construct_news_photo.call_deferred(epoch)
 

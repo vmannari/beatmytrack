@@ -68,6 +68,7 @@ var fleet_note: Label
 var page_body: VBoxContainer
 var scroll: ScrollContainer
 var collection: Control
+var _pending_profile_action: Callable
 var photos: Dictionary = {}
 var car_values: Dictionary = {}
 var total_values: Dictionary = {}
@@ -427,7 +428,7 @@ func _build_ranking(parent: Node) -> void:
 	ranking_status = _label(copy,"Loading ranking…" if client.signed_in() else "Sign in to compete in the World Ranking.",16,true)
 	ranking_status.name = "ProfileRankingStatus"
 	if client.signed_in() and preload("res://backend/world_ranking_client.gd").supported(client):
-		row.add_child(_action("View ranking",func() -> void: preload("res://ui/world_ranking.gd").open(app.root_ui,client)))
+		row.add_child(_action("View ranking",_request_profile_action.bind(_open_ranking)))
 	elif client.signed_in(): ranking_status.text = "World Ranking is unavailable."
 	if client.signed_in():
 		var uploads: Button = _action("Race uploads",app.cloud.show_uploads.bind(app.root_ui))
@@ -523,14 +524,38 @@ func _refresh_badges() -> void:
 		progress.value = progress.max_value if level == family.tiers.size() else int(source.get("metrics",{}).get(family.metric,0))
 		copy.add_child(progress)
 
+func _open_ranking() -> void:
+	load("res://ui/world_ranking.gd").open(app.root_ui,client)
+
+func _request_profile_action(action: Callable) -> void:
+	var already_waiting: bool = _pending_profile_action.is_valid()
+	_pending_profile_action = action
+	if already_waiting: return
+	page_body.modulate.a = 0.82
+	var present := _present_profile_action.bind(request_epoch)
+	if DisplayServer.get_name() == "headless":
+		get_tree().process_frame.connect(present,CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+	else:
+		RenderingServer.frame_post_draw.connect(present,CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+
+func _present_profile_action(epoch: int) -> void:
+	var action := _pending_profile_action
+	_pending_profile_action = Callable()
+	page_body.modulate.a = 1.0
+	if _active(epoch) and is_visible_in_tree() and can_process(): action.call()
+
 func show_achievements(family: String = "") -> void:
-	if collection != null: return
+	if collection == null: _request_profile_action(_open_collection.bind(family))
+
+func _open_collection(family: String) -> void:
 	page_body.hide()
 	photo_timer.stop()
-	collection = preload("res://ui/achievements_menu.gd").new()
+	collection = load("res://ui/achievements_menu.gd").new()
 	collection.service = service
 	collection.trophy_room_requested.connect(_close_collection)
 	add_child(collection)
+	collection.modulate.a = 0.82
+	collection.create_tween().tween_property(collection,"modulate:a",1.0,0.12)
 	collection.find_child("AchievementClose",true,false).tooltip_text = "Back to profile"
 	if not family.is_empty(): collection._show_achievement(family)
 	else: collection.find_child("AchievementClose",true,false).grab_focus()

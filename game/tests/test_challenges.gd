@@ -275,6 +275,7 @@ func _page_tests() -> void:
 		var create: ChallengeCreate = app.root_ui.find_child("ChallengeCreate",true,false)
 		check(create != null and app.screen == "challenge_create" and create.get_parent() == app.content,"general creation occupies the menu page")
 		check(app.root_ui.find_child("MenuHeader",true,false) != null,"creation keeps the original top navigation")
+		while app.menu_page_motion != null: await process_frame
 		create._source = {"status":"verified","run_id":"fixture","ms":88110}
 		create._checking = false
 		preload("res://tests/support/challenge_rules_input.gd").choose(create,{"tries":3})
@@ -332,6 +333,8 @@ func _page_tests() -> void:
 		await _capture("menu-custom-rules",dimensions)
 		create._dismiss_rules()
 		create.close()
+		check(create.is_visible_in_tree() and not create.can_process(),"the outgoing form stays drawn and releases input during the return slide")
+		while app.menu_page_motion != null: await process_frame
 		await process_frame
 		check(app.screen == "challenges","Cancel returns to Challenges")
 		app.challenge_result_view = true

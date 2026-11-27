@@ -11,11 +11,10 @@ var ObjectControls: Script:
 	get: return _feature_resource("res://editor/object_properties.gd")
 var GAME_SCENE: PackedScene:
 	get: return _feature_resource("res://core/game.tscn")
+const EntryScreen = preload("res://ui/entry_screen.gd")
 const AccountController = preload("res://backend/account_controller.gd")
 const ProductTelemetry = preload("res://backend/product_telemetry.gd")
 const RaceLoading = preload("res://ui/race_loading.gd")
-const RaceLoadingFlow = preload("res://core/race_loading_flow.gd")
-const LoadingFacts = preload("res://ui/loading_facts.gd")
 var PublicationPrompt: Script:
 	get: return _feature_resource("res://ui/publication_dialog.gd")
 const RACE_LOAD_DEADLINE_SECONDS: float = 45.0
@@ -40,6 +39,27 @@ var menu_body_slot: Control
 var menu_body_backgrounds: Array[Control] = []
 var outgoing_menu_page: Control
 var menu_neighbors: Dictionary = {}
+var _race_mode_bodies: Dictionary = {}
+# A cold destination owns its column immediately. Its controls are mounted after
+# the first moving frame. Keep the last painted page for same-frame retargets.
+var _menu_arrival_request: Callable
+var _menu_prepared_generation: int = -1
+var _menu_page_build: bool = false
+var _menu_departure: Dictionary = {}
+# GDScript initialization runs on the main thread. Hold the compiled menu
+# scripts across visits; each feature still creates its controller on demand.
+const ENTRY_MENU_SCRIPTS := [
+	"res://ui/garage_preloaded_studio.gd", "res://core/features/garage.gd",
+	"res://core/features/rivalry.gd",
+]
+const MENU_SCRIPTS := ENTRY_MENU_SCRIPTS + [
+	"res://editor/editor_memory.gd", "res://core/features/daily.gd",
+	"res://core/features/challenges.gd", "res://core/features/tracks.gd",
+	"res://core/features/settings.gd", "res://ui/own_profile_page.gd",
+	"res://ui/store_page.gd",
+]
+var _menu_scripts: Array[Script] = []
+const MENU_TAB_ORDER: Array[String] = ["tracks", "biome", "garage", "store", "profile", "settings"]
 var _garage_parking: Control:
 	get: return garage_state.parking
 	set(value): garage_state.parking = value
@@ -51,7 +71,7 @@ var _garage_preloader: Node:
 	set(value):
 		garage_state.preloader = value
 		if is_instance_valid(value): _configure_garage_preloader(value)
-var _garage_picture_navigation: int=0
+var _garage_picture_navigation: int = 0
 var _retained_profile_car: Control
 var race_profile_enabled: bool:
 	get: return race_state.profile_enabled
@@ -77,10 +97,12 @@ var returning_menu_neighbor: Dictionary = {}
 const MENU_PAGE_GAP: float = 64.0
 var menu_page_motion: Tween
 var _preparing_rivalry_motion: Tween
+var _menu_departure_motion: Tween
 var race_mode_transition_rail: RaceModeRail
 const RACE_MODE_PAGES: Array[String] = ["rivalry", "daily", "tracks", "challenges"]
 var _race_mode_request: int = 0
 var _rivalry_entry_pending: bool = false
+var _rivalry_entry_progress: ProgressBar
 var _daily_track_cache: Dictionary = {}
 var _daily_track_cache_scope: String = ""
 var rivalry_standings_view: Dictionary = {}
@@ -230,7 +252,12 @@ var editor_inspector: VBoxContainer:
 var browser_state: Dictionary:
 	get: return navigation.browser
 	set(value): navigation.browser = value
-var discovery_provider := TrackDiscoveryProvider.new()
+var _discovery_provider: RefCounted
+var discovery_provider: RefCounted:
+	get:
+		if _discovery_provider == null: _discovery_provider = load("res://ui/track_discovery_provider.gd").new()
+		return _discovery_provider
+	set(value): _discovery_provider = value
 var track_catalog: TrackCatalog:
 	set(value):
 		track_catalog = value
@@ -355,6 +382,9 @@ var online: AccountController
 var account_button: Button
 var _account_setup_pending: bool = false
 var startup_complete: bool = false
+var _startup_continued: bool = false
+var _entry_loaded_records := false
+var _pending_menu_scripts: Array[String] = []
 var profile_root: String
 var guest_records: LocalRecords
 var guest_library: TrackLibrary
@@ -395,6 +425,7 @@ var _result_game_id: int:
 	get: return race_state.result_game_id
 	set(value): race_state.result_game_id = value
 var _challenge_return_ui: Control
+var _challenge_create_builder: Callable
 var _challenge_return_screen: String = ""
 var _navigation_generation: int:
 	get: return navigation.generation
@@ -458,6 +489,8 @@ var _publishing_slots_foreground: bool = true
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_OS_MEMORY_WARNING:
+		_release_cached_race_modes(_race_mode_bodies)
+		if not _suspended_menu.is_empty(): _release_cached_race_modes(_suspended_menu.race_modes)
 		if ResourceLoader.has_cached("res://vehicle/effect_render_preparation.gd"): load("res://vehicle/effect_render_preparation.gd").trim_cache(self)
 		if ResourceLoader.has_cached("res://vehicle/compact_detail.gd"): load("res://vehicle/compact_detail.gd").trim_front_cache()
 		if is_instance_valid(_garage_preloader): _garage_preloader.evict()
@@ -482,7 +515,7 @@ func _notification(what: int) -> void:
 func _background_work_allowed() -> bool:
 	if cloud_starting or is_instance_valid(race_loading) or is_instance_valid(_feature_loading): return false
 	if not is_instance_valid(game): return true
-	var session: TrackSession = game.get("track_session")
+	var session: RefCounted = game.get("track_session")
 	return session != null and session.finished
 
 func _wake_optional_work() -> void:
@@ -518,28 +551,57 @@ func _exit_tree() -> void:
 func _finish_preview_thread() -> void:
 	editor_state.finish_preview()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if menu_page_motion != null and delta > 0.0:
+		# A late frame must not advance across most of the viewport in one draw.
+		menu_page_motion.set_speed_scale(minf(1.0, (1.0 / 30.0) / delta))
 	if race_ad_breaks != null:
 		race_ad_breaks.enabled = OS.is_debug_build() and bool(records.settings.get("development_show_ads",false))
 		race_ad_breaks.observe_time(_ad_play_active())
 	# Hidden editor/menu state cannot supply information the active race uses.
 	# A real OS pressure signal remains actionable while driving.
+	if _opening_editor:
+		# The preview worker is foreground work while the loading screen owns input.
+		if editor_memory.pressure_requested: editor_memory.tick(self)
+		_editor_module.run_poll_editor_frame()
+		if is_instance_valid(canvas) and canvas.visual_preview != null and not canvas.preparing:
+			_close_feature_loading()
+		elif not editor_state.preview_busy() and is_instance_valid(canvas) and canvas.native_preview == null:
+			_editor_module.run_return_from_editor()
+			_notice("Track could not be prepared. Try again.")
+		return
 	if not _background_work_allowed():
 		if editor_memory.pressure_requested: editor_memory.tick(self)
 		return
 	_poll_selected_preparation()
-	if screen == "create" or is_instance_valid(_retained_garage) or (is_instance_valid(_garage_preloader) and _garage_preloader.has_work()) or editor_memory.pressure_requested: editor_memory.tick(self)
+	var has_native_menu: bool = is_instance_valid(_retained_garage) or (is_instance_valid(_garage_preloader) and _garage_preloader.has_work())
+	if editor_memory.pressure_requested or (menu_page_motion == null and (screen == "create" or has_native_menu)):
+		editor_memory.tick(self)
 	if _feature_resources.has("res://core/features/editor.gd"):
 		_feature_resources["res://core/features/editor.gd"].run_poll_editor_frame()
 
 func _queue_editor_preview() -> void:
 	_feature_resource("res://core/features/editor.gd").run_queue_editor_preview()
 
+# The first account view and its live HTTP controller stay in their original
+# tree until navigation. Provider callbacks and the focused control survive.
+func resume_entry(controller: AccountController, view: Control, page: String, continued: bool, loaded_records: LocalRecords, foreground: bool) -> void:
+	online = controller
+	root_ui = view
+	screen = page
+	_account_setup_pending = true
+	_startup_continued = continued
+	_publishing_slots_foreground = foreground
+	if loaded_records != null:
+		records = loaded_records
+		_entry_loaded_records = true
+
 func _ready() -> void:
+	var from_entry := is_instance_valid(root_ui)
 	race_state.work_policy_changed.connect(_wake_optional_work.call_deferred)
 	preload("res://backend/menu_snapshot_writer.gd").shared().background_allowed = _background_work_allowed
 	get_tree().node_added.connect(_popup_node_added)
-	GameLanguage.instance().configure(records.path.get_base_dir().path_join("language.json"))
+	if not from_entry: GameLanguage.instance().configure(records.path.get_base_dir().path_join("language.json"))
 	var direct: bool = false
 	var capture_screen: String = "tracks"
 	for argument: String in OS.get_cmdline_user_args():
@@ -554,33 +616,46 @@ func _ready() -> void:
 	guest_library = library
 	_tutorial_existing_save = FileAccess.file_exists(records.path) or FileAccess.file_exists(records.path+".bak")
 	profile_root = records.path.get_base_dir()
-	records.load_records()
+	if not _entry_loaded_records: records.load_records()
 	GameSoundtrack.instance().bind_records(records)
 	GameSoundtrack.instance().apply_settings(records.settings)
+	if from_entry and not online.client.signed_in(): GameSoundtrack.instance().show_menu()
 	library.owner_name = "Guest"
-	online = AccountController.new()
-	online.client.session_path = records.path.get_base_dir().path_join("account_session.cfg")
-	if OS.is_debug_build() and OS.get_environment("BMT_PURCHASE_LAB") == "true":
-		online.client.session_path = records.path.get_base_dir().path_join("purchase_lab_session.cfg")
-	add_child(online)
+	if online == null:
+		online = AccountController.new()
+		online.client.session_path = preload("res://persistence/profile_paths.gd").session_file(profile_root)
+	if not online.is_inside_tree(): add_child(online)
+	online.client.prepare_menu_services()
 	online.client.resume_recovery.background_allowed = _background_work_allowed
-	race_ad_breaks = preload("res://platform/race_ad_breaks.gd").new()
+	menu_layer = CanvasLayer.new()
+	menu_layer.layer = 20
+	add_child(menu_layer)
+	var new_session: bool = from_entry or (capture_path.is_empty() and not online.client.has_saved_session() and not online.client.signed_in())
+	if new_session and not from_entry:
+		# The account controller owns these controls and can accept input while
+		# the race, Garage and publishing services are being attached.
+		online.start_session()
+		_show_screen("account")
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			await get_tree().process_frame
+	race_ad_breaks = load("res://platform/race_ad_breaks.gd").new()
 	race_ad_breaks.client = online.client
 	race_ad_breaks.storage_path = profile_root.path_join("ad_cadence.json")
 	race_ad_breaks.blocking_changed.connect(_ad_blocking_changed)
 	add_child(race_ad_breaks)
-	cosmetic_economy = preload("res://backend/cosmetic_economy.gd").new()
+	cosmetic_economy = load("res://backend/cosmetic_economy.gd").new()
 	cosmetic_economy.records = records
 	cosmetic_economy.client = online.client
 	cosmetic_economy.background_allowed = _background_work_allowed
 	add_child(cosmetic_economy)
-	appearance_sync = preload("res://backend/appearance_sync.gd").new()
+	appearance_sync = load("res://backend/appearance_sync.gd").new()
 	appearance_sync.client = online.client
 	appearance_sync.refresh_allowed = _background_work_allowed
 	add_child(appearance_sync)
 	appearance_sync.bind_records(records)
 	appearance_sync.changed.connect(_garage_appearance_changed)
-	header_car_cache = preload("res://ui/header_car_appearance_cache.gd").new()
+	header_car_cache = load("res://ui/header_car_appearance_cache.gd").new()
 	header_car_cache.allowed = _header_car_work_allowed
 	header_car_cache.read_allowed = _header_car_read_allowed
 	header_car_cache.capture_allowed = _header_car_capture_allowed
@@ -589,7 +664,7 @@ func _ready() -> void:
 	header_car_cache.changed.connect(_header_car_picture_ready)
 	add_child(header_car_cache)
 	header_car_cache.bind_records(records)
-	achievements = preload("res://backend/achievements_client.gd").new()
+	achievements = load("res://backend/achievements_client.gd").new()
 	achievements.client = online.client
 	achievements.refresh_allowed = _background_work_allowed
 	achievements.records = records
@@ -603,7 +678,7 @@ func _ready() -> void:
 	product_telemetry.storage_path = profile_root.path_join("product_telemetry.json")
 	product_telemetry.observations_due.connect(_telemetry_observe_activity)
 	add_child(product_telemetry)
-	game_configuration = preload("res://backend/game_configuration.gd").new()
+	game_configuration = load("res://backend/game_configuration.gd").new()
 	game_configuration.client = online.client
 	game_configuration.telemetry = product_telemetry
 	product_telemetry.configuration = game_configuration
@@ -614,11 +689,11 @@ func _ready() -> void:
 	add_child(game_configuration)
 	race_ad_breaks.permission = game_configuration.permission
 	online.account_removed.connect(_erase_removed_account)
-	client_quality = preload("res://backend/client_quality.gd").new()
+	client_quality = load("res://backend/client_quality.gd").new()
 	client_quality.telemetry = product_telemetry
 	client_quality.app = self
 	add_child(client_quality)
-	cloud = preload("res://backend/cloud_tracks.gd").new()
+	cloud = load("res://backend/cloud_tracks.gd").new()
 	cloud.changed.connect(_prime_free_race_comparisons)
 	cloud.race_verified.connect(achievements.refresh_after_activity)
 	cloud.client = online.client
@@ -626,10 +701,12 @@ func _ready() -> void:
 	cloud.root_override = cloud_root_override
 	add_child(cloud)
 	cloud.load_cached()
-	rivalry = preload("res://backend/weekly_rivalry_client.gd").new()
+	rivalry = load("res://backend/weekly_rivalry_client.gd").new()
 	rivalry.client = online.client
 	rivalry.result_poll_allowed = _result_poll_allowed.bind("rivalry")
-	rivalry.appearance_sync = appearance_sync.refresh
+	# Standings already carry the rivals' designs. Recheck a clean local garage
+	# every five minutes here; pending edits still reconcile before a join.
+	rivalry.appearance_sync = appearance_sync.refresh_if_stale.bind(5 * 60 * 1000)
 	rivalry.appearance_provider = func(id: String) -> Dictionary:
 		return {"vehicle_id":id,"livery":VehicleLivery.for_car(records.settings,id),"customisation":VehicleCustomisation.for_car(records.settings,id)}
 	rivalry.cache_directory = cloud.cache_root().path_join("menu/rivalry")
@@ -642,7 +719,7 @@ func _ready() -> void:
 	challenges.cloud = cloud
 	add_child(challenges)
 	challenges.changed.connect(_challenges_changed)
-	challenge_links = preload("res://platform/challenge_links.gd").new()
+	challenge_links = load("res://platform/challenge_links.gd").new()
 	add_child(challenge_links)
 	challenge_links.invitation_received.connect(_receive_challenge)
 	challenge_links.track_received.connect(_receive_track_link)
@@ -678,6 +755,7 @@ func _ready() -> void:
 	sync_timer.wait_time = 1.0
 	sync_timer.autostart = true
 	sync_timer.timeout.connect(func() -> void:
+		_warm_next_menu_script()
 		if not online.busy and _background_work_allowed():
 			_refresh_creation_slots()
 			cloud.flush_outbox()
@@ -689,10 +767,7 @@ func _ready() -> void:
 	ui_left_handed = bool(records.settings.get("left_handed", false))
 	var startup_fallback: NativeTrack = NativeTrack.read("res://resources/tracks/" + BUILTIN_IDS[0] + ".json")
 	selected_track = startup_fallback
-	menu_layer = CanvasLayer.new()
-	menu_layer.layer = 20
-	add_child(menu_layer)
-	publication_notification = preload("res://ui/publication_notification.gd").new()
+	publication_notification = load("res://ui/publication_notification.gd").new()
 	publication_notification.app = self
 	publication_notification.open_requested.connect(_view_publication_notification)
 	publication_notification.dismissed.connect(_dismiss_publication_notification)
@@ -705,37 +780,43 @@ func _ready() -> void:
 	# Decorative awards must not count as a modal that blocks page swipes.
 	achievement_layer.set_meta("menu_input_passthrough", true)
 	add_child(achievement_layer)
-	achievement_notification = preload("res://ui/achievement_notification.gd").new()
+	achievement_notification = load("res://ui/achievement_notification.gd").new()
 	achievement_notification.app = self
 	achievement_notification.service = achievements
 	achievement_layer.add_child(achievement_notification)
 	_remember_publication_news()
-	# Account/Race become usable without constructing an unrelated native Garage.
-	# First Garage entry prepares one live showroom; carousel photos are cached.
-	_show_screen("restoring")
-	if capture_path.is_empty():
-		if online.configured and not online.client.has_saved_session():
-			online.start_session()
-		else:
-			await online.start_session()
+	# Restoring a saved account can wait on the service. A new Guest's
+	# sign-in page is ready as soon as their local settings are available.
+	if not new_session:
+		_show_screen("restoring")
+		if capture_path.is_empty(): await online.start_session()
+	elif online.configured:
+		# The provider may have completed while the services were attached.
+		# Bind the current identity once all of its consumers are present.
+		_account_changed()
 	# Account restoration selects its own track through _select_player_storage.
 	# Compile Guest's remembered creation only when Guest remains the owner.
 	if active_profile.is_empty(): _restore_selected_track(startup_fallback)
-	# Restoring a saved account can replace Guest's music preferences. Start
-	# only after the active profile is known, before the remaining picture work.
 	GameSoundtrack.instance().show_menu()
-	_garage_preloader=preload("res://ui/garage_preloader.gd").new()
+	_garage_preloader = preload("res://ui/garage_preloader.gd").new()
 	add_child(_garage_preloader)
-	# Missing custom pictures use a 2D silhouette. Native header preparation
-	# belongs to an explicit Garage visit, never first-menu readiness.
-	_show_screen(capture_screen if not capture_path.is_empty() else "rivalry" if online.profile_ready() else "account")
+	_garage_preloader.request_entry_assets()
+	if not new_session and capture_path.is_empty() and not online.profile_ready():
+		_show_screen("account")
+		if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
+	await _prepare_initial_menu()
+	if screen == "restoring":
+		if _startup_continued:
+			if not game_configuration.settings.get("features.rivalry_entry",true): _show_screen("account")
+			_open_rivalry()
+		else: _show_screen(capture_screen if not capture_path.is_empty() else "rivalry" if online.profile_ready() else "account")
 	startup_complete = true
 	if DisplayServer.get_name() == "headless": _initial_menu_presented = true
 	else: RenderingServer.frame_post_draw.connect(_initial_menu_drawn,CONNECT_ONE_SHOT)
-	tutorial = preload("res://tutorial/tutorial_controller.gd").new()
+	tutorial = load("res://tutorial/tutorial_controller.gd").new()
 	tutorial.app = self
 	add_child(tutorial)
-	if capture_path.is_empty() and online.profile_ready(): tutorial.offer()
+	if capture_path.is_empty() and (_startup_continued or online.profile_ready()): tutorial.offer()
 	_telemetry_observe("menu_ready",{},"ready")
 	_prefetch_discovery()
 	_prefetch_rivalry()
@@ -749,19 +830,60 @@ func _ready() -> void:
 		add_child(load("res://diagnostics/mobile_menu_probe.gd").new())
 	if not capture_path.is_empty(): _capture()
 
+func _warm_next_menu_script() -> void:
+	if not startup_complete or _pending_menu_scripts.is_empty(): return
+	if not _publishing_slots_foreground or is_instance_valid(game) or not _background_work_allowed() or editor_memory.pressure_requested: return
+	if screen not in _garage_preloader.IDLE_MENUS or menu_page_motion != null or not _garage_preloader.presentation_idle(750): return
+	if is_instance_valid(_retained_garage) and _retained_garage.is_visible_in_tree():
+		var view: Control = _retained_garage.showroom
+		if is_instance_valid(view) and (view.get("preparing") == true or view.car_motion != null): return
+	_menu_scripts.append(load(_pending_menu_scripts.pop_front()))
+
+func _prepare_initial_menu() -> void:
+	var native_menu: bool = capture_path.is_empty() and DisplayServer.get_name() != "headless"
+	var warmed_from_account := false
+	for path: String in MENU_SCRIPTS:
+		# Once the player can enter Rivalry, finish optional pages between inputs.
+		if native_menu and (_startup_continued or online.profile_ready()) and path not in ENTRY_MENU_SCRIPTS:
+			_pending_menu_scripts.append(path)
+			continue
+		await get_tree().process_frame
+		_menu_scripts.append(load(path))
+		if not native_menu: continue
+		match path:
+			"res://ui/garage_preloaded_studio.gd":
+				load("res://ui/garage_preview_cache.gd").prefetch_catalogue(get_tree())
+				warmed_from_account = screen == "account"
+				_garage_preloader.prepare_initial_studio()
+			"res://core/features/rivalry.gd":
+				if _startup_continued and not online.client.signed_in() and not rivalry.has_snapshot(): continue
+				var owner := records
+				var vehicle: String = rivalry.model.vehicle_id if rivalry.has_snapshot() else VehicleCatalog.selected
+				var allowed := func() -> bool:
+					return screen in ["restoring","account"] and records == owner and _publishing_slots_foreground and not editor_memory.pressure_requested and vehicle == (rivalry.model.vehicle_id if rivalry.has_snapshot() else VehicleCatalog.selected)
+				await load("res://ui/weekly_rivalry_page.gd").prepare_menu_car(self, vehicle, allowed)
+	while _garage_preloader.preparing_initial: await get_tree().process_frame
+	# Completing sign-in or choosing Guest can interrupt account-screen
+	# preparation. Prepare the current owner's studio before opening the tabs.
+	if warmed_from_account and screen == "restoring" and (_startup_continued or online.profile_ready()):
+		var studio: Control = _garage_preloader.studio
+		if not is_instance_valid(studio) or not studio.prepared:
+			await _garage_preloader.prepare_initial_studio()
+
 func _show_screen(next: String) -> void:
+	_garage_picture_navigation += 1
+	_cancel_unbuilt_menu_page()
 	_feature_entry_generation += 1
 	_close_feature_loading()
 	_close_race_loading()
-	var feature: String = "res://core/features/editor.gd" if next in ["create","drafts"] else ""
+	var feature: String = "res://core/features/editor.gd" if next == "create" else ""
 	if not feature.is_empty() and not _feature_resources.has(feature):
-		if not await _prepare_feature_entry(feature): return
+		if not await _prepare_feature_entry(feature, true): return
 	if next == "rivalry" and rivalry_section == "overview" and not is_instance_valid(game) and _rivalry_needs_entry_data():
 		_open_rivalry()
 		return
-	_garage_picture_navigation+=1
 	_wake_optional_work.call_deferred()
-	if next != "tracks" and discovery_provider != null: discovery_provider.comparisons.cancel_speculation()
+	if next != "tracks" and _discovery_provider != null: _discovery_provider.comparisons.cancel_speculation()
 	if appearance_sync != null and (next == "garage" or appearance_sync._needs_recovery()): appearance_sync.refresh_if_stale()
 	if achievements != null: achievements.resume_pending()
 	if game_configuration != null:
@@ -785,6 +907,7 @@ func _show_screen(next: String) -> void:
 		_challenge_return_ui.queue_free()
 		_challenge_return_ui = null
 	if screen == "rivalry" and is_instance_valid(content): _remember_rivalry_standings(content)
+	_deactivate_race_page()
 	_close_race_loading()
 	if challenge_racing and challenge_result_view and next not in ["challenges","challenge_create"] and is_instance_valid(game):
 		game.get_parent().remove_child(game)
@@ -799,12 +922,13 @@ func _show_screen(next: String) -> void:
 		game = null
 		rivalry_racing = false
 	if next in ["tracks","rivalry","challenges","daily","biome","garage","store"] and _restore_suspended_menu(next): return
-	if next in ["settings","profile"] and is_instance_valid(menu_body_slot): _suspend_menu()
+	if next in ["settings","profile"] and screen not in ["settings","profile"] and is_instance_valid(menu_body_slot): _suspend_menu()
 	_navigation_generation += 1
 	_cancel_rivalry_entry()
 	var drag_offset: float = menu_body.position.x if is_instance_valid(menu_body) and not is_zero_approx(menu_drag_offset) else 0.0
 	_stop_menu_page_motion()
 	menu_neighbors.clear()
+	_race_mode_bodies.clear()
 	menu_neighbor_direction = 0
 	var pages: Array[String] = ["tracks", "biome", "garage", "store"]
 	var previous_page: String = "biome" if screen == "drafts" else "tracks" if screen in ["rivalry","challenges","daily"] else screen
@@ -851,17 +975,13 @@ func _show_screen(next: String) -> void:
 			_disable_outgoing_menu(outgoing_menu_page)
 		if is_instance_valid(_retained_garage) and root_ui.is_ancestor_of(_retained_garage): _park_garage()
 		_park_rivalry_page(root_ui)
-		menu_layer.remove_child(root_ui)
+		root_ui.get_parent().remove_child(root_ui)
 		root_ui.queue_free()
 	menu_body = null
 	menu_body_slot = null
 	menu_body_backgrounds = []
-	root_ui = Control.new()
-	root_ui.clip_contents = true
-	MenuStyle.fill(root_ui)
-	root_ui.theme = MenuStyle.theme()
-	menu_layer.add_child(root_ui)
-	if screen in ["tracks", "rivalry", "challenges", "daily", "biome", "drafts", "garage", "store"]:
+	root_ui = EntryScreen.create_root(menu_layer)
+	if _menu_tab_index(screen) >= 0:
 		var swipe := preload("res://ui/menu_page_swipe.gd").new()
 		swipe.name = "MenuPageSwipe"
 		swipe.menu = root_ui
@@ -870,38 +990,21 @@ func _show_screen(next: String) -> void:
 		swipe.gesture_started.connect(_stop_menu_edge_motion)
 		swipe.drag_changed.connect(_drag_menu_edge)
 		swipe.drag_finished.connect(_settle_menu_edge)
-		swipe.settle_requested.connect(_settle_menu_before_touch)
+		swipe.settle_requested.connect(func() -> void: _settle_menu_before_touch(swipe.settle_point))
 		root_ui.add_child(swipe)
+		swipe.set_process_input(screen not in ["settings", "profile", "challenge_create"])
 	if screen == "restoring":
 		account_button = null
-		var backdrop := ColorRect.new()
-		backdrop.color = Color("101a26")
-		MenuStyle.fill(backdrop)
-		root_ui.add_child(backdrop)
-		var center := CenterContainer.new()
-		MenuStyle.fill(center)
-		root_ui.add_child(center)
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation", 24)
-		center.add_child(column)
-		column.add_child(MenuBrand.new())
-		var fact := MenuStyle.label("", 22)
-		fact.name = "LoadingFact"
-		fact.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		fact.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		column.add_child(fact)
-		GameText.bind(fact, LoadingFacts.random_fact())
-		var loading_root: Control = root_ui
-		var resize_fact := func() -> void:
-			column.custom_minimum_size.x = minf(600.0, maxf(1.0, loading_root.size.x - 64.0))
-		loading_root.resized.connect(resize_fact)
-		resize_fact.call()
+		EntryScreen.restoring(root_ui)
 		return
 	if screen == "account":
 		account_button = null
 		_account()
 		return
 	if screen == "create":
+		if not is_instance_valid(_feature_loading): _open_feature_loading()
+		else: _block_feature_focus()
+		_opening_editor = true
 		_editor()
 		return
 	var background := MenuBackdrop.new()
@@ -936,13 +1039,18 @@ func _show_screen(next: String) -> void:
 	nav.add_child(tabs)
 	for item: Array in [["tracks","RACE"],["create","CREATE"],["garage","GARAGE"],["store","STORE"]]:
 		var id: String = item[0]
-		var button: Button = MenuStyle.tab(item[1], _new_document if id == "create" else _open_race_area if id == "tracks" else _navigate_menu_page.bind(id), screen == id or (id == "tracks" and screen in ["rivalry","challenges","daily","challenge_create"]) or (id == "create" and screen in ["biome","drafts"]))
+		var action: Callable = _navigate_menu_page.bind(id)
+		match id:
+			"create": action = _new_document
+			"tracks": action = _open_race_area
+			"garage": action = _open_garage_tab
+		var button: Button = MenuStyle.tab(item[1], action, screen == id or (id == "tracks" and screen in ["rivalry","challenges","daily","challenge_create"]) or (id == "create" and screen in ["biome","drafts"]))
 		button.name = "Tab_" + id
 		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		button.custom_minimum_size.y = 64
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(button)
-	account_button = MenuStyle.button(online.player_name() if online.client.signed_in() else "Guest", _show_screen.bind("profile"))
+	account_button = MenuStyle.button(online.player_name() if online.client.signed_in() else "Guest", _navigate_menu_page.bind("profile"))
 	if online.client.signed_in(): GameText.user_text(account_button)
 	account_button.name = "MenuAccount"
 	account_button.tooltip_text = "Profile"
@@ -982,8 +1090,9 @@ func _show_screen(next: String) -> void:
 	# Let the name contribute to the minimum width; expanding tabs yield space.
 	account_button.clip_text = false
 	nav.add_child(account_button)
-	var settings: Button = MenuStyle.button("",_show_screen.bind("settings"))
+	var settings: Button = MenuStyle.button("",_navigate_menu_page.bind("settings"))
 	settings.icon = MenuIcon.texture("gear")
+	settings.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	settings.tooltip_text = "Settings"
 	if screen == "settings":
 		var selected_style: StyleBoxFlat = MenuStyle.box(Color(1, 1, 1, 0.07))
@@ -999,7 +1108,7 @@ func _show_screen(next: String) -> void:
 	layout.add_child(HSeparator.new())
 	content = VBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if screen in ["tracks", "rivalry", "challenges", "daily", "biome", "drafts", "garage", "store"]:
+	if _menu_tab_index(screen) >= 0:
 		menu_body_slot = Control.new()
 		menu_body_slot.name = "MenuContentViewport"
 		menu_body_slot.clip_contents = true
@@ -1028,30 +1137,7 @@ func _show_screen(next: String) -> void:
 		layout.add_child(page_slot)
 		MenuStyle.fill(content)
 		page_slot.add_child(content)
-	match screen:
-		"drafts": _drafts()
-		"biome": _choose_biome()
-		"tracks": _tracks()
-		"daily": _track_of_day()
-		"rivalry": _rivalry()
-		"challenges": _challenges()
-		"challenge_create": pass
-		"create": _editor()
-		"garage": _garage()
-		"settings": _settings()
-		"store":
-			var store = load("res://ui/store_page.gd").new()
-			store.client = online.client
-			if game_configuration != null: store.offer_order = game_configuration.settings.store_order.duplicate()
-			store.sign_in_requested.connect(_open_account)
-			_connect_store_telemetry(store)
-			content.add_child(store)
-		"profile":
-			var profile = load("res://ui/own_profile_page.gd").new()
-			profile.app = self
-			content.add_child(profile)
-		"account": _account()
-		_: _tracks()
+	_populate_menu_body(screen, content)
 	var page_swipe: Node = root_ui.get_node_or_null("MenuPageSwipe")
 	_remote_menu_notice()
 	# _input visits children in reverse order: settle before the carousel hit-tests.
@@ -1059,6 +1145,34 @@ func _show_screen(next: String) -> void:
 	if vertical_slide: _slide_race_mode_page(slide_direction,rail_rect,race_slide_height)
 	elif slide: _slide_menu_page(slide_direction, drag_offset)
 	else: _prepare_menu_neighbors.call_deferred(_navigation_generation)
+
+func _populate_menu_body(destination: String, column: VBoxContainer, preview: bool = false) -> void:
+	match destination:
+		"drafts": _drafts()
+		"biome": _choose_biome(column, preview)
+		"tracks": _tracks(column, preview)
+		"daily": _track_of_day(column, preview)
+		"rivalry": _rivalry(column)
+		"challenges": _challenges(column)
+		"garage": _garage(column)
+		"settings": _settings()
+		"store":
+			var store = _feature_resource("res://ui/store_page.gd").new()
+			store.page_preview = preview
+			store.client = online.client
+			if game_configuration != null: store.offer_order = game_configuration.settings.store_order.duplicate()
+			store.sign_in_requested.connect(_open_account)
+			_connect_store_telemetry(store)
+			column.add_child(store)
+		"profile":
+			var profile = _feature_resource("res://ui/own_profile_page.gd").new()
+			profile.app = self
+			column.add_child(profile)
+		"challenge_create":
+			var build_form: Callable = _challenge_create_builder
+			_challenge_create_builder = Callable()
+			if build_form.is_valid(): build_form.call(column)
+		_: _tracks(column, preview)
 
 func _attach_profile_car(parent: Control) -> void:
 	var view: Control = _retained_profile_car
@@ -1082,6 +1196,7 @@ func _layout_menu_body() -> void:
 	var inset: Vector2 = menu_body_slot.get_global_position() - root_ui.get_global_position()
 	var backgrounds: Array[Control] = menu_body_backgrounds.duplicate()
 	for neighbor: Dictionary in menu_neighbors.values(): backgrounds.append_array(neighbor.backgrounds)
+	for neighbor: Dictionary in _race_mode_bodies.values(): backgrounds.append_array(neighbor.backgrounds)
 	for background: Control in backgrounds:
 		background.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		background.position = -inset
@@ -1090,7 +1205,7 @@ func _layout_menu_body() -> void:
 func _suspend_menu() -> void:
 	if not _suspended_menu.is_empty(): return
 	_stop_menu_page_motion()
-	_suspended_menu = {"root":root_ui,"body":menu_body,"slot":menu_body_slot,"backgrounds":menu_body_backgrounds,"neighbors":menu_neighbors.duplicate(),"content":content,"screen":screen,"records":records}
+	_suspended_menu = {"root":root_ui,"body":menu_body,"slot":menu_body_slot,"backgrounds":menu_body_backgrounds,"neighbors":menu_neighbors.duplicate(),"race_modes":_race_mode_bodies,"content":content,"screen":screen,"records":records}
 	root_ui.hide()
 	root_ui.process_mode = Node.PROCESS_MODE_DISABLED
 	_hide_outgoing_layers(root_ui)
@@ -1099,6 +1214,7 @@ func _suspend_menu() -> void:
 	menu_body_slot = null
 	menu_body_backgrounds = []
 	menu_neighbors = {}
+	_race_mode_bodies = {}
 	content = null
 
 func _discard_suspended_menu() -> void:
@@ -1127,6 +1243,7 @@ func _restore_suspended_menu(destination: String) -> bool:
 	menu_body_slot = _suspended_menu.slot
 	menu_body_backgrounds = _suspended_menu.backgrounds
 	menu_neighbors = _suspended_menu.neighbors
+	_race_mode_bodies = _suspended_menu.race_modes
 	content = _suspended_menu.content
 	screen = _suspended_menu.screen
 	_suspended_menu = {}
@@ -1153,7 +1270,13 @@ func _hide_outgoing_layers(node: Node) -> void:
 	for child: Node in node.get_children(): _hide_outgoing_layers(child)
 
 func _stop_menu_page_motion() -> void:
+	if _menu_page_build:
+		_cancel_unbuilt_menu_page()
+		return
 	_preparing_rivalry_motion = null
+	if _menu_departure_motion != null:
+		_menu_departure_motion.kill()
+		_menu_departure_motion = null
 	_stop_menu_edge_motion()
 	if menu_page_motion != null:
 		menu_page_motion.kill()
@@ -1168,7 +1291,10 @@ func _stop_menu_page_motion() -> void:
 	if is_instance_valid(outgoing_menu_page):
 		if not returning_menu_neighbor.is_empty():
 			outgoing_menu_page.hide()
-			menu_neighbors[int(returning_menu_neighbor.direction)] = returning_menu_neighbor
+			if returning_menu_neighbor.direction == 0 and returning_menu_neighbor.screen in RACE_MODE_PAGES:
+				_race_mode_bodies[returning_menu_neighbor.screen] = returning_menu_neighbor
+			else:
+				menu_neighbors[int(returning_menu_neighbor.direction)] = returning_menu_neighbor
 		else:
 			if is_instance_valid(_retained_garage) and outgoing_menu_page.is_ancestor_of(_retained_garage): _park_garage()
 			_park_rivalry_page(outgoing_menu_page)
@@ -1177,18 +1303,27 @@ func _stop_menu_page_motion() -> void:
 			outgoing_menu_page.queue_free()
 		outgoing_menu_page = null
 	returning_menu_neighbor = {}
+	_menu_departure = {}
 	if is_instance_valid(root_ui):
 		if is_instance_valid(menu_body): menu_body.position = Vector2.ZERO
 		var swipe: Node = root_ui.get_node_or_null("MenuPageSwipe")
-		if swipe != null: swipe.set_process_input(true)
+		if swipe != null: swipe.set_process_input(screen not in ["settings", "profile", "challenge_create"])
 
 func _slide_menu_page(direction: int, drag_offset: float = 0.0) -> void:
+	if screen == "garage" and is_instance_valid(_retained_garage):
+		_retained_garage.showroom.set_menu_departing(true)
 	# A freshly built shell has not had its first container layout yet.
 	var width: float = menu_body_slot.size.x
 	if width <= 0.0:
 		var margin: MarginContainer = menu_body_slot.get_parent().get_parent()
 		width = get_viewport().get_visible_rect().size.x - margin.get_theme_constant("margin_left") - margin.get_theme_constant("margin_right")
-	var gap: float = _menu_page_gap(drag_offset) if not is_zero_approx(drag_offset) else MENU_PAGE_GAP
+	var gap: float = _menu_page_gap(drag_offset) if not _menu_page_build and not is_zero_approx(drag_offset) else MENU_PAGE_GAP
+	if screen == "rivalry":
+		var podium := content.find_child("WeeklyRivalryPage", true, false)
+		if podium == null or not podium.ready_for_display():
+			# Keep an unresolved neighbor outside the clip even when the old
+			# page is offset by the resistance at the end of a swipe.
+			gap = maxf(gap, absf(drag_offset) + 1.0)
 	var distance: float = (width + gap) * direction
 	menu_body.position.x = distance + drag_offset
 	# A new press settles this tween before any content hit-test, so rapid swipes
@@ -1196,7 +1331,6 @@ func _slide_menu_page(direction: int, drag_offset: float = 0.0) -> void:
 	menu_page_motion = create_tween().set_parallel(true)
 	menu_page_motion.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var duration: float = clampf(0.32 * (1.0 - absf(drag_offset) / absf(distance)), 0.18, 0.32)
-	if screen == "garage" and is_zero_approx(drag_offset): duration = 0.12
 	menu_page_motion.tween_property(menu_body, "position:x", 0.0, duration)
 	menu_page_motion.tween_property(outgoing_menu_page, "position:x", -distance, duration)
 	menu_page_motion.chain().tween_callback(_finish_menu_page_slide)
@@ -1217,56 +1351,67 @@ func _slide_race_mode_page(direction: int, rail_rect: Rect2, height: float) -> v
 		race_mode_transition_rail.size = rail_rect.size
 	# Capture the departing viewport before reparenting clears anchored sizes.
 	var distance: float = (height+MENU_PAGE_GAP)*direction
-	menu_body.position.y = distance
+	menu_body.position.y = distance + outgoing_menu_page.position.y
+	var duration := clampf(0.32 * absf(menu_body.position.y / distance), 0.12, 0.32)
 	menu_page_motion = create_tween().set_parallel(true)
 	menu_page_motion.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	menu_page_motion.tween_property(menu_body,"position:y",0.0,0.32)
-	menu_page_motion.tween_property(outgoing_menu_page,"position:y",-distance,0.32)
+	menu_page_motion.tween_property(menu_body,"position:y",0.0,duration)
+	menu_page_motion.tween_property(outgoing_menu_page,"position:y",-distance,duration)
 	menu_page_motion.chain().tween_callback(_finish_menu_page_slide)
 	if screen == "rivalry":
 		_prepare_rivalry_page_motion()
 	else:
-		# The new swipe handler can see the same press that created this page.
-		# Keep that press from settling the slide before its first visible frame.
-		menu_page_motion.pause()
+		# The swipe handler can see the press that created this rail. Protect that
+		# dispatch while the animation runs from its first frame.
 		_preparing_rivalry_motion = menu_page_motion
-		_start_race_mode_motion.call_deferred(_navigation_generation,menu_page_motion)
+		_release_race_mode_press.call_deferred(menu_page_motion)
 
-func _start_race_mode_motion(generation: int, motion: Tween) -> void:
-	# Let containers and deferred layout settle while the incoming body is still
-	# clipped offscreen, as for the Rivalry page.
-	var draws: int = 1 if DisplayServer.get_name() == "headless" else 4
-	for index: int in range(draws):
-		if DisplayServer.get_name() == "headless": await get_tree().process_frame
-		else: await RenderingServer.frame_post_draw
-		if generation != _navigation_generation or motion != menu_page_motion: return
-	_preparing_rivalry_motion = null
-	motion.play()
+func _release_race_mode_press(motion: Tween) -> void:
+	if motion == _preparing_rivalry_motion: _preparing_rivalry_motion = null
 
 func _prepare_rivalry_page_motion() -> void:
 	if screen != "rivalry": return
-	menu_page_motion.pause()
 	_preparing_rivalry_motion = menu_page_motion
-	_start_prepared_race_mode.call_deferred(_navigation_generation,menu_page_motion)
+	if _rivalry_arrival_ready():
+		_release_race_mode_press.call_deferred(menu_page_motion)
+		return
+	menu_page_motion.pause()
+	# Start the departure immediately within the gutter. Keep the incoming
+	# standings and podium offscreen until their own layout and draws finish.
+	_start_menu_departure()
+	get_tree().process_frame.connect(_start_prepared_race_mode.bind(_navigation_generation,menu_page_motion),CONNECT_ONE_SHOT)
+
+func _start_menu_departure() -> void:
+	var vertical: bool = not is_zero_approx(menu_body.position.y)
+	var axis: NodePath = ^"position:y" if vertical else ^"position:x"
+	var direction: float = signf(menu_body.position.y if vertical else menu_body.position.x)
+	var start: float = outgoing_menu_page.position.y if vertical else outgoing_menu_page.position.x
+	_menu_departure_motion = create_tween()
+	# Keep moving through the gutter while the standings and podium finish.
+	# The paired slide takes over from this exact position on their first draw.
+	_menu_departure_motion.tween_property(outgoing_menu_page,axis,start - direction * MENU_PAGE_GAP,0.64)
+	_menu_departure_motion.custom_step(1.0 / 60.0)
 
 func _start_prepared_race_mode(generation: int, motion: Tween) -> void:
-	# Layout, car viewports and Garage radiance settle offscreen before arrival.
-	var prepared_draws: int = 0
-	while generation == _navigation_generation and motion == menu_page_motion:
-		var page: Control = content.find_child("WeeklyRivalryPage",true,false)
-		if page == null: return
-		if page.ready_for_display():
-			prepared_draws += 1
-		else: prepared_draws = 0
-		# Canvas photographs draw with the incoming menu. A static error page
-		# may stop requesting draws, so only actual 3D views need radiance warmup.
-		var required_draws: int = 1 if DisplayServer.get_name() == "headless" or page.find_children("*","SubViewport",true,false).is_empty() else 4
-		if prepared_draws >= required_draws:
-			_preparing_rivalry_motion = null
-			motion.play()
-			return
-		if DisplayServer.get_name() == "headless": await get_tree().process_frame
-		else: await RenderingServer.frame_post_draw
+	if generation != _navigation_generation or motion != menu_page_motion: return
+	if not _rivalry_arrival_ready():
+		get_tree().process_frame.connect(_start_prepared_race_mode.bind(generation,motion),CONNECT_ONE_SHOT)
+		return
+	_preparing_rivalry_motion = null
+	_resume_menu_arrival(motion)
+
+func _rivalry_arrival_ready() -> bool:
+	# A swipe preview can still contain the previous week's ready standings.
+	# Its current visit must apply the membership response before it can enter.
+	if not _menu_departure.is_empty() and _menu_prepared_generation != _navigation_generation: return false
+	var page := content.find_child("WeeklyRivalryPage",true,false)
+	return page != null and page.ready_for_display()
+
+func _resume_menu_arrival(motion: Tween) -> void:
+	if _menu_departure_motion != null:
+		_menu_departure_motion.kill()
+		_menu_departure_motion = null
+	motion.play()
 
 func _request_race_mode(mode: String) -> void:
 	if mode == "rivalry": _open_rivalry()
@@ -1295,7 +1440,7 @@ func _retry_daily_race() -> void:
 	await _feature_resource("res://core/features/race.gd").run_retry_daily_race()
 
 func _keep_race_mode_rail_fixed(page: Control) -> void:
-	if not is_instance_valid(race_mode_transition_rail) or not menu_body.is_ancestor_of(page): return
+	if not is_instance_valid(race_mode_transition_rail) or (page != menu_body and not menu_body.is_ancestor_of(page)): return
 	var rail: Control = page.find_child("RaceModes",true,false)
 	if rail != null: rail.modulate.a = 0.0
 
@@ -1325,8 +1470,8 @@ func _drag_menu_edge(distance: float) -> void:
 	menu_neighbor_direction = direction
 	# A neighbor is also an entry route. Do not expose its unresolved cards under
 	# the finger while the initial membership request is still in flight.
-	if menu_neighbors.has(direction) and menu_neighbors[direction].screen == "rivalry" and _rivalry_needs_entry_data():
-		_prefetch_rivalry()
+	if not menu_neighbors.has(direction) or (menu_neighbors[direction].screen == "rivalry" and _rivalry_needs_entry_data()):
+		if menu_neighbors.has(direction): _prefetch_rivalry()
 		for neighbor: Dictionary in menu_neighbors.values(): neighbor.body.hide()
 		menu_body.position.x = signf(distance)*64.0*(1.0-exp(-absf(distance)/160.0))
 		menu_drag_offset = 0.0
@@ -1412,41 +1557,42 @@ func _prepare_menu_neighbors_frame(generation: int) -> void:
 		if next == "tracks" and race_area_mode == "rivalry": next = "rivalry"
 		elif next == "tracks" and race_area_mode == "challenges": next = "challenges"
 		elif next == "tracks" and race_area_mode == "daily": next = "daily"
-		var body := Control.new()
-		body.name = "AdjacentMenuPage"
-		MenuStyle.fill(body)
-		body.clip_contents = true
-		body.process_mode = Node.PROCESS_MODE_DISABLED
-		menu_body_slot.add_child(body)
-		body.position.x = menu_body_slot.size.x * direction
-		var backgrounds: Array[Control] = []
-		var background := MenuBackdrop.new()
-		body.add_child(background)
-		backgrounds.append(background)
-		var column := VBoxContainer.new()
-		MenuStyle.fill(column)
-		body.add_child(column)
-		match next:
-			"tracks": _tracks(column, true)
-			"daily": _track_of_day(column, true)
-			"rivalry": _rivalry(column)
-			"challenges": _challenges(column)
-			"biome": _choose_biome(column, true)
-			"garage": _garage(column)
-			"store":
-				var store = load("res://ui/store_page.gd").new()
-				store.page_preview = true
-				store.client = online.client
-				store.sign_in_requested.connect(_open_account)
-				_connect_store_telemetry(store)
-				column.add_child(store)
-		_set_menu_preview_input(body, true)
-		menu_neighbors[direction] = {"body":body,"content":column,"backgrounds":backgrounds,"screen":next}
-		body.position.x = menu_body_slot.size.x * direction
+		var neighbor: Dictionary = _race_mode_bodies.get(next, {})
+		if neighbor.is_empty():
+			neighbor = _new_menu_body(next, direction)
+			_populate_menu_body(next, neighbor.content, true)
+		else:
+			_race_mode_bodies.erase(next)
+			neighbor.body.position = Vector2(menu_body_slot.size.x * direction, 0.0)
+		_set_menu_preview_input(neighbor.body, true)
+		menu_neighbors[direction] = neighbor
 		_layout_menu_body()
 		_prepare_menu_neighbors.call_deferred(generation)
 		break
 	_hide_warmed_menu_neighbors.call_deferred(generation)
+
+func _new_menu_body(destination: String, direction: int) -> Dictionary:
+	var body := Control.new()
+	body.name = "AdjacentMenuPage"
+	MenuStyle.fill(body)
+	body.clip_contents = true
+	body.process_mode = Node.PROCESS_MODE_DISABLED
+	menu_body_slot.add_child(body)
+	body.position.x = menu_body_slot.size.x * direction
+	var backgrounds: Array[Control] = []
+	var background := MenuBackdrop.new()
+	body.add_child(background)
+	backgrounds.append(background)
+	var column := VBoxContainer.new()
+	MenuStyle.fill(column)
+	body.add_child(column)
+	return {"body":body, "content":column, "backgrounds":backgrounds, "screen":destination}
+
+func _menu_tab_index(destination: String) -> int:
+	if destination in RACE_MODE_PAGES: return 0
+	if destination == "challenge_create" and not is_instance_valid(_challenge_return_ui): return 0
+	if destination == "drafts": return 1
+	return MENU_TAB_ORDER.find(destination)
 
 func _hide_warmed_menu_neighbors(generation: int) -> void:
 	if generation != _navigation_generation or not is_inside_tree(): return
@@ -1481,23 +1627,52 @@ func _commit_menu_neighbor(direction: int) -> void:
 		_stop_menu_edge_motion()
 		_open_rivalry()
 		return
+	_enter_menu_body(menu_neighbors[direction], direction, false)
+
+func _enter_menu_body(neighbor: Dictionary, direction: int, cold: bool) -> void:
+	if is_instance_valid(_garage_preloader): _garage_preloader.pause_studio_warmup()
+	var previous: String = screen
 	if screen == "rivalry": _remember_rivalry_standings(content)
-	var neighbor: Dictionary = menu_neighbors[direction]
 	if neighbor.screen == "rivalry": _reset_rivalry_entry_view()
-	_refresh_cached_menu_page(neighbor.screen, neighbor.content)
+	var vertical: bool = screen in RACE_MODE_PAGES and neighbor.screen in RACE_MODE_PAGES
+	var rail_rect := Rect2()
+	if vertical:
+		var rail := menu_body.find_child("RaceModes", true, false) as Control
+		if rail != null: rail_rect = Rect2(rail.global_position - menu_body.global_position, rail.size)
 	var offset: float = menu_body.position.x
+	var vertical_offset: float = menu_body.position.y if vertical else 0.0
 	_stop_menu_page_motion()
-	menu_neighbors.erase(direction)
+	if menu_neighbors.has(direction):
+		var replaced_page: Dictionary = menu_neighbors[direction]
+		var replaced: Control = replaced_page.body
+		menu_neighbors.erase(direction)
+		if replaced != neighbor.body and replaced_page.screen in ["tracks","daily","challenges"]:
+			replaced.hide()
+			_race_mode_bodies[replaced_page.screen] = replaced_page
+		elif replaced != neighbor.body:
+			if is_instance_valid(_retained_garage) and replaced.is_ancestor_of(_retained_garage): _park_garage()
+			_park_rivalry_page(replaced)
+			replaced.hide()
+			replaced.queue_free()
 	# Keep the prepared page and the header alive. Commitment only changes ownership
 	# and animates the remaining distance; no page construction runs under the finger.
 	outgoing_menu_page = menu_body
+	if previous == "garage" and is_instance_valid(_retained_garage):
+		_retained_garage.showroom.set_menu_departing(true)
 	outgoing_menu_page.position.x = offset
+	outgoing_menu_page.position.y = vertical_offset
 	outgoing_menu_page.process_mode = Node.PROCESS_MODE_DISABLED
 	_set_menu_preview_input(outgoing_menu_page, true)
-	returning_menu_neighbor = {"body":menu_body,"content":content,"backgrounds":menu_body_backgrounds,"screen":screen,"direction":-direction}
-	var outgoing_browser: Control = outgoing_menu_page.find_child("TrackBrowser", true, false)
-	if outgoing_browser != null: outgoing_browser.page_preview = true
+	var departure := {"body":menu_body,"content":content,"backgrounds":menu_body_backgrounds,"screen":screen,"direction":-direction}
+	if (vertical and screen != "rivalry") or (direction != 0 and screen not in ["settings", "profile", "drafts", "challenge_create"]):
+		returning_menu_neighbor = departure
+	_menu_departure = departure
+	_menu_page_build = cold
+	_deactivate_race_page()
 	menu_body = neighbor.body
+	menu_body.position = Vector2.ZERO
+	if neighbor.screen == "garage" and is_instance_valid(_retained_garage):
+		_retained_garage.showroom.set_menu_departing(true)
 	menu_body.show()
 	menu_body.process_mode = Node.PROCESS_MODE_INHERIT
 	_set_menu_preview_input(menu_body, false)
@@ -1525,11 +1700,120 @@ func _commit_menu_neighbor(direction: int) -> void:
 		_stamp_creator()
 		history.clear()
 		redo_history.clear()
-	root_ui.find_child("GarageHeaderWallet",true,false).refresh()
+	root_ui.find_child("GarageHeaderWallet",true,false).refresh_selection()
 	var browser: Control = menu_body.find_child("TrackBrowser", true, false)
 	if browser != null:
 		browser_state = browser.state
-	_slide_menu_page(signi(direction), offset)
+	var swipe := root_ui.get_node_or_null("MenuPageSwipe")
+	if swipe != null: swipe.set_process_input(screen not in ["settings", "profile", "challenge_create"])
+	if vertical:
+		_slide_race_mode_page(signi(RACE_MODE_PAGES.find(screen) - RACE_MODE_PAGES.find(previous)), rail_rect, menu_body_slot.size.y)
+	else:
+		var slide_direction: int = signi(direction) if direction != 0 else (1 if screen in ["drafts", "challenge_create"] else -1)
+		_slide_menu_page(slide_direction, offset)
+	if cold and screen != "rivalry":
+		# Show the departing page in motion even if the first frame has a large
+		# delta. Keep the empty destination behind the gutter until it is built.
+		menu_page_motion.pause()
+		menu_page_motion.custom_step(1.0 / 60.0)
+	_layout_menu_body()
+	_queue_menu_arrival(_navigation_generation, records, cold)
+
+func _queue_menu_arrival(generation: int, owner: LocalRecords, cold: bool) -> void:
+	_menu_arrival_request = _prepare_arriving_menu.bind(generation, owner, cold)
+	var frame: Signal = get_tree().process_frame if DisplayServer.get_name() == "headless" else RenderingServer.frame_post_draw
+	if not frame.is_connected(_menu_arrival_frame):
+		frame.connect(_menu_arrival_frame, CONNECT_ONE_SHOT)
+
+func _menu_arrival_frame() -> void:
+	# Several input events may precede one draw. Run only the latest request,
+	# outside the rendering callback, with its original owner and generation.
+	var request := _menu_arrival_request
+	_menu_arrival_request = Callable()
+	request.call_deferred()
+
+func _prepare_arriving_menu(generation: int, owner: LocalRecords, cold: bool) -> void:
+	if generation != _navigation_generation or not is_inside_tree() or is_queued_for_deletion(): return
+	if owner != records or not root_ui.is_visible_in_tree() or is_instance_valid(race_loading) or cloud_starting:
+		_cancel_unbuilt_menu_page()
+		return
+	_menu_prepared_generation = generation
+	_menu_page_build = false
+	if cold:
+		_populate_menu_body(screen, content)
+		if generation != _navigation_generation: return
+		_keep_race_mode_rail_fixed(menu_body)
+		if screen != "rivalry" and menu_page_motion != null:
+			_resume_menu_arrival(menu_page_motion)
+	else:
+		_refresh_cached_menu_page(screen, content)
+	var browser := content.find_child("TrackBrowser", true, false)
+	if browser != null and browser.page_preview: browser.activate_page(selected_track)
+	if appearance_sync != null and (screen == "garage" or appearance_sync._needs_recovery()): appearance_sync.refresh_if_stale()
+	if achievements != null: achievements.resume_pending()
+	if cold and game_configuration != null:
+		game_configuration.enter_menu()
+		_remote_menu_notice()
+	if screen == "rivalry" and not rivalry.model.sample and online.client.signed_in(): rivalry.refresh(false)
+	if screen == "challenges" and challenge_browsing and not challenges.busy: challenges.refresh()
+
+func _cancel_unbuilt_menu_page(retarget_vertical: bool = false) -> void:
+	if not _menu_page_build and not retarget_vertical: return
+	# While the incoming race page is behind the gutter, the previous body
+	# still owns every visible control. Retarget from its actual position.
+	var origin := _menu_departure
+	var offset_y: float = origin.body.position.y if retarget_vertical else 0.0
+	var keep_arrival: bool = retarget_vertical and not _menu_page_build and screen != "rivalry"
+	if screen == "challenge_create": _challenge_create_builder = Callable()
+	_menu_page_build = false
+	_menu_departure = {}
+	_navigation_generation += 1
+	returning_menu_neighbor = origin
+	_stop_menu_page_motion()
+	menu_neighbors.erase(origin.direction)
+	_race_mode_bodies.erase(origin.screen)
+	var shifted: Dictionary = {}
+	for direction: int in menu_neighbors:
+		shifted[direction - int(origin.direction)] = menu_neighbors[direction]
+	menu_neighbors = shifted
+	menu_body.hide()
+	if keep_arrival:
+		menu_body.process_mode = Node.PROCESS_MODE_DISABLED
+		_set_menu_preview_input(menu_body, true)
+		_deactivate_race_page()
+		_race_mode_bodies[screen] = {"body":menu_body,"content":content,"backgrounds":menu_body_backgrounds,"screen":screen}
+	else:
+		_park_rivalry_page(menu_body)
+		menu_body.queue_free()
+	menu_body = origin.body
+	menu_body.position = Vector2(0.0, offset_y)
+	menu_body.process_mode = Node.PROCESS_MODE_INHERIT
+	menu_body.show()
+	_set_menu_preview_input(menu_body, false)
+	content = origin.content
+	menu_body_backgrounds = origin.backgrounds
+	screen = origin.screen
+	if screen == "garage" and is_instance_valid(_retained_garage):
+		_retained_garage.showroom.set_menu_departing(false)
+	var rail := menu_body.find_child("RaceModes", true, false) as Control
+	if rail != null: rail.modulate.a = 1.0
+	root_ui.find_child("GarageHeaderWallet",true,false).refresh_selection()
+	var swipe := root_ui.get_node_or_null("MenuPageSwipe")
+	if swipe != null: swipe.set_process_input(screen not in ["settings", "profile", "challenge_create"])
+	var browser := content.find_child("TrackBrowser", true, false)
+	if browser != null:
+		browser_state = browser.state
+	_activate_menu_page.call_deferred(_navigation_generation)
+	_prepare_menu_neighbors.call_deferred(_navigation_generation)
+
+func _deactivate_race_page() -> void:
+	if not is_instance_valid(content): return
+	if screen == "tracks":
+		var tracks := content.find_child("TrackBrowser", true, false)
+		if tracks != null: tracks.deactivate_page()
+	elif screen == "daily":
+		var daily := content.find_child("TrackOfDayPage", true, false)
+		if daily != null: daily.deactivate()
 
 func _refresh_cached_menu_page(destination: String, column: VBoxContainer) -> void:
 	if game_configuration != null and column == content and destination == screen:
@@ -1560,8 +1844,34 @@ func _refresh_cached_menu_page(destination: String, column: VBoxContainer) -> vo
 	elif destination == "biome" and str(column.get_meta("biome_theme","")) != str(document.get("theme",TrackDocument.THEMES[0])):
 		_update_creation_biome(column,str(document.get("theme",TrackDocument.THEMES[0])))
 
+func _open_garage_tab() -> void:
+	_navigate_menu_page("garage")
+
 func _navigate_menu_page(next: String) -> void:
-	_garage_picture_navigation+=1
+	_garage_picture_navigation += 1
+	if menu_page_motion != null and screen == next: return
+	if menu_page_motion != null and next in RACE_MODE_PAGES and screen in RACE_MODE_PAGES and _menu_departure.get("screen", "") in RACE_MODE_PAGES:
+		if absf(menu_body.position.y) >= menu_body_slot.size.y:
+			_cancel_unbuilt_menu_page(true)
+			if screen == next:
+				if not is_zero_approx(menu_body.position.y):
+					menu_page_motion = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+					menu_page_motion.tween_property(menu_body,"position:y",0.0,0.12)
+					menu_page_motion.tween_callback(_finish_menu_page_slide)
+				return
+		elif next == _menu_departure.screen and not _menu_page_build:
+			# Both pages are on screen. Reverse from their displayed positions.
+			var arrival := _menu_departure
+			var visible_offset: float = menu_body.position.y
+			returning_menu_neighbor = arrival
+			_stop_menu_page_motion()
+			_race_mode_bodies.erase(next)
+			menu_body.position.y = visible_offset
+			_enter_menu_body(arrival, 0, false)
+			return
+	elif _menu_page_build:
+		if screen == next: return
+		_cancel_unbuilt_menu_page()
 	# Explicit refreshes still use _show_screen. User navigation promotes the same
 	# already warmed controls as swipes, avoiding shell/layout rebuilding on taps.
 	if next == "rivalry":
@@ -1570,7 +1880,7 @@ func _navigate_menu_page(next: String) -> void:
 			return
 		_reset_rivalry_entry_view()
 	if menu_page_motion != null: _finish_menu_page_slide()
-	if not is_instance_valid(menu_body) or not menu_body.is_inside_tree() or not root_ui.is_ancestor_of(menu_body):
+	if is_instance_valid(_challenge_return_ui) or not is_instance_valid(menu_body) or not menu_body.is_inside_tree() or not root_ui.is_ancestor_of(menu_body):
 		_show_screen(next)
 		return
 	if next == screen and is_instance_valid(menu_body):
@@ -1581,27 +1891,43 @@ func _navigate_menu_page(next: String) -> void:
 		if menu_neighbors[direction].screen == next:
 			_commit_menu_neighbor(direction)
 			return
-	_show_screen(next)
+	if _menu_tab_index(next) >= 0 and _menu_tab_index(screen) >= 0 and _suspended_menu.is_empty() and root_ui.is_visible_in_tree() and not is_instance_valid(race_loading) and not cloud_starting:
+		var direction: int = _menu_tab_index(next) - _menu_tab_index(screen)
+		var cached: Dictionary = _race_mode_bodies.get(next, {})
+		if cached.is_empty():
+			_enter_menu_body(_new_menu_body(next, direction), direction, true)
+		else:
+			_race_mode_bodies.erase(next)
+			_enter_menu_body(cached, direction, false)
+	else:
+		_show_screen(next)
 
 func _finish_menu_page_slide() -> void:
+	if _menu_page_build: return
 	_stop_menu_page_motion()
+	if screen == "garage" and is_instance_valid(_retained_garage):
+		_retained_garage.showroom.set_menu_departing(false)
 	_activate_menu_page.call_deferred(_navigation_generation)
 	_prepare_menu_neighbors.call_deferred(_navigation_generation)
 
-func _settle_menu_before_touch() -> void:
+func _settle_menu_before_touch(point: Vector2 = Vector2.INF) -> void:
+	if is_instance_valid(race_mode_transition_rail) and race_mode_transition_rail.get_global_rect().has_point(point): return
 	if menu_page_motion != null and _preparing_rivalry_motion == null: _finish_menu_page_slide()
 	if menu_edge_motion != null: _stop_menu_edge_motion()
 
 func _activate_menu_page(generation: int) -> void:
 	if generation != _navigation_generation or not is_instance_valid(menu_body): return
 	var swipe: Node = root_ui.get_node_or_null("MenuPageSwipe")
+	if generation == _menu_prepared_generation:
+		if screen == "rivalry": _maybe_rivalry_summary.call_deferred()
+		return
 	if menu_page_motion != null or (swipe != null and swipe.pointer != -1):
 		await get_tree().process_frame
 		if is_inside_tree(): _activate_menu_page.call_deferred(generation)
 		return
 	var browser: Control = menu_body.find_child("TrackBrowser", true, false)
 	if browser != null and browser.page_preview:
-		browser.activate_page()
+		browser.activate_page(selected_track)
 	if screen == "rivalry" and not cloud_starting and not is_instance_valid(race_loading) and not rivalry.model.sample and online.client.signed_in(): rivalry.refresh(false)
 	if screen == "rivalry": _maybe_rivalry_summary.call_deferred()
 	if screen == "challenges" and challenge_browsing: challenges.refresh()
@@ -1654,7 +1980,8 @@ func _account_changed() -> void:
 	if previous_profile != active_profile and startup_complete and not is_instance_valid(game) and is_instance_valid(root_ui):
 		_rebuild_profile_menu("rivalry" if completed_sign_in else "account" if not online.client.signed_in() else "drafts" if screen == "create" else screen)
 	elif completed_sign_in:
-		_show_screen("rivalry")
+		if startup_complete: _show_screen("rivalry")
+		else: _show_screen("restoring")
 	if completed_sign_in and tutorial != null: tutorial.offer()
 	_prefetch_discovery()
 	_prefetch_rivalry()
@@ -1669,7 +1996,7 @@ func _prefetch_discovery() -> void:
 func _prime_free_race_comparisons() -> void:
 	if cloud == null or is_instance_valid(game) or not online.client.signed_in(): return
 	if screen != "tracks":
-		discovery_provider.comparisons.cancel_speculation()
+		if _discovery_provider != null: _discovery_provider.comparisons.cancel_speculation()
 		return
 	if screen == "tracks" and startup_complete: return # Visible carousel owns its warming window.
 	var scope: String = online.client.base_url()+"/"+str(online.client.player.get("id",""))+"/"+str(online.client.test_drivers_available())
@@ -1695,9 +2022,15 @@ func _select_player_storage() -> void:
 	profiles.select(online.client.base_url(),identity,online.player_name() if not identity.is_empty() else "Guest",document,binding)
 
 func _profile_changing() -> void:
+	_cancel_unbuilt_menu_page()
+	_release_cached_race_modes(_race_mode_bodies)
 	_flush_editor_writes()
 	_navigation_generation += 1
 	_finish_preview_thread()
+
+func _release_cached_race_modes(pages: Dictionary) -> void:
+	for page: Dictionary in pages.values(): page.body.queue_free()
+	pages.clear()
 
 func _profile_selected(context: ProfileCoordinator.Context, recovered_document: Dictionary, notice: String) -> void:
 	if challenges != null:
@@ -1719,7 +2052,7 @@ func _profile_selected(context: ProfileCoordinator.Context, recovered_document: 
 	object_browser_state.clear()
 	browser_state.clear()
 	track_catalog = null
-	discovery_provider = TrackDiscoveryProvider.new()
+	discovery_provider = null
 	if is_instance_valid(_race_loader): _race_loader.discovery_provider = discovery_provider
 	if not is_instance_valid(game): test_document_snapshot = {}
 	test_return_to_drafts = false
@@ -1738,7 +2071,7 @@ func _restore_selected_track(fallback: NativeTrack = null) -> void:
 	elif last.begins_with("creator_"):
 		var saved: Dictionary = library.load_document(last.trim_prefix("creator_"))
 		if not saved.is_empty():
-			var track: NativeTrack = TrackCompiler.compile(saved)
+			var track: NativeTrack = load("res://editor/track_compiler.gd").compile(saved)
 			if track != null: selected_track = track
 	elif last.begins_with("cloud_"): _restore_cloud_selection(last)
 
@@ -1761,31 +2094,15 @@ func _open_account() -> void:
 
 func _account() -> void:
 	_account_setup_pending = not online.profile_ready()
-	var background := preload("res://ui/account_backdrop.gd").new()
-	MenuStyle.fill(background)
-	root_ui.add_child(background)
-	var margin := MarginContainer.new()
-	MenuStyle.fill(margin)
-	for side: String in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + side, 32 if side in ["left", "right"] else 16)
-	root_ui.add_child(margin)
-	var center := CenterContainer.new()
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.add_child(center)
-	var panel := preload("res://ui/account_panel.gd").new()
-	panel.account = online
-	# Finish the guest button's input dispatch before replacing its menu tree.
-	# Otherwise that same release can activate the newly created car picker.
-	panel.continue_requested.connect(_continue_from_account,CONNECT_DEFERRED)
-	center.add_child(panel)
-	var fit_card := func() -> void:
-		if not is_instance_valid(panel) or not panel.is_inside_tree(): return
-		panel.fit_width()
-	root_ui.resized.connect(fit_card)
-	fit_card.call_deferred()
+	EntryScreen.account(root_ui, online, _continue_from_account)
 
 func _continue_from_account() -> void:
 	if screen != "account": return
+	if not startup_complete:
+		# An immediate Guest action still opens a fully prepared first menu.
+		_startup_continued = true
+		_show_screen("restoring")
+		return
 	_open_rivalry()
 	if tutorial != null: tutorial.offer()
 
@@ -1885,7 +2202,7 @@ func _challenges_changed() -> void:
 	if not challenges.selected.is_empty():
 		var identity: String = str(challenges.selected.get("id",""))
 		_telemetry_observe("challenge_opened",{"challenge_id":identity,"reason":"open"},identity)
-	if screen == "challenges" and is_instance_valid(content) and (not is_instance_valid(game) or challenge_result_view): _challenges()
+	if screen == "challenges" and not _menu_page_build and is_instance_valid(content) and (not is_instance_valid(game) or challenge_result_view): _challenges()
 
 func _challenges(parent: VBoxContainer = null) -> void:
 	await _feature_resource("res://core/features/challenges.gd").run_challenges(self ,parent)
@@ -2087,11 +2404,30 @@ func _cancel_rivalry_entry() -> void:
 
 func _update_rivalry_entry_button() -> void:
 	var parent: Control = race_mode_transition_rail if is_instance_valid(race_mode_transition_rail) else menu_body
-	if not is_instance_valid(parent): return
-	var button: Button = parent.find_child("Mode_trophy",true,false)
-	if button == null: return
-	button.disabled = _rivalry_entry_pending
-	button.icon = MenuIcon.texture("clock") if _rivalry_entry_pending else preload("res://ui/race_mode_icons.gd").texture("trophy")
+	var button: Button = parent.find_child("Mode_trophy",true,false) if is_instance_valid(parent) else null
+	if button != null:
+		button.disabled = _rivalry_entry_pending
+		button.icon = MenuIcon.texture("clock") if _rivalry_entry_pending else preload("res://ui/race_mode_icons.gd").texture("trophy")
+	elif is_instance_valid(root_ui):
+		button = root_ui.find_child("Tab_tracks",true,false)
+	if is_instance_valid(_rivalry_entry_progress):
+		_rivalry_entry_progress.queue_free()
+		_rivalry_entry_progress = null
+	if not _rivalry_entry_pending or button == null: return
+	# First membership can depend on the network. Acknowledge both rail and
+	# top-tab entry on the control the player can see while it resolves.
+	_rivalry_entry_progress = ProgressBar.new()
+	_rivalry_entry_progress.name = "RivalryEntryProgress"
+	_rivalry_entry_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rivalry_entry_progress.show_percentage = false
+	_rivalry_entry_progress.indeterminate = true
+	_rivalry_entry_progress.add_theme_stylebox_override("background",StyleBoxEmpty.new())
+	_rivalry_entry_progress.add_theme_stylebox_override("fill",MenuStyle.box(MenuStyle.ACCENT,0))
+	button.add_child(_rivalry_entry_progress)
+	_rivalry_entry_progress.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_rivalry_entry_progress.offset_left = 8
+	_rivalry_entry_progress.offset_right = -8
+	_rivalry_entry_progress.offset_top = -4
 
 func _rivalry_changed() -> void:
 	if achievements != null and rivalry.model.completed and not rivalry.model.sample and not rivalry.busy and not rivalry.cached_snapshot:
@@ -2100,7 +2436,7 @@ func _rivalry_changed() -> void:
 			_achievement_finale = finale
 			achievements.refresh_after_activity()
 	if rivalry.result_ticket.is_empty() or rivalry.result_state in ["verified","skipped","failed","rejected","expired"]: rivalry_result_pending = false
-	if screen == "rivalry" and is_instance_valid(content) and (not is_instance_valid(game) or rivalry_section == "result"):
+	if screen == "rivalry" and not _menu_page_build and is_instance_valid(content) and (not is_instance_valid(game) or rivalry_section == "result"):
 		_rivalry()
 	# Swipe previews must follow the same membership state as the visible page.
 	for neighbor: Dictionary in menu_neighbors.values():
@@ -2368,10 +2704,11 @@ func _header_car_work_allowed() -> bool:
 func _header_car_capture_allowed(_vehicle: String) -> bool:
 	if not _header_car_work_allowed() or not _initial_menu_presented or editor_memory.pressure_requested: return false
 	if is_instance_valid(header_car_cache) and header_car_cache.capture_active() and _header_capture_navigation != _navigation_generation: return false
-	if menu_page_motion != null and menu_page_motion.is_running(): return false
+	if menu_page_motion != null: return false
 	if not is_instance_valid(_garage_preloader) or not _garage_preloader.presentation_idle(100 if screen == "garage" else -1): return false
 	if is_instance_valid(_garage_preloader.picture_service) and _garage_preloader.picture_service.renderer != null: return false
-	if is_instance_valid(_garage_preloader.studio): return false
+	# A prepared workshop has stopped drawing while it waits for transfer.
+	if is_instance_valid(_garage_preloader.studio) and not _garage_preloader.studio.prepared: return false
 	if screen in ["account","tracks","rivalry","challenges","settings","profile"]:
 		return not is_instance_valid(_retained_garage) or not _retained_garage.is_visible_in_tree()
 	# Paint and parts commit exact saved looks. Refresh their shared picture in
@@ -2470,12 +2807,13 @@ func _swipe_menu_page(direction: int) -> void:
 	var destination: int = index + direction
 	if destination < 0 or destination >= pages.size(): return
 	if menu_neighbors.has(direction):
-		_commit_menu_neighbor(direction)
+		_navigate_menu_page(menu_neighbors[direction].screen)
 		return
 	# Revisit the current creation choices without replacing an in-progress draft.
 	if pages[destination] == "biome" and document.is_empty(): _new_document()
 	elif pages[destination] == "tracks": _open_race_area()
-	else: _show_screen(pages[destination])
+	elif pages[destination] == "garage": _open_garage_tab()
+	else: _navigate_menu_page(pages[destination])
 
 func _new_document() -> void:
 	_feature_resource("res://core/features/creator.gd").run_new_document(self)
@@ -2693,7 +3031,8 @@ func _start_race(track: NativeTrack, from_editor: bool, offline_only: bool = fal
 			var bundle = load("res://race/bundled_race_world.gd")
 			if (selected_preparation == null or not selected_preparation.is_preparing()) and (not track.metadata.get("creator_document",{}).get("pieces",[]).is_empty() or bundle.available(track,bundle.renderer_for_track(track))):
 				var early: RefCounted = load("res://race/cold_race_preparation.gd").new()
-				if early.begin(track,prepared_loading,current): prepared_loading.cold_preparation = early
+				if early.begin(track,prepared_loading,current):
+					prepared_loading.cold_preparation = early
 		for path: String in ["res://core/features/race.gd","res://core/game.tscn"]:
 			if not current.call(): return
 			if await _await_feature_resource(path,current) == null:
@@ -2826,7 +3165,7 @@ func _input(event: InputEvent) -> void:
 		_unhandled_key_input(event)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if screen != "create" or is_instance_valid(game): return
+	if screen != "create" or is_instance_valid(game) or is_instance_valid(_feature_loading): return
 	_feature_resource("res://core/features/editor.gd").run_unhandled_key_input(event)
 
 func _save_track_explicit() -> void:
@@ -2849,11 +3188,15 @@ var draft_return_screen: String:
 	set(value): navigation.draft_return = value
 
 func _open_drafts() -> void:
+	if screen != "create" and not is_instance_valid(canvas):
+		draft_return_screen = "biome"
+		_navigate_menu_page("drafts")
+		return
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
 	_feature_resource("res://core/features/editor.gd").run_open_drafts()
 
 func _drafts() -> void:
-	_feature_resource("res://core/features/editor.gd").run_drafts()
+	_feature_resource("res://core/features/creator.gd").run_drafts(self)
 
 func _fork_track_draft(source: Dictionary) -> void:
 	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
@@ -2916,10 +3259,11 @@ func _view_publication_notification(item: Dictionary) -> void:
 	_feature_resource("res://core/features/editor.gd").run_view_publication_notification(item)
 
 func _confirm_delete_draft(id: String, title: String) -> void:
+	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
 	_feature_resource("res://core/features/editor.gd").run_confirm_delete_draft(id, title)
 
 func _load_saved_document(id: String) -> void:
-	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd"): return
+	if not _feature_resources.has("res://core/features/editor.gd") and not await _prepare_feature_entry("res://core/features/editor.gd",false,id): return
 	_feature_resource("res://core/features/editor.gd").run_load_saved_document(id)
 
 func _compile_editor_preview(source: Dictionary, cancelled: Callable = Callable()) -> NativeTrack:
@@ -3013,7 +3357,7 @@ func _telemetry_observe_activity() -> void:
 	product_telemetry.set_transport_allowed(not racing and not cloud_starting and not is_instance_valid(race_loading))
 	if racing:
 		# A coarse observer reads presentation state once/second. No simulation hook.
-		var simulation: VehicleSimulation = game.get("sim")
+		var simulation: RefCounted = game.get("sim")
 		if not _telemetry_race_started and simulation != null and simulation.state.tick > 0:
 			_telemetry_race_started = true
 			_telemetry_observe("race_started",_telemetry_track_properties(game.get("native_track")))
@@ -3064,6 +3408,7 @@ func _select_vehicle(index: int) -> void:
 	records.settings.selected_car = chosen
 	var saved: Error = records.save_records()
 	VehicleCatalog.selected = chosen
+	if is_instance_valid(header_car_cache): header_car_cache.restore_selected()
 	_refresh_account_car()
 	_prefetch_rivalry()
 	_prime_free_race_comparisons()
@@ -3170,8 +3515,8 @@ func _install_feature_resource(path: String, resource: Resource) -> Object:
 			controller.modes = modes
 			controller.client = online.client if online != null else null
 			controller.track_title = track_title
-			controller.preview_allowed = func() -> bool: return _publishing_slots_foreground and _background_work_allowed() and not header_car_cache.capture_active() and (menu_page_motion==null or not menu_page_motion.is_running())
-			controller.opening_allowed = func() -> bool: return _publishing_slots_foreground and _background_work_allowed() and not editor_memory.pressure_requested
+			controller.preview_allowed = func() -> bool: return _publishing_slots_foreground and _background_work_allowed() and not header_car_cache.capture_active() and menu_page_motion == null
+			controller.opening_allowed = func() -> bool: return screen == "garage" and menu_page_motion == null and _publishing_slots_foreground and _background_work_allowed() and not editor_memory.pressure_requested
 			controller.records = records
 			controller.cloud = cloud
 			controller.lifecycle = lifecycle
@@ -3208,13 +3553,14 @@ func _install_feature_resource(path: String, resource: Resource) -> Object:
 	return _feature_resources[path]
 
 var _feature_loading: CanvasLayer
+var _opening_editor := false
 var _feature_entry_generation: int = 0
 var _feature_load_pending: int = 0
 var _feature_focus_owner: WeakRef
 var _feature_focus_root: WeakRef
 var _feature_focus_behavior: int = Control.FOCUS_BEHAVIOR_INHERITED
 
-func _await_feature_resource(path: String,current: Callable) -> Object:
+func _await_feature_resource(path: String,current: Callable, prepare_editor: bool = false, draft_id: String = "") -> Object:
 	if not current.call(): return null
 	if _feature_resources.has(path): return _feature_resources[path]
 	# Heavy GDScript graphs remain serialized on the main thread. The pinned
@@ -3232,12 +3578,18 @@ func _await_feature_resource(path: String,current: Callable) -> Object:
 		if not current.call():
 			_feature_load_pending -= 1
 			return null
+		if (prepare_editor or not draft_id.is_empty()) and requested == "res://core/features/editor.gd":
+			var source: Dictionary = document
+			if not draft_id.is_empty():
+				source = library.load_wip(draft_id.trim_prefix("wip:")) if draft_id.begins_with("wip:") else library.load_document(draft_id)
+				if not source.is_empty() and library.is_published(str(source.id)): source = {}
+			if not source.is_empty(): load("res://editor/preview_compiler.gd").start_entry(editor_state,source,library.owner_name,self)
 		resource = _feature_resource(requested)
 		if resource == null: break
 	_feature_load_pending -= 1
 	return resource
 
-func _prepare_feature_entry(path: String) -> bool:
+func _prepare_feature_entry(path: String, keep_cover: bool = false, draft_id: String = "") -> bool:
 	_feature_entry_generation += 1
 	var generation: int = _feature_entry_generation
 	var navigation: int = _navigation_generation
@@ -3247,31 +3599,38 @@ func _prepare_feature_entry(path: String) -> bool:
 	var document_id: String = str(document.get("id",""))
 	var starting_game_id: int = game.get_instance_id() if is_instance_valid(game) else 0
 	_close_feature_loading()
-	if is_instance_valid(root_ui):
-		_feature_focus_root = weakref(root_ui)
-		_feature_focus_behavior = root_ui.focus_behavior_recursive
-		var focused: Control = get_viewport().gui_get_focus_owner()
-		_feature_focus_owner = weakref(focused) if focused != null else null
-		root_ui.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	_feature_loading = preload("res://ui/feature_loading.gd").new()
-	_feature_loading.cancelled.connect(func() -> void:
-		_feature_entry_generation += 1
-		_close_feature_loading())
-	add_child(_feature_loading)
+	_open_feature_loading()
 	var cover: CanvasLayer = _feature_loading
 	var cover_id: int = cover.get_instance_id()
 	var current: Callable = func() -> bool:
 		return is_inside_tree() and not is_queued_for_deletion() and generation == _feature_entry_generation and navigation == _navigation_generation and owner == records and storage == library and starting_screen == screen and document_id == str(document.get("id","")) and is_instance_valid(_feature_loading) and _feature_loading.get_instance_id() == cover_id and (game.get_instance_id() if is_instance_valid(game) else 0) == starting_game_id and not is_instance_valid(race_loading)
-	# The same bounded native draw fence used by race entry works without loading
-	# any race controller. The headless path still yields one process frame.
-	await _present_race_loading()
-	var resource: Object = await _await_feature_resource(path,current) if current.call() else null
+	# The resource loader presents the cover before its first synchronous load.
+	var resource: Object = await _await_feature_resource(path,current,keep_cover,draft_id)
 	var valid: bool = current.call()
-	if is_instance_valid(cover) and _feature_loading == cover: _close_feature_loading()
+	if is_instance_valid(cover) and _feature_loading == cover and (not keep_cover or not valid or resource == null):
+		_close_feature_loading()
 	if valid and resource == null: _notice("Something went wrong")
 	return valid and resource != null
 
+func _block_feature_focus() -> void:
+	if not is_instance_valid(root_ui): return
+	_feature_focus_root = weakref(root_ui)
+	_feature_focus_behavior = root_ui.focus_behavior_recursive
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	_feature_focus_owner = weakref(focused) if focused != null and root_ui.is_ancestor_of(focused) else null
+	root_ui.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+
+func _open_feature_loading() -> void:
+	_block_feature_focus()
+	_feature_loading = preload("res://ui/feature_loading.gd").new()
+	_feature_loading.cancelled.connect(func() -> void:
+		_feature_entry_generation += 1
+		if _opening_editor: _editor_module.run_return_from_editor()
+		else: _close_feature_loading())
+	add_child(_feature_loading)
+
 func _close_feature_loading() -> void:
+	_opening_editor = false
 	if not is_instance_valid(_feature_loading): return
 	remove_child(_feature_loading)
 	_feature_loading.queue_free()
@@ -3291,7 +3650,7 @@ func _initial_menu_drawn() -> void:
 var _race_loader: Node
 func _loading_controller() -> Node:
 	if is_instance_valid(_race_loader): return _race_loader
-	_race_loader = RaceLoadingFlow.new()
+	_race_loader = load("res://core/race_loading_flow.gd").new()
 	_race_loader.name = "RaceLoadingController"
 	_race_loader.navigation = navigation
 	_race_loader.race_state = race_state
@@ -3325,5 +3684,5 @@ func _configure_garage_preloader(loader: Node) -> void:
 	loader.background_allowed = _background_work_allowed
 	loader.foreground_allowed = func() -> bool: return _publishing_slots_foreground
 	loader.pressure_requested = func() -> bool: return editor_memory.pressure_requested
-	loader.motion_running = func() -> bool: return menu_page_motion != null and menu_page_motion.is_running()
+	loader.motion_running = func() -> bool: return menu_page_motion != null or is_instance_valid(outgoing_menu_page)
 	loader.identity_busy = func() -> bool: return online != null and online.busy

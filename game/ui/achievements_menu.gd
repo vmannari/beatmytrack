@@ -79,19 +79,15 @@ func _rebuild() -> void:
 		grid.remove_child(node)
 		node.queue_free()
 	var earned: int = 0
-	var visible_families: Array[Dictionary] = []
+	var visible_ids: Array[String] = []
 	for family: Dictionary in AchievementProgress.catalog().families:
 		var source: Dictionary = service.source(family)
 		var level: int = AchievementProgress.tier(family,source)
 		earned += level
-		visible_families.append(family)
-	var visible_ids: Array[String] = []
-	for family: Dictionary in visible_families: visible_ids.append(family.id)
+		visible_ids.append(family.id)
+		_card(family,source,level)
 	if selected not in visible_ids: selected = visible_ids[0] if not visible_ids.is_empty() else ""
-	for family: Dictionary in visible_families:
-		var source: Dictionary = service.source(family)
-		_card(family,source,AchievementProgress.tier(family,source))
-	if visible_families.is_empty(): grid.add_child(MenuStyle.label("No achievements in this view yet",20,true))
+	if visible_ids.is_empty(): grid.add_child(MenuStyle.label("No achievements in this view yet",20,true))
 	summary.text = "%d / 130" % earned
 	summary.tooltip_text = "Unlocked tiers and prestige honors" if service.status.is_empty() else service.status
 	if _sheet_kind == "achievement": _detail()

@@ -26,6 +26,8 @@ func run_rivalry(app: Node, parent: VBoxContainer = null) -> void:
 	app._retained_rivalry_page = page
 	app._retained_rivalry_scope = app.rivalry.scope()
 	page.safety_client = app.online.client
+	page.use_menu_car = true
+	page.stage_podium = is_instance_valid(app.menu_page_motion) or parent != app.content
 	page.circuit_mode = app.rivalry.circuit_mode
 	page.model = app.rivalry.model
 	page.finale_livery = VehicleLivery.for_car(app.records.settings,app.rivalry.model.vehicle_id)

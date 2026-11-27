@@ -15,9 +15,38 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		print("FAIL: ", label)
 
+func check_laminated_glass(car: CarVisual) -> void:
+	var names := ["FrontGlassSheet","RearGlassSheet","DoorWindowLeftGlass","DoorWindowRightGlass","QuarterWindowLeftGlass","QuarterWindowRightGlass"]
+	var materials: Array[ShaderMaterial] = []
+	var night := preload("res://race/electric_glass_lighting.gd").new()
+	for label: String in names:
+		var pane: MeshInstance3D = car.body.get_node(label)
+		var mat := pane.material_override as ShaderMaterial
+		check(mat != null and mat.shader == preload("res://vehicle/electric_glass.gdshader") and mat.get_shader_parameter("pane_type") == 1, "laminated glass on "+label)
+		materials.append(mat)
+		var valid := true
+		var arrays := pane.mesh.surface_get_arrays(0)
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		for j: int in range(0,indices.size(),3):
+			var a := indices[j]
+			var b := indices[j+1]
+			var c := indices[j+2]
+			valid = valid and (vertices[b]-vertices[a]).cross(vertices[c]-vertices[a]).dot(normals[a]) < 0.0
+		check(not indices.is_empty() and valid,"outward glass faces "+label)
+	night.configure(car,"night_city")
+	for i: int in range(names.size()):
+		var current: ShaderMaterial = car.body.get_node(names[i]).material_override
+		check(current != materials[i] and current.get_shader_parameter("night_mode") and not materials[i].get_shader_parameter("night_mode"),"isolated night glass "+names[i])
+	night.configure(car,"pine")
+	for i: int in range(names.size()):
+		check(car.body.get_node(names[i]).material_override == materials[i],"daylight glass restored "+names[i])
+
 func run() -> void:
 	OS.set_environment("BMT_API_URL", "")
 	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--evidence-root="): output = argument.trim_prefix("--evidence-root=")
 		if argument.begins_with("--phase="): phase = argument.trim_prefix("--phase=")
 		if argument == "--prepared": prepared = true
 		if argument == "--validate": validate = true
@@ -44,6 +73,7 @@ func run() -> void:
 		car.batch_parts = false
 		world.add_child(car)
 		while not car.model_ready: await process_frame
+		if validate: check_laminated_glass(car)
 		if not studio_built:
 			ShowroomStudio.build(world, car)
 			studio_built = true

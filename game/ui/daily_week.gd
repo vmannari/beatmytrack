@@ -4,10 +4,17 @@ const Medal = preload("res://ui/daily_medal.gd")
 var entries: Dictionary = {}
 var day: int = 0
 var vehicle: String = "compact"
+var _awards: Array[int] = []
+var _today: int = -1
 
 func _ready() -> void: refresh()
 
 func refresh() -> void:
+	var awards: Array[int] = Progress.week(entries,day,vehicle)
+	var today: int = posmod(day+3,7)
+	if today == _today and awards == _awards: return
+	_today = today
+	_awards = awards
 	for child: Node in get_children():
 		remove_child(child)
 		child.queue_free()
@@ -19,8 +26,6 @@ func refresh() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",4)
 	add_child(row)
-	var awards: Array[int] = Progress.week(entries,day,vehicle)
-	var today: int = posmod(day+3,7)
 	for index: int in range(7):
 		var column := VBoxContainer.new()
 		column.name = "DailyWeekDay%d" % index

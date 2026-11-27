@@ -193,10 +193,10 @@ static func build_lighting(world: Node3D, thumbnail: bool, transparent: bool = f
 		key.rotation_degrees = Vector3(-34, -118, 0)
 		key.light_color = Color("f8efe2")
 		key.light_energy = 0.68
-		key.light_specular = 0.46
+		key.light_specular = 0.62
 		fill.rotation_degrees = Vector3(-24, 46, 0)
-		fill.light_energy = 0.22
-		environment.environment.ambient_light_energy = 0.38
+		fill.light_energy = 0.17
+		environment.environment.ambient_light_energy = 0.32
 	return environment
 
 static func build_pedestal(world: Node3D, car: CarVisual) -> Node3D:

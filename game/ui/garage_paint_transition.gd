@@ -59,12 +59,12 @@ func install() -> void:
 uniform vec4 garage_old_color : source_color;
 uniform float garage_paint_progress = 0.0;
 uniform vec2 garage_paint_bounds;
-vec3 garage_apply_paint(vec3 pigment, vec3 p, vec3 n) {
+vec3 garage_apply_paint(vec3 pigment, vec3 p, vec3 n, float facing) {
 	float along = (garage_paint_bounds.y-p.z) / max(garage_paint_bounds.y-garage_paint_bounds.x,0.001);
 	float front = mix(-0.08,1.08,garage_paint_progress);
 	float coverage = 1.0-smoothstep(front-0.065,front+0.065,along);
-	vec3 before = garage_old_apply_graphics(garage_old_color.rgb,p,n);
-	vec3 after = apply_graphics(pigment,p,n);
+	vec3 before = garage_old_apply_graphics(garage_old_color.rgb,p,n,facing);
+	vec3 after = apply_graphics(pigment,p,n,facing);
 	vec3 paint = mix(before,after,coverage);
 	float edge = 1.0-smoothstep(0.0,0.025,abs(along-front));
 	return mix(paint,vec3(1.0),edge*0.12);

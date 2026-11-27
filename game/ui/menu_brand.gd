@@ -2,7 +2,10 @@ class_name MenuBrand
 extends TextureRect
 ## Clean vector brand, filtered for the small header and larger loading panels.
 
-const LOGO = preload("res://assets/menu/logo.svg")
+static var LOGO: Texture2D:
+	get:
+		if LOGO == null: LOGO = load("res://assets/menu/logo.svg")
+		return LOGO
 var logo_scale: float = 1.0
 
 func _ready() -> void:

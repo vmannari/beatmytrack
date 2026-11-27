@@ -83,9 +83,6 @@ func _ready() -> void:
 	draft_graphics = preload("res://presentation/graphics_preferences.gd").preferences(records.settings)
 	draft_analytics = bool(records.settings.get("optional_analytics",false))
 	for key: String in GameSoundtrack.DEFAULTS: draft_audio[key] = GameSoundtrack.preference(records.settings, key)
-	if development_available:
-		ad_adapter = preload("res://platform/admob_test_ads.gd").new()
-		add_child(ad_adapter)
 	_build_sidebar()
 	_build_panel()
 	resized.connect(_responsive)
@@ -299,11 +296,11 @@ func _responsive() -> void:
 	compact_navigation.visible = compact
 	compact_navigation.vertical = narrow
 	content_footer.vertical = narrow
-	if rebuild and is_instance_valid(heading): _show_section(section)
+	if rebuild and is_instance_valid(heading) and not heading.text.is_empty(): _show_section(section)
 
 func _licences() -> void:
 	if is_instance_valid(licences_panel): return
-	licences_panel = preload("res://ui/licences_panel.gd").new()
+	licences_panel = load("res://ui/licences_panel.gd").new()
 	licences_panel.name = "LicencesPanel"
 	var column: Node = content_scroll.get_parent()
 	column.add_child(licences_panel)
@@ -364,6 +361,9 @@ func _keep_category_visible(id: String) -> void:
 	scroll.ensure_control_visible(categories[id].button)
 
 func _development() -> void:
+	if not is_instance_valid(ad_adapter):
+		ad_adapter = preload("res://platform/admob_test_ads.gd").new()
+		add_child(ad_adapter)
 	var row: BoxContainer = _row("DevelopmentAds", 18)
 	row.add_child(_copy("Show ads", "Show AdMob test ads for ad-backed resumes. Off keeps development resumes free."))
 	var toggle := CheckButton.new()
@@ -390,7 +390,7 @@ func _development() -> void:
 	body.add_child(_label("Google test ads only. Banked and daily free resumes are used first. These options are available in development builds.", 16, true))
 	if not preload("res://platform/admob_test_ads.gd").supported():
 		body.add_child(_label("Ad previews are available on Android with the AdMob development build.", 16, true))
-	var purchases := preload("res://ui/purchase_simulator_panel.gd").new()
+	var purchases: Control = load("res://ui/purchase_simulator_panel.gd").new()
 	purchases.client = purchase_client
 	body.add_child(purchases)
 	var console: Button = MenuStyle.button("Open backend console",func() -> void:

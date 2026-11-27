@@ -53,7 +53,7 @@ func enter(service: Node, backend: Node, label: String) -> void:
 	observed.clear()
 	watching = true
 	page._navigate_section("news")
-	check(page.section == "cars" and page.preview.visible,label+": current Garage remains until the entry read completes")
+	check(page.section == "news" and page._menu_motion != null and service.busy,label+": the paper enters while its edition is being read")
 	await frames(30)
 	check(not observed.has("stale-story") and not observed.has("example-published"),label+": no temporary edition is drawn")
 	await capture(label+"-pending")
@@ -139,7 +139,7 @@ func run() -> void:
 	service.refresh(true)
 	page._navigate_section("news")
 	await frames(4)
-	check(page.section == "cars","entry waits for an in-flight feed read even when the prior cache is recent")
+	check(page.section == "news" and page.tools.find_child("LeadStory",true,false) == null,"the paper opens during an in-flight read without exposing the previous edition")
 	backend.delay_reply = false
 	await settle()
 	check(page.section == "news","the in-flight fresh-cache read opens its returned edition")
@@ -163,7 +163,9 @@ func run() -> void:
 	page.show()
 	backend.delay_reply = false
 	await settle()
-	check(page.section == "cars","hiding and reopening cancels an unfinished newspaper entry")
+	check(page.section == "news" and page.tools.find_child("GarageNewsMenu",true,false)._selected_id == "actual-story","the same visible paper receives its edition after a hide and reopen")
+	page._show_section("cars")
+	await settle()
 	service._fetched_at = -60001
 	backend.delay_reply = true
 	page._navigate_section("news")
@@ -172,7 +174,9 @@ func run() -> void:
 	service.identity_changed()
 	backend.delay_reply = false
 	await settle()
-	check(page.section == "cars" and service.items.is_empty(),"account changes discard an old entry and its response")
+	check(page.section == "news" and service.items.is_empty() and page.tools.find_child("LeadStory",true,false) == null,"account changes discard an old account's edition without navigating")
+	page._show_section("cars")
+	await settle()
 	backend.signed = false
 	before = backend.calls.size()
 	page._navigate_section("news")

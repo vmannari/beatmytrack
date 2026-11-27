@@ -69,21 +69,8 @@ func _fit(compact: bool) -> void:
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var tabs: Control = app.root_ui.find_child("MenuNavigation",true,false)
 	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	refresh_selection()
 	for tab: Button in tabs.get_children():
-		var id: String = str(tab.name).trim_prefix("Tab_")
-		var selected: bool = id == app.screen or (id == "tracks" and app.screen in ["rivalry","daily","challenges","challenge_create"]) or (id == "create" and app.screen in ["biome","drafts"])
-		# Preserve the original MenuStyle.tab button treatment on every page.
-		var style: StyleBoxFlat = MenuStyle.box(Color.TRANSPARENT,16)
-		if selected:
-			style.bg_color = Color("29343be8")
-			style.border_color = Color("64737c80")
-			style.set_border_width_all(1)
-			style.border_width_bottom = 2
-			style.shadow_color = Color("00000035")
-			style.shadow_size = 3
-			style.shadow_offset = Vector2(0,2)
-		tab.add_theme_stylebox_override("normal",style)
-		tab.add_theme_color_override("font_color",MenuStyle.ACCENT if selected else MenuStyle.MUTED)
 		_size_button(tab)
 	var account: Button = app.account_button
 	account.custom_minimum_size = Vector2(174 if compact else 210,CONTROL_HEIGHT)
@@ -105,9 +92,38 @@ func _fit(compact: bool) -> void:
 	var picker: Control = account.get_node_or_null("MenuCarPicker")
 	if picker != null: picker.offset_right = 84 if compact else 100
 	var settings: Button = app.root_ui.find_child("MenuSettings",true,false)
-	settings.add_theme_stylebox_override("normal",MenuStyle.box(Color.TRANSPARENT))
 	settings.custom_minimum_size = Vector2(CONTROL_HEIGHT,CONTROL_HEIGHT)
 	_size_button(settings)
+
+func refresh_selection() -> void:
+	var tabs: Control = _nav.get_node("MenuNavigation")
+	for tab: Button in tabs.get_children():
+		var id: String = str(tab.name).trim_prefix("Tab_")
+		var selected: bool = id == app.screen or (id == "tracks" and app.screen in ["rivalry","daily","challenges","challenge_create"]) or (id == "create" and app.screen in ["biome","drafts"])
+		# Preserve the original MenuStyle.tab button treatment on every page.
+		var style: StyleBoxFlat = MenuStyle.box(Color.TRANSPARENT,16)
+		if selected:
+			style.bg_color = Color("29343be8")
+			style.border_color = Color("64737c80")
+			style.set_border_width_all(1)
+			style.border_width_bottom = 2
+			style.shadow_color = Color("00000035")
+			style.shadow_size = 3
+			style.shadow_offset = Vector2(0,2)
+		style.content_margin_top = BUTTON_PADDING_Y
+		style.content_margin_bottom = BUTTON_PADDING_Y
+		tab.add_theme_stylebox_override("normal",style)
+		tab.add_theme_color_override("font_color",MenuStyle.ACCENT if selected else MenuStyle.MUTED)
+	var profile: Button = _nav.get_node("MenuAccount")
+	if app.screen == "profile": profile.add_theme_color_override("font_color", MenuStyle.ACCENT)
+	else: profile.remove_theme_color_override("font_color")
+	var settings: Button = _nav.get_node("MenuSettings")
+	if app.screen == "settings": settings.add_theme_color_override("icon_normal_color", MenuStyle.ACCENT)
+	else: settings.remove_theme_color_override("icon_normal_color")
+	var gear_style := MenuStyle.box(Color(1, 1, 1, 0.07) if app.screen == "settings" else Color.TRANSPARENT)
+	gear_style.content_margin_top = BUTTON_PADDING_Y
+	gear_style.content_margin_bottom = BUTTON_PADDING_Y
+	settings.add_theme_stylebox_override("normal", gear_style)
 
 func _size_button(button: Button) -> void:
 	button.custom_minimum_size.y = CONTROL_HEIGHT

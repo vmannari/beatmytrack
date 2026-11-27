@@ -45,6 +45,14 @@ func run() -> void:
 	var watch_cover: Callable = func(node: Node) -> void:
 		if node.name == "FeatureLoadingScreen": garage_covers.count += 1
 	node_added.connect(watch_cover)
+	app._show_screen("tracks")
+	app.root_ui.find_child("Tab_garage",true,false).pressed.emit()
+	check(app.root_ui.find_child("GarageEntryIndicator",true,false) != null,"cold Garage input acknowledges the tab in the existing menu")
+	check(not app._feature_resources.has("res://core/features/garage.gd"),"cold Garage tab returns before compiling the controller")
+	app._show_screen("settings")
+	await frames(5)
+	check(app.screen == "settings" and not is_instance_valid(app._retained_garage),"a newer destination supersedes the pending Garage tap")
+	app._show_screen("tracks")
 	var began: int = Time.get_ticks_usec()
 	app._show_screen("garage")
 	observations.garage_entry_call_ms = (Time.get_ticks_usec()-began)/1000.0

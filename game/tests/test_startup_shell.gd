@@ -1,5 +1,5 @@
 extends SceneTree
-## Fresh-process proof: shell parsing and first menu leave optional features cold.
+## Menu presentation is prepared before input. Driving and editing remain lazy.
 var failures: int = 0
 var checks: int = 0
 func _initialize() -> void: run.call_deferred()
@@ -7,6 +7,7 @@ func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok: failures += 1; printerr("SHELL_FAIL ",label)
 func run() -> void:
+	OS.set_environment("BMT_API_URL","")
 	root.size = Vector2i(1280,720)
 	var before: int = Time.get_ticks_usec()
 	var scene: PackedScene = load("res://core/app.tscn")
@@ -32,7 +33,9 @@ func run() -> void:
 	root.push_input(tab,true)
 	check(app._feature_resources.is_empty(),"account keyboard navigation does not load the editor")
 	print("SHELL_LOADED_MODULES ",app._feature_resources.keys())
-	for path: String in ["res://core/game.tscn","res://core/features/race.gd","res://core/features/editor.gd","res://core/features/garage.gd","res://core/features/tracks.gd","res://core/features/rivalry.gd","res://core/features/challenges.gd","res://core/features/daily.gd","res://core/features/settings.gd","res://core/features/selected_track.gd","res://core/features/creator.gd","res://editor/editor_world.gd","res://editor/editor_canvas.gd","res://ui/garage_page.gd","res://ui/car_showroom.gd","res://vehicle/car_visual.gd"]:
+	for path: String in app.MENU_SCRIPTS:
+		check(ResourceLoader.has_cached(path),"navigation can use its compiled script "+path)
+	for path: String in ["res://core/game.tscn","res://core/features/race.gd","res://core/features/editor.gd","res://core/features/selected_track.gd","res://core/features/creator.gd","res://editor/editor_world.gd","res://editor/editor_canvas.gd"]:
 		var cached: bool = ResourceLoader.has_cached(path)
 		print("SHELL_CACHED ",path," ",cached)
 		check(not cached,"optional resource stays cold "+path)
@@ -40,8 +43,9 @@ func run() -> void:
 	if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
 	for _i: int in range(3): await process_frame
 	check(app._feature_resources.is_empty(),"idle account callbacks leave feature modules cold")
-	check(app._garage_preloader.studio == null and app._garage_preloader.picture_service == null,"idle account does not construct a native Garage")
-	check(app.editor_memory._policy == null,"optional native memory policy stays unloaded")
+	check(not is_instance_valid(app._retained_garage),"first menu leaves the Garage page unmounted")
+	if DisplayServer.get_name() == "headless":
+		check(app._garage_preloader.studio == null and app.editor_memory._policy == null,"headless startup skips native presentation")
 	print("SHELL_READY ",checks," checks ",failures," failures ",Time.get_ticks_usec()/1000.0," ms")
 	app.queue_free()
 	app = null

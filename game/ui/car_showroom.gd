@@ -23,6 +23,9 @@ var vehicle_id: String = "compact"
 var read_only: bool = false
 var preview_live_lighting: bool = false
 var cooperative_build: bool = false
+var build_allowed: Callable
+var _menu_departing: bool = false
+var _draw_pause_revision: int = 0
 var showroom_ready: bool = false
 var garage_mode: bool = false
 var simple_model: bool = true
@@ -120,7 +123,9 @@ func _ready() -> void:
 	car.cooperative_build = cooperative_build
 	if cooperative_build: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	world.add_child(car)
-	while not car.model_ready:
+	# Complete the cooperative model, then build the workshop only while its
+	# page is active. A departing Garage keeps its last rendered image.
+	while not car.model_ready or (build_allowed.is_valid() and not build_allowed.call()):
 		await get_tree().process_frame
 		if not is_inside_tree() or is_queued_for_deletion(): return
 	if garage_mode:
@@ -166,7 +171,9 @@ func _configure_car_shadows() -> void:
 	key.shadow_normal_bias = 8.0 if vehicle_id == "super_rally" else float(key.get_meta("default_car_shadow_normal_bias"))
 
 func refresh_thumbnail() -> void:
-	if not is_instance_valid(showroom_viewport): return
+	# Layout can resize a retained showroom several times while reparenting.
+	# Resizing the native target would clear the frame the slide is displaying.
+	if _menu_departing or not is_instance_valid(showroom_viewport): return
 	var screen: Transform2D = get_viewport().get_stretch_transform() * get_screen_transform()
 	var pixels := size * Vector2(screen.x.length(),screen.y.length())
 	var limit: float = minf(1.0,minf(2560.0/maxf(1.0,pixels.x),1440.0/maxf(1.0,pixels.y)))
@@ -244,6 +251,7 @@ func apply_customisation(value: Dictionary, animate_kit: bool = false) -> void:
 		weathering.reset()
 		car.graphics.restore_originals()
 		car.change_kit_parts(value)
+		preload("res://presentation/rally_finish.gd").apply_paint(car)
 		if reflections!=null: reflections.mark_stage(turntable)
 		weathering = VehicleWeathering.new()
 		weathering.configure(car,"pine",VehicleCatalog.config(vehicle_id))
@@ -346,7 +354,7 @@ func _reflection_visibility() -> void:
 	if not is_visible_in_tree(): finish_kit_transition()
 	if not is_visible_in_tree(): finish_paint_transition()
 	if read_only and not is_visible_in_tree(): finish_car_transition()
-	if reflections != null: reflections.set_visible(is_visible_in_tree())
+	if reflections != null: reflections.set_visible(is_visible_in_tree() and not _menu_departing)
 	invalidate_render()
 
 func set_trophy_view(active: bool) -> void:
@@ -652,6 +660,24 @@ func _wash_effect_changed() -> void:
 	if is_processing(): _render_dirty = true
 	else: invalidate_render()
 
+func set_menu_departing(value: bool) -> void:
+	if value == _menu_departing: return
+	_menu_departing = value
+	if value:
+		_draw_pause_revision += 1
+		_stop_draws()
+	elif showroom_ready:
+		if reflections != null: reflections.set_visible(is_visible_in_tree())
+		refresh_thumbnail()
+
+func _stop_draws() -> void:
+	_settle_draws=0
+	_reflection_settle_draws=0
+	if RenderingServer.frame_post_draw.is_connected(_finish_render): RenderingServer.frame_post_draw.disconnect(_finish_render)
+	if is_instance_valid(showroom_viewport): showroom_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	if reflections!=null:
+		for view: SubViewport in reflections.views: view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+
 func invalidate_render() -> void:
 	_render_dirty = true
 	_weather_visibility_state.clear()
@@ -659,6 +685,7 @@ func invalidate_render() -> void:
 	if is_inside_tree() and is_visible_in_tree() and is_instance_valid(camera): _request_render()
 
 func _request_render(reflection_changed: bool = true, room_animation: bool = false) -> void:
+	if _menu_departing: return
 	_submit_render(reflection_changed,room_animation)
 	# Match the existing podium's bounded radiance preparation. Native shadows,
 	# sky filtering and resized targets must finish before retaining this image.
@@ -749,7 +776,7 @@ func _record_animation_visible() -> bool:
 	return _record_visible
 
 func _process(delta: float) -> void:
-	if not is_visible_in_tree():
+	if _menu_departing or not is_visible_in_tree():
 		washing = false
 		return
 	var animated: bool = (camera_motion != null and camera_motion.is_running()) or (car_motion != null and car_motion.is_running()) or (paint_motion != null and paint_motion.is_running()) or (kit_motion != null and kit_motion.is_running())

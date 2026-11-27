@@ -46,31 +46,46 @@ function Test-HeaderPreviewSource([string]$Relative) {
     return $true
 }
 
+function Test-HeaderAppearanceSource([string]$Relative) {
+    # Narrow the preview source set for the saved icons' stationary car and
+    # fixed studio. Retain geometry, shaders, engine and import settings.
+    if ($Relative -match '^game/(assets/audio/|race/)' -or
+        ($Relative -match '^game/editor/' -and $Relative -ne 'game/editor/spatial_bounds.gd') -or
+        ($Relative -match '^game/track/' -and $Relative -notmatch '\.gdshader(inc)?$' -and
+            $Relative -ne 'game/track/prepared_world_cache.gd')) { return $false }
+    return $Relative -notin @(
+        'scripts/build_identity.ps1', 'scripts/garage_preview_identity.ps1',
+        'game/ui/header_car_appearance_cache.gd', 'game/ui/header_car_icons.gd',
+        'game/vehicle/surface_audio_model.gd', 'game/vehicle/tire_audio.gd',
+        'game/vehicle/vehicle_audio.gd', 'game/vehicle/vehicle_audio_model.gd'
+    )
+}
+
 function Get-ModularCarVehicles([string]$Relative) {
     return @(Get-PreparedAssetVehicles $Relative)
 }
 
+# TrackSession's resource graph also reaches cars and scenery. The cache keys
+# independently include actual compiled grid, route, kerb and metadata values.
+$script:CheckpointLayoutDependencies = @(
+    'godot-version.txt',
+    'game/race/track_session.gd', 'game/race/race_rules.gd',
+    'game/race/checkpoint_layout_cache.gd', 'game/race/checkpoint_layout_disk_cache.gd',
+    'game/race/checkpoint_layout_artifact.gd', 'game/race/spline_gate_corridor.gd',
+    'game/race/road_gate_coverage.gd', 'game/track/native_track.gd',
+    'game/track/playground_data.gd', 'game/track/road_kerbs.gd',
+    'game/track/creator_bridges.gd', 'game/track/road_edges.gd',
+    'game/track/visual_road_join.gd', 'game/editor/track_compiler.gd',
+    'game/editor/track_document.gd', 'game/editor/start_line.gd',
+    'game/editor/road_pieces.gd', 'game/editor/road_piece_catalog.gd',
+    'game/editor/road_sections.gd', 'game/editor/road_update.gd',
+    'game/editor/spline_road.gd', 'game/editor/spline_borders.gd',
+    'game/editor/surface_paint.gd', 'game/track/geometry_acceleration.gd'
+)
+
 function Get-CheckpointLayoutSources([string]$RepositoryRoot, [string[]]$Paths) {
-    # Reviewed numerical dependency manifest. TrackSession's complete resource
-    # graph also reaches cars/scenery through unrelated helper methods; hashing
-    # that graph would invalidate layouts for cosmetic changes. Actual compiled
-    # grid/route/kerb/metadata values are independently included in each cache key.
     $selected = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-    foreach ($relative in @(
-        'godot-version.txt',
-        'game/race/track_session.gd', 'game/race/race_rules.gd',
-        'game/race/checkpoint_layout_cache.gd', 'game/race/checkpoint_layout_disk_cache.gd',
-        'game/race/checkpoint_layout_artifact.gd', 'game/race/spline_gate_corridor.gd',
-        'game/race/road_gate_coverage.gd', 'game/track/native_track.gd',
-        'game/track/playground_data.gd', 'game/track/road_kerbs.gd',
-        'game/track/creator_bridges.gd', 'game/track/road_edges.gd',
-        'game/track/visual_road_join.gd', 'game/editor/track_compiler.gd',
-        'game/editor/track_document.gd', 'game/editor/start_line.gd',
-        'game/editor/road_pieces.gd', 'game/editor/road_piece_catalog.gd',
-        'game/editor/road_sections.gd', 'game/editor/road_update.gd',
-        'game/editor/spline_road.gd', 'game/editor/spline_borders.gd',
-        'game/editor/surface_paint.gd', 'game/track/geometry_acceleration.gd'
-    )) {
+    foreach ($relative in $script:CheckpointLayoutDependencies) {
         if (-not [System.IO.File]::Exists((Join-Path $RepositoryRoot $relative))) { throw "Missing checkpoint layout dependency: $relative" }
         [void]$selected.Add($relative)
     }
@@ -139,6 +154,7 @@ function Write-ClientBuildIdentity([string]$RepositoryRoot, [string]$OutputDirec
     $checkpointDigest = [System.Security.Cryptography.SHA256]::Create()
     $previewDigest = [System.Security.Cryptography.SHA256]::Create()
     $headerDigest = [System.Security.Cryptography.SHA256]::Create()
+    $appearanceDigest = [System.Security.Cryptography.SHA256]::Create()
     $vehicleDigests = [ordered]@{}
     foreach ($vehicle in @(Get-GaragePreviewVehicleIds)) { $vehicleDigests[$vehicle] = [System.Security.Cryptography.SHA256]::Create() }
     $modularDigests = [ordered]@{}
@@ -168,6 +184,9 @@ function Write-ClientBuildIdentity([string]$RepositoryRoot, [string]$OutputDirec
             if (Test-HeaderPreviewSource $relative) {
                 [void]$headerDigest.TransformBlock($record, 0, $record.Length, $record, 0)
                 $headerFileCount++
+                if (Test-HeaderAppearanceSource $relative) {
+                    [void]$appearanceDigest.TransformBlock($record, 0, $record.Length, $record, 0)
+                }
             }
             foreach ($vehicle in @(Get-GaragePreviewVehicles $relative)) {
                 [void]$vehicleDigests[$vehicle].TransformBlock($record, 0, $record.Length, $record, 0)
@@ -185,6 +204,8 @@ function Write-ClientBuildIdentity([string]$RepositoryRoot, [string]$OutputDirec
         $previewHash = ([BitConverter]::ToString($previewDigest.Hash)).Replace('-', '').ToLowerInvariant()
         [void]$headerDigest.TransformFinalBlock([byte[]]@(), 0, 0)
         $headerHash = ([BitConverter]::ToString($headerDigest.Hash)).Replace('-', '').ToLowerInvariant()
+        [void]$appearanceDigest.TransformFinalBlock([byte[]]@(), 0, 0)
+        $appearanceHash = ([BitConverter]::ToString($appearanceDigest.Hash)).Replace('-', '').ToLowerInvariant()
         $vehicleHashes = [ordered]@{}
         foreach ($vehicle in $vehicleDigests.Keys) {
             $vehicleDigest = $vehicleDigests[$vehicle]
@@ -198,7 +219,7 @@ function Write-ClientBuildIdentity([string]$RepositoryRoot, [string]$OutputDirec
             $modularHashes[$vehicle] = ([BitConverter]::ToString($modularDigest.Hash)).Replace('-', '').ToLowerInvariant()
         }
     } finally {
-        $digest.Dispose(); $previewDigest.Dispose(); $headerDigest.Dispose(); $checkpointDigest.Dispose()
+        $digest.Dispose(); $previewDigest.Dispose(); $headerDigest.Dispose(); $appearanceDigest.Dispose(); $checkpointDigest.Dispose()
         foreach ($vehicleDigest in $vehicleDigests.Values) { $vehicleDigest.Dispose() }
         foreach ($modularDigest in $modularDigests.Values) { $modularDigest.Dispose() }
     }
@@ -207,11 +228,12 @@ function Write-ClientBuildIdentity([string]$RepositoryRoot, [string]$OutputDirec
     $modularHashText = ConvertTo-Json -InputObject $modularHashes -Compress
     $raceWorldHash = Get-RaceWorldSourceHash $RepositoryRoot
     if ($sourceHash -notmatch '^[0-9a-f]{64}$' -or $checkpointHash -notmatch '^[0-9a-f]{64}$' -or
-        $previewHash -notmatch '^[0-9a-f]{64}$' -or $headerHash -notmatch '^[0-9a-f]{64}$' -or
+        $previewHash -notmatch '^[0-9a-f]{64}$' -or $headerHash -notmatch '^[0-9a-f]{64}$' -or $appearanceHash -notmatch '^[0-9a-f]{64}$' -or
         -not $vehicleHashes.Count -or -not $modularHashes.Count) {
         throw 'Client build inputs did not produce a complete identity.'
     }
     $identityText = "extends RefCounted`n# Generated by scripts/dev.ps1. Never recompute during gameplay.`nconst ID: String = `"$identifier`"`nconst SOURCE_SHA256: String = `"$sourceHash`"`nconst RACE_WORLD_SOURCE_SHA256: String = `"$raceWorldHash`"`nconst CHECKPOINT_LAYOUT_SHA256: String = `"$checkpointHash`"`nconst GARAGE_PREVIEW_SHA256: String = `"$previewHash`"`nconst GARAGE_PREVIEW_VEHICLE_SHA256: Dictionary = $vehicleHashText`nconst MODULAR_CAR_SHA256: Dictionary = $modularHashText`nconst HEADER_PREVIEW_SHA256: String = `"$headerHash`"`n"
+    $identityText += "const HEADER_APPEARANCE_SHA256: String = `"$appearanceHash`"`n"
     $identityPath = Join-Path $DestinationRoot 'game/core/build_identity.gd'
     [System.IO.Directory]::CreateDirectory((Split-Path -Parent $identityPath)) | Out-Null
     $nextProject = [regex]::Replace($projectText, '(?m)^config/version="[^"]*"\r?$', ('config/version="' + $identifier + '"'))
@@ -225,7 +247,7 @@ function Write-ClientBuildIdentity([string]$RepositoryRoot, [string]$OutputDirec
     }
     if ($OutputDirectory) {
         [System.IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
-        $receipt = @{ build_id = $identifier; source_sha256 = $sourceHash; source_files = $fileCount; race_world_source_sha256 = $raceWorldHash; checkpoint_layout_sha256 = $checkpointHash; checkpoint_layout_sources = @($checkpointSources | Sort-Object); garage_preview_sha256 = $previewHash; garage_preview_files = $previewFileCount; garage_preview_vehicle_sha256 = $vehicleHashes; modular_car_sha256 = $modularHashes; header_preview_sha256 = $headerHash; header_preview_files = $headerFileCount }
+        $receipt = @{ build_id = $identifier; source_sha256 = $sourceHash; source_files = $fileCount; race_world_source_sha256 = $raceWorldHash; checkpoint_layout_sha256 = $checkpointHash; checkpoint_layout_sources = @($checkpointSources | Sort-Object); garage_preview_sha256 = $previewHash; garage_preview_files = $previewFileCount; garage_preview_vehicle_sha256 = $vehicleHashes; modular_car_sha256 = $modularHashes; header_preview_sha256 = $headerHash; header_preview_files = $headerFileCount; header_appearance_sha256 = $appearanceHash }
         [System.IO.File]::WriteAllText((Join-Path $OutputDirectory 'client-build-identity.json'), ($receipt | ConvertTo-Json) + "`n", $encoding)
     }
     return $identifier

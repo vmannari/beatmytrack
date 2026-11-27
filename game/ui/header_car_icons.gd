@@ -1,6 +1,7 @@
 extends RefCounted
 ## Header widgets only display textures. Equipped appearances are cached by App.
 const Build = preload("res://core/build_identity.gd")
+# Bump when changing the cache's pixel postprocessing or file format.
 const VERSION: String = "shared-car-picture-512-v1"
 const CUSTOM_LIMIT: int = 14
 const SIZE := Vector2i(512,288)
@@ -29,8 +30,7 @@ static func ready(vehicle: String, records: LocalRecords) -> bool:
 	return records != null and (stock_appearance(vehicle,records) or customized.has(appearance_key(vehicle,records)))
 
 static func appearance_key(vehicle: String, records: LocalRecords) -> String:
-	# Old or manually opened projects may not have regenerated build metadata.
-	# Fall back to the full source identity rather than risking stale pictures.
+	# Old or manually opened projects may still use the broader preview identity.
 	if _visual_revision.is_empty():
 		var script: Script = Build
 		_visual_revision = _source_revision(script)
@@ -40,8 +40,10 @@ static func appearance_key(vehicle: String, records: LocalRecords) -> String:
 static func _source_revision(script: Script) -> String:
 	var constants: Dictionary = script.get_script_constant_map()
 	var fallback: String = str(constants.get("ID",Build.ID))
-	var revision: String = str(constants.get("HEADER_PREVIEW_SHA256",fallback))
-	return revision if revision.length() == 64 and revision.is_valid_hex_number() else fallback
+	for field: String in ["HEADER_APPEARANCE_SHA256","HEADER_PREVIEW_SHA256"]:
+		var revision: String = str(constants.get(field,""))
+		if revision.length() == 64 and revision.is_valid_hex_number(): return revision
+	return fallback
 
 static func publish(key: String, pixels: Image) -> void:
 	if pixels == null or pixels.get_size() != SIZE: return

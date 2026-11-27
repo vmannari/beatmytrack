@@ -3,6 +3,8 @@ extends Node
 ## Timings are observations only; never change canonical ticks, inputs or pause.
 const FIELDS: Array[String] = ["physics_total", "process_total", "sim", "rules", "ai", "present", "particles", "trails", "telemetry", "weather", "car", "props", "camera", "hud", "audio", "contact", "music", "water", "history", "weathering", "condition"]
 const THRESHOLD_US: int = 100000
+const DRIVING_SPIKE_US: int = 50000
+const DRIVING_SPIKE_RATIO: int = 3
 const HISTORY_FRAMES: int = 64
 const AFTER_FRAMES: int = 16
 const MAX_EVENTS: int = 8
@@ -19,7 +21,7 @@ var _latest: Dictionary = {}
 var latest: Dictionary:
 	get: return _latest if detailed or _compact_count == 0 else _compact_row((_compact_cursor + HISTORY_FRAMES - 1) % HISTORY_FRAMES)
 	set(value): _latest = value
-const COMPACT_FIELDS: int = 8
+const COMPACT_FIELDS: int = 9
 var _compact: PackedInt64Array = PackedInt64Array()
 var _compact_cursor: int = 0
 var _compact_count: int = 0
@@ -30,6 +32,7 @@ var observer_total_us: int = 0
 var observed_frames: int = 0
 var _previous: PackedInt64Array = PackedInt64Array()
 var _last_usec: int = 0
+var _previous_frame_us: int = 0
 var _started_usec: int = 0
 var _idle_start_usec: int = 0
 var _draw_start_usec: int = 0
@@ -80,6 +83,8 @@ func _ready() -> void:
 	header = {"schema": 1, "engine": Engine.get_version_info().string, "os": OS.get_name(), "os_version": OS.get_version(), "model": OS.get_model_name(), "renderer": RenderingServer.get_current_rendering_method(), "adapter": RenderingServer.get_video_adapter_name(), "debug_build": OS.is_debug_build(), "track_id": track.identity if track != null else "playground", "track_hash": track.content_hash if track != null else "", "biome": str(track.metadata.get("theme", "pine")) if track != null else "pine", "car": str(game.get("vehicle_id")), "practice": bool(game.get("editor_test")) or bool(game.get("attempt_practice")), "physics": VehicleSimulation.PHYSICS_VERSION, "rules": RaceRules.KEY, "track_kit": preload("res://track/track_visual_identity.gd").VERSION, "threshold_ms": THRESHOLD_US / 1000, "history_frames": HISTORY_FRAMES, "stage_note": "Nested timings overlap; engine monitors may be delayed/debug-only; draw_boundary_ms is wall time between render signals, not GPU time. Previous draw and current callbacks share one interval."}
 	if detailed: _collect_render_items(game.get_node_or_null("World"))
 	header.detail = "full" if detailed else "compact"
+	header.driving_spike_ms = DRIVING_SPIKE_US / 1000
+	header.driving_spike_ratio = DRIVING_SPIKE_RATIO
 	header.render_items = _render_descriptors
 	header.render_items_truncated = _render_truncated
 	header.schema = 2
@@ -103,8 +108,11 @@ func _process(_delta: float) -> void:
 	var now: int = Time.get_ticks_usec()
 	var frame_us: int = now - _last_usec if _last_usec > 0 else 0
 	var blocked: bool = not _foreground or bool(game.get("paused")) or game.get("finish_sim") != null
+	var spike: bool = frame_us >= DRIVING_SPIKE_US and _previous_frame_us > 0 and frame_us >= _previous_frame_us * DRIVING_SPIKE_RATIO and game.sim.state.tick > 0
+	var hitch: bool = (frame_us >= THRESHOLD_US or spike) and _last_usec > 0 and not blocked and not _was_blocked
+	_previous_frame_us = frame_us
 	if not detailed:
-		_observe_compact(now,frame_us,blocked)
+		_observe_compact(now,frame_us,blocked,hitch)
 		_was_blocked = blocked
 		_last_usec = now
 		if _revision > _saved_revision and now >= _next_write_usec: flush_async()
@@ -121,6 +129,11 @@ func _process(_delta: float) -> void:
 	var condition: VehicleWeathering = game.get("car_weathering")
 	var row: Dictionary = {"wall_ms": (now - _started_usec) / 1000.0, "frame_ms": frame_us / 1000.0, "tick": simulation.state.tick, "race_ms": simulation.state.tick * 1000.0 / VehicleSimulation.TICK_RATE, "countdown_ticks": int(game.get("countdown_ticks")), "callbacks_ms": (now - _idle_start_usec) / 1000.0 if _idle_start_usec > 0 else 0.0, "between_callbacks_ms": max(0, _idle_start_usec - _last_usec) / 1000.0 if _last_usec > 0 else 0.0, "stages_ms": sections, "draw_boundary_ms": _draw_us / 1000.0 if _draw_count != _last_draw_count else -1.0, "blocked": blocked, "speed_mps": simulation.state.velocity.length(), "route_index": simulation.state.route_index, "elevated": simulation.state.track_elevated, "weathering_installed": condition.installed, "condition_save_count": int(game.get("condition_save_count")), "rewind_entries": game.get("rewind_history").entries.size(), "proof_frames": game.get("online_frames").size()}
 	_last_draw_count = _draw_count
+	row.completed_laps = game.track_session.completed_laps
+	# Distinguish time waiting after the previous draw (including physics)
+	# from work submitted before it. A headless or skipped draw has no interval.
+	if row.draw_boundary_ms >= 0.0 and _draw_start_usec >= _last_usec:
+		row.draw_end_to_idle_ms = max(0, _idle_start_usec - (_draw_start_usec + _draw_us)) / 1000.0
 	row.background = _background_context()
 	row.weathering_prepared = bool(game.get("weathering_prepared"))
 	row.bridge_preparation = {"drawn": bool(game.get("bridge_prepared")), "meshes": int(game.get("bridge_preparation_meshes")), "shared_draw_ms": float(game.get("bridge_preparation_ms"))}
@@ -147,7 +160,7 @@ func _process(_delta: float) -> void:
 	var storm: Node = game.get("storm_weather")
 	if storm != null: row.effects.storm_strikes = storm.get("strikes")
 	row.engine_monitors = {"process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, "physics_tick_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, "memory_bytes": Performance.get_monitor(Performance.MEMORY_STATIC), "resources": Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT), "draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "pipeline_canvas": Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS), "pipeline_mesh": Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH), "pipeline_surface": Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE), "pipeline_draw": Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW), "pipeline_specialization": Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION)}
-	observe(row, frame_us >= THRESHOLD_US and _last_usec > 0 and not blocked and not _was_blocked)
+	observe(row, hitch)
 	_was_blocked = blocked
 	_last_usec = now
 	if _revision > _saved_revision and now >= _next_write_usec: flush_async()
@@ -158,10 +171,9 @@ func _process(_delta: float) -> void:
 # only for a hitch/its after-window, or an explicit inspector read of latest.
 func _compact_row(index: int) -> Dictionary:
 	var offset: int = index * COMPACT_FIELDS
-	return {"wall_ms":_compact[offset]/1000.0,"frame_ms":_compact[offset+1]/1000.0,"tick":_compact[offset+2],"countdown_ticks":_compact[offset+3],"callbacks_ms":_compact[offset+4]/1000.0,"draw_boundary_ms":_compact[offset+5]/1000.0,"blocked":bool(_compact[offset+6]),"proof_frames":_compact[offset+7]}
+	return {"wall_ms":_compact[offset]/1000.0,"frame_ms":_compact[offset+1]/1000.0,"tick":_compact[offset+2],"countdown_ticks":_compact[offset+3],"callbacks_ms":_compact[offset+4]/1000.0,"draw_boundary_ms":_compact[offset+5]/1000.0,"blocked":bool(_compact[offset+6]),"proof_frames":_compact[offset+7],"completed_laps":_compact[offset+8]}
 
-func _observe_compact(now: int, frame_us: int, blocked: bool) -> void:
-	var hitch: bool = frame_us >= THRESHOLD_US and _last_usec > 0 and not blocked and not _was_blocked
+func _observe_compact(now: int, frame_us: int, blocked: bool, hitch: bool) -> void:
 	var pending: bool = false
 	for event: Dictionary in events:
 		if event.after.size() < AFTER_FRAMES: pending = true; break
@@ -178,6 +190,7 @@ func _observe_compact(now: int, frame_us: int, blocked: bool) -> void:
 	_compact[offset+5] = _draw_us if _draw_count != _last_draw_count else -1000
 	_compact[offset+6] = int(blocked)
 	_compact[offset+7] = game.online_frames.size()
+	_compact[offset+8] = game.track_session.completed_laps
 	_last_draw_count = _draw_count
 	if hitch or pending: observe(_compact_row(_compact_cursor),hitch)
 	_compact_cursor = (_compact_cursor+1)%HISTORY_FRAMES
@@ -325,7 +338,18 @@ func observe(row: Dictionary, hitch: bool) -> void:
 	if history.size() > HISTORY_FRAMES: history.pop_front()
 
 func snapshot() -> Dictionary:
-	var captured: Array[Dictionary] = events.duplicate(true)
+	return _format_snapshot(_capture_for_writer())
+
+func _capture_for_writer() -> Dictionary:
+	# Published frame dictionaries and before-lists never change. Only the
+	# live event list and each after-list can grow while this revision writes.
+	var captured: Array[Dictionary] = []
+	for event: Dictionary in events:
+		captured.append({"frame":event.frame, "before":event.before, "after":event.after.duplicate()})
+	return {"header":header.duplicate(true), "events":captured, "dropped_events":dropped_events}
+
+static func _format_snapshot(capture: Dictionary) -> Dictionary:
+	var captured: Array[Dictionary] = capture.events.duplicate(true)
 	var contexts: Array[Dictionary] = []
 	var context_ids: Dictionary = {}
 	var dropped_contexts: int = 0
@@ -344,15 +368,15 @@ func snapshot() -> Dictionary:
 				contexts.append(context)
 			row.render_context_id = int(context_ids.get(key, -1))
 			if row.render_context_id < 0: dropped_contexts += 1
-	return {"header": header.duplicate(true), "events": captured, "dropped_events": dropped_events, "render_contexts": contexts, "dropped_render_contexts": dropped_contexts}
+	return {"header": capture.header, "events": captured, "dropped_events": capture.dropped_events, "render_contexts": contexts, "dropped_render_contexts": dropped_contexts}
 
 func flush_async() -> void:
 	if not persist_enabled or _thread != null or _revision <= _saved_revision: return
 	_writing_revision = _revision
 	# Detached immutable data only; worker never accesses scene objects.
-	var payload: Dictionary = snapshot()
+	var capture: Dictionary = _capture_for_writer()
 	_thread = Thread.new()
-	var error: Error = _thread.start(_write_snapshot.bind(log_path, payload), Thread.PRIORITY_LOW)
+	var error: Error = _thread.start(_write_capture.bind(log_path, capture), Thread.PRIORITY_LOW)
 	if error != OK:
 		_thread = null
 		_next_write_usec = Time.get_ticks_usec() + 5000000
@@ -365,6 +389,9 @@ func _reap_writer() -> void:
 	if result == OK: _saved_revision = _writing_revision
 	else: push_warning("Race hitch log write failed: " + error_string(result))
 	_next_write_usec = Time.get_ticks_usec() + (1000000 if result == OK else 5000000)
+
+static func _write_capture(path: String, capture: Dictionary) -> Error:
+	return _write_snapshot(path, _format_snapshot(capture))
 
 static func _write_snapshot(path: String, payload: Dictionary) -> Error:
 	var folder: String = path.get_base_dir()

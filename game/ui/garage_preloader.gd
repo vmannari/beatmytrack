@@ -7,6 +7,7 @@ const PICTURE_SCRIPT: String = "res://ui/garage_shared_pictures.gd"
 const Assets = preload("res://ui/garage_studio_assets.gd")
 const IDLE_MENUS: Array[String] = ["account","tracks","rivalry","challenges","settings","profile","biome","store"]
 const MAX_PENDING: int=4
+const STARTUP_STALL_MS := 15000
 const GarageState = preload("res://core/garage_state.gd")
 const RaceState = preload("res://core/race_state.gd")
 const NavigationState = preload("res://core/navigation_state.gd")
@@ -26,7 +27,6 @@ var pressure_requested: Callable
 var motion_running: Callable
 var identity_busy: Callable
 var studio: Control
-var _entry_script: Script
 var _menu_inset := Vector2(36,100)
 var idle_ms: int=250
 var last_input: int=0
@@ -41,6 +41,7 @@ var _failed: Dictionary={}
 var _next_audit: int=0
 var _tree_ref: WeakRef
 var _menu_drawn: bool=false
+var preparing_initial: bool=false
 var picture_service: Node
 var picture_records: LocalRecords
 var _pictures_dirty: bool=true
@@ -55,6 +56,60 @@ func _ready() -> void:
 
 func _menu_presented() -> void:
 	_menu_drawn=true
+
+func prepare_initial_studio() -> void:
+	# Prepare the camera and reflection pipelines during sign-in or restoration.
+	# Keep the same view for the first Garage visit.
+	if DisplayServer.get_name()=="headless" or navigation.screen not in ["account","restoring"]: return
+	var owner := records
+	var profile: String = profile_scope.call()
+	var vehicle := VehicleCatalog.selected
+	var input_time := last_input
+	var last_progress := Time.get_ticks_msec()
+	var previous: Array = []
+	var unchanged_frames := 0
+	var loading_car: Node3D
+	var original_budget := 0
+	preparing_initial=true
+	while is_inside_tree() and not is_queued_for_deletion():
+		if records!=owner or profile_scope.call()!=profile or VehicleCatalog.selected!=vehicle or navigation.screen not in ["account","restoring"]: break
+		if evicted or not foreground or not foreground_allowed.call() or not background_allowed.call() or pressure_requested.call(): break
+		if input_time!=last_input or not _touches.is_empty() or Input.is_anything_pressed(): break
+		request_entry_assets()
+		if not _failed.is_empty(): break
+		_prepare_studio()
+		if is_instance_valid(studio) and is_instance_valid(studio.car) and loading_car != studio.car:
+			# The restoring screen can spend a full frame building the car.
+			loading_car = studio.car
+			original_budget = loading_car.build_budget_us
+			loading_car.build_budget_us = 16000
+		if is_instance_valid(studio) and studio.prepared: break
+		var progress := _initial_progress()
+		if progress != previous:
+			previous = progress
+			last_progress = Time.get_ticks_msec()
+			unchanged_frames = 0
+		else:
+			unchanged_frames += 1
+			# One expensive GPU draw or another startup script can occupy an
+			# entire frame. Stop only after repeated polls without progress.
+			if unchanged_frames >= 30 and Time.get_ticks_msec()-last_progress >= STARTUP_STALL_MS: break
+		await get_tree().process_frame
+	if is_instance_valid(loading_car): loading_car.build_budget_us = original_budget
+	preparing_initial=false
+	pause_studio_warmup()
+
+func _initial_progress() -> Array:
+	var progress := [_menu_drawn,_resources.size(),_pending.size()]
+	for path: String in _pending:
+		var value: Array = []
+		ResourceLoader.load_threaded_get_status(path,value)
+		progress.append(value.front() if not value.is_empty() else 0.0)
+	if is_instance_valid(studio):
+		progress.append_array([studio.showroom_ready,studio._warm_setup_ready,studio.warm_draws])
+		if is_instance_valid(studio.car):
+			progress.append_array([studio.car.model_yields,studio.car.model_ready])
+	return progress
 
 func _spec() -> Dictionary:
 	var id: String=VehicleCatalog.selected
@@ -140,6 +195,9 @@ func _process(_delta: float) -> void:
 		# Poll remaining owned reads, then sleep until navigation wakes us.
 		set_process(not _pending.is_empty())
 		return
+	if motion_running.call():
+		pause_studio_warmup()
+		return
 	# Worker reads can overlap header work and the wait before compiling native
 	# presentation code. They use public scene paths without constructing a view.
 	if navigation.screen in IDLE_MENUS and not identity_busy.call() and presentation_idle(0):
@@ -149,7 +207,7 @@ func _process(_delta: float) -> void:
 		# A save can queue a header while an optional carousel render is active.
 		# Retire that render before granting the header its exclusive opportunity.
 		if is_instance_valid(picture_service) and picture_service.renderer!=null: picture_service.suspend_previews()
-		if is_instance_valid(studio): _discard_studio()
+		if is_instance_valid(studio) and not studio.prepared: _discard_studio()
 		return
 	if not _picture_script_ready(): return
 	if _pictures_dirty or picture_records!=records: _sync_pictures()
@@ -162,6 +220,9 @@ func _process(_delta: float) -> void:
 		_reset()
 		set_process(not _pending.is_empty())
 		return
+	_prepare_studio()
+
+func _prepare_studio() -> void:
 	if not _allowed(false): return
 	if studio==null:
 		for path: String in _wanted:
@@ -178,15 +239,13 @@ func _process(_delta: float) -> void:
 		studio.record_settings={"music_record":records.settings.get("music_record",preload("res://soundtrack/record_library.gd").DEFAULT_ID)}
 		studio.achievement_service=achievements
 		studio.permitted=_allowed
+		studio.can_begin_studio=_allowed.bind(false)
 		studio.position=Vector2(-16384,-16384)
 		studio.size=_studio_size()
 		add_child(studio)
 	else:
 		studio.fit_for_window(_studio_size())
 	if studio.showroom_ready and not studio.warming and not studio.prepared: studio.warm()
-	if _entry_script == null and (studio.warming or studio.prepared) and _allowed():
-		# Compile while the native targets settle. The tap creates the controller.
-		_entry_script = load("res://core/features/garage.gd")
 
 func request_entry_assets() -> void:
 	if evicted or not foreground or not foreground_allowed.call() or pressure_requested.call() or not background_allowed.call(): return
@@ -204,7 +263,9 @@ func request_entry_assets() -> void:
 	for path: String in _wanted:
 		if _pending.size()>=MAX_PENDING: break
 		if _resources.has(path) or _pending.has(path) or _failed.has(path): continue
-		if not ResourceLoader.exists(path): continue
+		if not ResourceLoader.exists(path):
+			_failed[path]=true
+			continue
 		# The headless mesh RID allocator must finish reading before construction.
 		if DisplayServer.get_name()=="headless": _resources[path]=load(path)
 		elif ResourceLoader.load_threaded_request(path)==OK: _pending.append(path)
@@ -223,17 +284,19 @@ func _studio_size() -> Vector2:
 
 func _allowed(for_render: bool=true) -> bool:
 	if evicted or not foreground or not is_inside_tree() or is_queued_for_deletion() or _pin.is_empty(): return false
-	if not is_inside_tree() or not startup_ready.call() or not background_allowed.call(): return false
+	if (not preparing_initial and not startup_ready.call()) or not background_allowed.call(): return false
 	if records!=_pin.records or profile_scope.call()!=_pin.profile or VehicleCatalog.selected!=_pin.vehicle: return false
-	if is_instance_valid(race_state.game) or is_instance_valid(garage_state.page) or identity_busy.call(): return false
-	if navigation.screen not in IDLE_MENUS: return false
+	# Restoring has already selected the owner. A guest bootstrap may still
+	# be checking the service. The pin above rejects an actual owner change.
+	if is_instance_valid(race_state.game) or is_instance_valid(garage_state.page) or (not preparing_initial and identity_busy.call()): return false
+	if navigation.screen not in IDLE_MENUS and not (preparing_initial and navigation.screen=="restoring"): return false
 	if motion_running.call(): return false
 	if pressure_requested.call() or not _touches.is_empty() or Input.is_anything_pressed(): return false
 	var focus: Control=get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit: return false
 	# Decode/build ahead of an early Garage click; expensive first draws still
 	# wait for the full deliberate-input idle window after the menu is visible.
-	return _menu_drawn and Time.get_ticks_msec()-last_input>=(idle_ms if for_render else mini(idle_ms,150))
+	return _menu_drawn and (preparing_initial or Time.get_ticks_msec()-last_input>=(idle_ms if for_render else mini(idle_ms,150)))
 
 func presentation_idle(quiet_ms: int = -1) -> bool:
 	if not foreground or not _menu_drawn or not _touches.is_empty() or Input.is_anything_pressed(): return false
@@ -251,7 +314,7 @@ func take() -> Control:
 	studio.fit_for_window(_studio_size())
 	var result: Control=studio
 	studio=null
-	_entry_script=null
+	if motion_running.call(): result.set_menu_departing(true)
 	result.adopt()
 	remove_child(result)
 	_resources.clear()
@@ -276,7 +339,6 @@ func _discard_studio() -> void:
 		remove_child(studio)
 		studio.queue_free()
 	studio=null
-	_entry_script=null
 
 func _reset(retain_assets_for_entry: bool=false) -> void:
 	_discard_studio()
@@ -324,7 +386,12 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and not event.canceled: _touches[event.index]=true
 		else: _touches.erase(event.index)
 	var active: bool=event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventKey or event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value)>0.2) or (event is InputEventMouseMotion and event.button_mask!=0)
-	if active: last_input=Time.get_ticks_msec()
+	if active:
+		last_input=Time.get_ticks_msec()
+		pause_studio_warmup()
+
+func pause_studio_warmup() -> void:
+	if is_instance_valid(studio): studio.pause_warmup()
 
 func _release_preview_touch(index: int) -> void:
 	if _touches.has(index):

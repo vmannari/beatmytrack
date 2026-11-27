@@ -45,6 +45,11 @@ var _presented_locale: String = ""
 var _driver_views: Dictionary = {}
 var _driver_rows: VBoxContainer
 var _track_views: Array[Dictionary] = []
+var _podium_cars: Array[Control] = []
+var _podium_count: int = 0
+var stage_podium: bool = false
+var use_menu_car: bool = false
+var _filling_championship: bool = false
 var content_builds: int = 0
 const WINTER_ART: Texture2D = preload("res://assets/menu/rivalry_winter_v1.png")
 const STANDINGS_GUTTER: int = 12
@@ -54,11 +59,94 @@ const TrackAccent = preload("res://ui/rivalry_track_accents.gd")
 const LoadingVisual = preload("res://ui/rivalry_loading_visual.gd")
 const PodiumCar = preload("res://ui/rivalry_simple_car.gd")
 
+class PreparedPodiumCar extends PodiumCar:
+	func _create_car() -> CarVisual:
+		return PodiumModel.new()
+
+class PreparationView extends PodiumCar:
+	func _create_car() -> CarVisual:
+		var spec := PreparationCar.new()
+		spec.build_budget_us = 16000
+		spec.vehicle_id = vehicle_id
+		spec.customisation = VehicleCustomisation.defaults()
+		if PodiumModel.snapshot(spec).is_empty(): return spec
+		spec.free()
+		return PodiumModel.new()
+
+class PreparationCar extends CarVisual:
+	func _restore_modular_model() -> bool:
+		if not super._restore_modular_model(): return false
+		# Match CarVisual's fallback capture point, before driver graphics.
+		preload("res://vehicle/prepared_car_cache.gd").remember(self)
+		return true
+
+class PodiumModel extends CarVisual:
+	const Cache = preload("res://vehicle/prepared_car_cache.gd")
+
+	static func snapshot(spec: CarVisual) -> Dictionary:
+		var key := Cache.key_for(spec)
+		for entry: Dictionary in Cache.entries:
+			if entry.key == key: return entry
+		return {}
+
+	func _restore_modular_model() -> bool:
+		# The fixed rest pose was built from the current sources in this process.
+		# Bind the surfaces and lamps used by the static podium. The ordinary
+		# CarVisual path applies the driver's paint, decals and body transform.
+		var entry := snapshot(self)
+		if not entry.is_empty():
+			var copies := {"mutable":Cache._mutable_roles(entry),"snapshots":entry.material_snapshots}
+			var holder := Cache._instantiate(entry,copies)
+			for child: Node in holder.get_children():
+				holder.remove_child(child)
+				Cache._isolate(child,copies)
+				add_child(child)
+			holder.free()
+			body = get_node(entry.body)
+			for path: NodePath in entry.brake_lights: brake_lights.append(get_node(path))
+			brake_material = Cache._material(entry.brake_material,copies)
+			accent_roof = Cache._material(entry.accent_roof,copies)
+			for slot: String in entry.paint_materials:
+				paint_materials[slot] = Cache._material(entry.paint_materials[slot],copies)
+			for variant: Dictionary in entry.paint_variants:
+				var declaration := variant.duplicate()
+				declaration.material = Cache._material(variant.material,copies)
+				paint_variants.append(declaration)
+			return true
+		return super._restore_modular_model()
+
 class TrackProfile extends LapRouteView:
 	func _draw() -> void:
 		if fitted.size() < 2: return
 		draw_polyline(fitted,Color("071b29e8"),5.0,true)
 		draw_polyline(fitted,Color("f0ede0"),2.0,true)
+
+static func prepare_menu_car(parent: Node, vehicle: String, allowed: Callable = Callable()) -> void:
+	# A source checkout may have newer car geometry than its disk templates.
+	# Prepare one authoritative stock pose while the initial menu is loading.
+	# The bounded rest-pose cache can then fit each driver's own materials.
+	if allowed.is_valid() and not allowed.call(): return
+	var preview := PreparationView.new()
+	preview.vehicle_id = vehicle
+	preview.customisation = VehicleCustomisation.defaults()
+	# Draw the actual podium finish, camera and transparent MSAA target once,
+	# including when the CPU model is already in memory.
+	preview.position = Vector2(-1024,-1024)
+	preview.size = Vector2(220,88)
+	parent.add_child(preview)
+	var last_progress: int = Time.get_ticks_msec()
+	var last_step: int = -1
+	while not preview.presentation_ready:
+		await parent.get_tree().process_frame
+		if not is_instance_valid(preview) or not preview.is_inside_tree(): return
+		if parent.is_queued_for_deletion() or (allowed.is_valid() and not allowed.call()): break
+		var step: int = preview.car.model_yields if preview.car != null else 0
+		if preview.car != null and preview.car.model_ready: step += 1
+		if step != last_step:
+			last_step = step
+			last_progress = Time.get_ticks_msec()
+		elif Time.get_ticks_msec()-last_progress >= 3000: break
+	preview.queue_free()
 
 func _ready() -> void:
 	name = "WeeklyRivalryPage"
@@ -89,7 +177,7 @@ func refresh_presentation() -> bool:
 	var locale_changed: bool = _presented_locale != TranslationServer.get_locale()
 	var rebuilt: bool = key != _presented_key or locale_changed
 	if rebuilt:
-		if not locale_changed and section=="overview" and not model.completed and not model.tracks.is_empty() and _score_topology()==_presented_topology:
+		if not _filling_championship and not locale_changed and section=="overview" and not model.completed and not model.tracks.is_empty() and _score_topology()==_presented_topology:
 			_update_scores()
 			_presented_key = key
 			_update_status()
@@ -106,6 +194,8 @@ func refresh_presentation() -> bool:
 		track_rows.clear()
 		_track_views.clear()
 		_driver_views.clear()
+		_podium_cars.clear()
+		_podium_count = 0
 		detail_route = null
 		_build_content()
 		_presented_key = key
@@ -123,10 +213,10 @@ func _restore_focus(target: WeakRef) -> void:
 	if control != null and control.is_visible_in_tree() and control.can_process(): control.grab_focus()
 
 func ready_for_display() -> bool:
-	if not standings_ready: return false
+	if not standings_ready or _filling_championship: return false
 	if signed_in and error.is_empty() and model.tracks.is_empty() and (busy or model.received_msec == 0): return false
-	for car: Node in find_children("*","",true,false):
-		if car.get_script() != PodiumCar: continue
+	if _podium_cars.size() != _podium_count: return false
+	for car: Control in _podium_cars:
 		if not car.presentation_ready: return false
 	return true
 
@@ -211,6 +301,7 @@ func _update_status() -> void:
 
 func _build_content() -> void:
 	content_builds += 1
+	_filling_championship = false
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(row)
@@ -554,7 +645,20 @@ func _empty(parent: Control) -> void:
 func _overview(parent: Control) -> void:
 	_championship(parent,false)
 
+static func _continue_menu_build(tree: SceneTree, control: Control) -> bool:
+	# Park unfinished standings with the page. A later visit resumes the same
+	# controls, and rebuilding or releasing the page discards the old batch.
+	await tree.process_frame
+	while is_instance_valid(control) and control.is_inside_tree() and not control.is_queued_for_deletion():
+		if control.is_visible_in_tree(): return true
+		await control.visibility_changed
+		# Visibility propagates through the tree with children locked. Resume
+		# on a frame when the resumed build can add and replace controls.
+		await tree.process_frame
+	return false
+
 func _championship(parent: Control, finale: bool) -> void:
+	_filling_championship = true
 	selected = clampi(selected,0,model.tracks.size()-1)
 	parent.add_theme_constant_override("separation",14)
 	var field := VBoxContainer.new()
@@ -563,7 +667,8 @@ func _championship(parent: Control, finale: bool) -> void:
 	field.add_theme_constant_override("separation",12)
 	parent.add_child(field)
 	_podium(field)
-	_driver_table(field,"FINAL STANDINGS" if finale else "STANDINGS")
+	await _driver_table(field,"FINAL STANDINGS" if finale else "STANDINGS")
+	if not is_instance_valid(field) or not field.is_inside_tree(): return
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 1.13
@@ -571,7 +676,12 @@ func _championship(parent: Control, finale: bool) -> void:
 	parent.add_child(right)
 	var tracks: VBoxContainer = _track_card(right,finale)
 	track_rows.clear()
-	for index: int in range(model.tracks.size()): _track_row(tracks,index)
+	var slice_start: int = Time.get_ticks_usec()
+	for index: int in range(model.tracks.size()):
+		_track_row(tracks,index)
+		if stage_podium and Time.get_ticks_usec()-slice_start >= 4000:
+			if not await _continue_menu_build(get_tree(),tracks): return
+			slice_start = Time.get_ticks_usec()
 	if finale and not model.empty_completed_week():
 		var actions := HBoxContainer.new()
 		actions.name = "RivalryFinaleActions"
@@ -589,6 +699,7 @@ func _championship(parent: Control, finale: bool) -> void:
 		next.disabled = busy
 	_update_track_header()
 	_select_track(selected)
+	_filling_championship = false
 
 func _track_card(parent: Control, finale: bool = false) -> VBoxContainer:
 	var tracks: VBoxContainer = _card(parent,"",12)
@@ -716,6 +827,7 @@ func _driver_table(parent: Control, title: String) -> void:
 	var own_panel: Control
 	var standings: Array[Dictionary] = model.standing()
 	var leader_points: int = int(standings[0].points)
+	var slice_start: int = Time.get_ticks_usec()
 	for driver: Dictionary in standings:
 		var panel := PanelContainer.new()
 		panel.name = "Driver_"+str(driver.id)
@@ -753,12 +865,16 @@ func _driver_table(parent: Control, title: String) -> void:
 		gap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_driver_views[str(driver.id)] = {"panel":panel,"badge":badge,"rank":place,"points":points,"gap":gap,"state":var_to_bytes([driver,leader_points])}
 		if own: own_panel = panel
+		if stage_podium and Time.get_ticks_usec()-slice_start >= 4000:
+			if not await _continue_menu_build(get_tree(),rows): return
+			slice_start = Time.get_ticks_usec()
 	if standings_scroll_offset >= 0:
 		# Seed the real range before its first draw, rather than painting at zero
 		# and restoring the remembered rows a few frames later.
 		scroll.get_v_scroll_bar().max_value = rows.get_combined_minimum_size().y
 		scroll.scroll_vertical = standings_scroll_offset
 	if own_panel != null: _reveal_player.call_deferred(scroll,own_panel)
+	else: standings_ready = true
 
 func _reveal_player(scroll: Variant, player: Variant) -> void:
 	# One-shot callbacks disconnect when a refresh removes this page.
@@ -866,6 +982,7 @@ func _podium_footer_style(style: StyleBoxFlat, color: Color) -> StyleBoxFlat:
 	return footer
 
 func _podium(parent: Control) -> void:
+	var slots: Array[Dictionary] = []
 	var podium := HBoxContainer.new()
 	podium.name = "RivalryPodium"
 	podium.custom_minimum_size.y = 194
@@ -919,22 +1036,21 @@ func _podium(parent: Control) -> void:
 		header_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		header_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(header_space)
-		var car: Control = PodiumCar.new()
-		car.name = "RivalryPodiumCar_"+str(position+1)
-		car.vehicle_id = model.vehicle_id
-		car.livery = VehicleLivery.defaults(model.vehicle_id)
-		car.fit_to_frame = true
+		var paint: Dictionary = VehicleLivery.defaults(model.vehicle_id)
+		var parts: Dictionary = {}
 		var appearance: Variant = driver.get("appearance",{})
 		if appearance is Dictionary and appearance.get("vehicle_id") == model.vehicle_id:
-			if VehicleLivery.valid(appearance.get("livery")): car.livery = VehicleLivery.normalize(appearance.livery,model.vehicle_id)
+			if VehicleLivery.valid(appearance.get("livery")): paint = VehicleLivery.normalize(appearance.livery,model.vehicle_id)
 			if VehicleCustomisation.valid(appearance.get("customisation")):
-				car.customisation = appearance.customisation.duplicate(true)
-				car.customisation.version = VehicleCustomisation.VERSION
+				parts = appearance.customisation.duplicate(true)
+				parts.version = VehicleCustomisation.VERSION
 		if driver.id == WeeklyRivalry.SELF:
-			if VehicleLivery.valid(finale_livery): car.livery = finale_livery.duplicate(true)
-			if VehicleCustomisation.valid(finale_customisation): car.customisation = finale_customisation.duplicate(true)
-		car.custom_minimum_size.y = 88
-		card.add_child(car)
+			if VehicleLivery.valid(finale_livery): paint = finale_livery.duplicate(true)
+			if VehicleCustomisation.valid(finale_customisation): parts = finale_customisation.duplicate(true)
+		var slot := Control.new()
+		slot.custom_minimum_size.y = 88
+		card.add_child(slot)
+		slots.append({"slot":slot,"name":"RivalryPodiumCar_"+str(position+1),"paint":paint,"parts":parts})
 		var footer := PanelContainer.new()
 		footer.name = "RivalryPodiumFooter_"+str(position+1)
 		footer.custom_minimum_size.y = 56
@@ -970,6 +1086,63 @@ func _podium(parent: Control) -> void:
 		var unit: Label = _copy(score,"PTS",11,MenuStyle.MUTED)
 		unit.autowrap_mode = TextServer.AUTOWRAP_OFF
 		unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_podium_count = slots.size()
+	if stage_podium:
+		_prepare_podium(get_tree(),weakref(self),slots,model.vehicle_id)
+	else:
+		for item: Dictionary in slots: _add_podium_car(item,model.vehicle_id)
+
+func _add_podium_car(item: Dictionary, vehicle: String) -> void:
+	var car: Control = PreparedPodiumCar.new() if stage_podium or use_menu_car else PodiumCar.new()
+	car.name = item.name
+	car.vehicle_id = vehicle
+	car.livery = item.paint
+	car.customisation = item.parts
+	car.custom_minimum_size.y = 88
+	_podium_cars.append(car)
+	item.slot.replace_by(car)
+	item.slot.free()
+
+static func _prepare_podium(tree: SceneTree, owner_ref: WeakRef, slots: Array[Dictionary], vehicle: String) -> void:
+	# CarVisual restores the same packed base for several drivers. Hold the
+	# decoded resources through assembly and spread native node creation out.
+	var paths: Array[String] = []
+	var spec := CarVisual.new()
+	spec.vehicle_id = vehicle
+	for item: Dictionary in slots:
+		spec.customisation = item.parts if VehicleCustomisation.valid(item.parts,vehicle) else VehicleCustomisation.defaults()
+		spec.editable_kits = false
+		if not PodiumModel.snapshot(spec).is_empty(): continue
+		spec.editable_kits = spec.customisation != VehicleCustomisation.defaults()
+		var base_path: String = preload("res://vehicle/modular_car_base.gd").path_for(spec)
+		if base_path not in paths: paths.append(base_path)
+		if spec.editable_kits:
+			for category: String in VehicleCustomisation.CATEGORIES:
+				var option: String = item.parts[category]
+				if option == "stock": continue
+				var path: String = preload("res://vehicle/modular_car_kits.gd").path_for(spec,category,option)
+				if path not in paths: paths.append(path)
+	spec.free()
+	var pending: Array[String] = []
+	var resources: Array[Resource] = []
+	for path: String in paths:
+		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path,"PackedScene") == OK:
+			pending.append(path)
+	# Drain every submitted request even if this page is replaced mid-load.
+	while not pending.is_empty():
+		await tree.process_frame
+		for i: int in range(pending.size()-1,-1,-1):
+			var path: String = pending[i]
+			var status: int = ResourceLoader.load_threaded_get_status(path)
+			if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS: continue
+			if status in [ResourceLoader.THREAD_LOAD_LOADED,ResourceLoader.THREAD_LOAD_FAILED]:
+				resources.append(ResourceLoader.load_threaded_get(path))
+			pending.remove_at(i)
+	for item: Dictionary in slots:
+		if not is_instance_valid(item.slot) or not await _continue_menu_build(tree,item.slot): return
+		var page: WeeklyRivalryPage = owner_ref.get_ref()
+		if page == null: return
+		page._add_podium_car(item,vehicle)
 
 func _track_time(gap: Dictionary) -> String:
 	if not model.completed and gap.get("pending_ms") != null: return MenuStyle.time_text(int(gap.pending_ms)/1000.0)

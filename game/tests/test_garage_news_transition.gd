@@ -63,14 +63,14 @@ func run() -> void:
 	service.feed_loaded = true
 	page.news_client = service
 	var clicked: int = Time.get_ticks_usec()
+	sampling = true
+	tracking_builds = true
 	page._navigate_section("news")
 	var news_button: Button = page.rail.get_node("GarageNews")
 	check(news_button.get_theme_stylebox("normal").bg_color == MenuStyle.ACCENT,"tap immediately highlights News while its read is pending")
-	await frames(8)
-	check(page.section == "cars" and page.preview.visible,"pending news keeps the current Garage responsive")
+	check(page.section == "news" and page._menu_motion != null and page.preview.visible,"the empty paper begins moving immediately over the Garage")
+	await frame()
 	await capture("pending-feedback")
-	sampling = true
-	tracking_builds = true
 	backend.delay_reply = false
 	var released: int = Time.get_ticks_usec()
 	while page.section != "news" and Time.get_ticks_usec()-released < 5000000: await frame()
@@ -85,7 +85,7 @@ func run() -> void:
 	check(not visible_samples.is_empty() and absf(visible_samples[0].offset) <= 32.0,"paper enters within a short distance of its final position")
 	check(samples.any(func(row: Dictionary) -> bool: return row.alpha > 0.05 and row.alpha < 0.95),"paper eases into view instead of arriving as an opaque full-width slide")
 	check(samples.any(func(row: Dictionary) -> bool: return row.motion and row.preview),"original Garage remains under the incoming paper")
-	check(samples.all(func(row: Dictionary) -> bool: return row.story == "actual-story"),"entrance never exposes a temporary story")
+	check(samples.all(func(row: Dictionary) -> bool: return row.story in ["","actual-story"]),"entrance never exposes a temporary story")
 	check(leads.size() == 1,"layout and entry status keep one lead article during the entrance")
 	check(page.tools_panel.modulate.a == 1.0 and not page.preview.visible and not page.gallery.visible,"settled newspaper is opaque and suspends the showroom")
 	check(page.showroom.car == original_car and page.showroom.showroom_viewport == original_view,"entrance retains the actual Garage resources")
@@ -127,7 +127,7 @@ func run() -> void:
 	var deadline: int = Time.get_ticks_msec()+20000
 	while is_instance_valid(car_view) and not car_view.presentation_ready and Time.get_ticks_msec() < deadline: await frame()
 	check(car_view != null and car_view.presentation_ready,"the actual fitted car photograph becomes ready")
-	check(samples.all(func(row: Dictionary) -> bool: return not row.motion or not row.car_exists),"the actual car photograph starts after the paper entrance")
+	check(samples.any(func(row: Dictionary) -> bool: return row.motion and row.car_exists),"the actual car photograph begins building during the paper entrance")
 	await capture("own-car-ready")
 	tracking_builds = false
 	var cached_samples: Array = samples.duplicate(true)

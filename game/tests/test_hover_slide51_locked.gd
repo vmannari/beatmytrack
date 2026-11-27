@@ -26,8 +26,9 @@ func run() -> void:
 		expected.erase(field)
 	check(actual == expected, "Production Hover matches the entire selected Slide 5.1 configuration")
 	check(current.version == "hovercraft-5" and current.profile_name == "Hovercraft", "Production has its own canonical identity")
-	check(PRESETS.names("hovercraft").is_empty(), "Hover no longer has experiments")
+	check(PRESETS.names("hovercraft") == ["Refined handling"], "Hover offers one comparison tune")
 	for index: int in range(-1, 7):
+		if index == 0: continue
 		check(PRESETS.config("hovercraft", index).snapshot() == current.snapshot(), "Stale preset index cannot alter Hover: %d" % index)
 	for speed: float in [0.0, 10.0, 15.0, 22.0, 36.0]:
 		for steer: float in [-1.0, -0.7, 0.0, 0.7, 1.0]:

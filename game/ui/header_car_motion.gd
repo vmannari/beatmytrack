@@ -1,9 +1,8 @@
 extends Node
 ## Animate the native menu; shared 2D pictures handle its brief exit.
-const OPEN_SECONDS: float = 0.22
+const OPEN_SECONDS: float = 0.10
 const CLOSE_SECONDS: float = 0.15
 var popup: PopupMenu
-var tint: CanvasModulate
 var tween: Tween
 var exit_layer: CanvasLayer
 var exit_image: Control
@@ -12,8 +11,6 @@ var progress: float = 1.0
 
 func _ready() -> void:
 	name = "HeaderCarMotion"
-	tint = CanvasModulate.new()
-	popup.add_child(tint)
 	popup.about_to_popup.connect(_opening)
 	popup.popup_hide.connect(_closing)
 	get_parent().visibility_changed.connect(_owner_visibility_changed)
@@ -32,7 +29,6 @@ func _apply_open(value: float) -> void:
 	progress = value
 	var scale := Vector2(lerpf(0.985,1.0,value),lerpf(0.96,1.0,value))
 	popup.canvas_transform = Transform2D(Vector2(scale.x,0),Vector2(0,scale.y),Vector2(popup.size.x*(1.0-scale.x)*0.5,-10.0*(1.0-value)))
-	tint.color = Color(1,1,1,value)
 
 func _open_finished() -> void:
 	tween = null
@@ -116,7 +112,6 @@ func _reset() -> void:
 	exit_image = null
 	has_frame = false
 	if is_instance_valid(popup): popup.canvas_transform = Transform2D.IDENTITY
-	if is_instance_valid(tint): tint.color = Color.WHITE
 	progress = 1.0
 
 func _owner_visibility_changed() -> void:
@@ -126,4 +121,3 @@ func _owner_visibility_changed() -> void:
 
 func _exit_tree() -> void:
 	_reset()
-	if is_instance_valid(tint): tint.queue_free()

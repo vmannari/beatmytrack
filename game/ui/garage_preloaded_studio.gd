@@ -8,6 +8,7 @@ var warming: bool=false
 var warm_draws: int=0
 var max_draw_ms: float=0.0
 var _warm_setup_ready: bool=false
+var _warm_interrupted: bool=false
 var _prepared_window_size: Vector2i
 var _prepared_target_size: Vector2i
 var _selection_framing = preload("res://ui/garage_selection_camera.gd").new()
@@ -51,6 +52,7 @@ func _allowed() -> bool:
 func warm() -> void:
 	if warming or prepared or not _warm_setup_ready or not _allowed(): return
 	warming=true
+	_warm_interrupted=false
 	var graphics: Script = preload("res://rendering/graphics_preparation.gd")
 	var ticket: Dictionary = graphics.begin_capture(camera.get_parent(),showroom_viewport,camera)
 	# Settle the complete starting view and both reflections at their real size.
@@ -65,7 +67,7 @@ func warm() -> void:
 		warm_draws += 1
 		if DisplayServer.get_name() == "headless": await get_tree().process_frame
 		else: await RenderingServer.frame_post_draw
-		if not _allowed() or dimensions != showroom_viewport.size or window_size != get_window().size: break
+		if _warm_interrupted or not _allowed() or dimensions != showroom_viewport.size or window_size != get_window().size: break
 		max_draw_ms=maxf(max_draw_ms,(Time.get_ticks_usec()-began)/1000.0)
 		if frame + 1 == draws:
 			graphics.finish_capture(ticket,camera.get_parent(),showroom_viewport,camera)
@@ -75,9 +77,15 @@ func warm() -> void:
 	warming=false
 	if not adopted: _stop_draws()
 
+func pause_warmup() -> void:
+	if warming and not _warm_interrupted:
+		_warm_interrupted=true
+		_stop_draws()
+
 func adopt() -> void:
 	adopted=true
 	permitted=Callable()
+	can_begin_studio=Callable()
 	achievement_service=null
 	customisation_orbit=Callable()
 	_selection_framing=null
@@ -87,11 +95,3 @@ func adopt() -> void:
 	else:
 		studio_prepared.connect(func() -> void: prepared=true,CONNECT_ONE_SHOT)
 		_start_opening()
-
-func _stop_draws() -> void:
-	_settle_draws=0
-	_reflection_settle_draws=0
-	if RenderingServer.frame_post_draw.is_connected(_finish_render): RenderingServer.frame_post_draw.disconnect(_finish_render)
-	if is_instance_valid(showroom_viewport): showroom_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
-	if reflections!=null:
-		for view: SubViewport in reflections.views: view.render_target_update_mode=SubViewport.UPDATE_DISABLED

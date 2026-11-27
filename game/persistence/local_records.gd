@@ -23,7 +23,7 @@ static var _writers: Array[LocalRecords] = []
 static var _writer_tree: SceneTree
 
 
-func _init(file_path: String = "user://local_records.json") -> void:
+func _init(file_path: String = preload("res://persistence/profile_paths.gd").RECORDS) -> void:
 	path = file_path
 
 

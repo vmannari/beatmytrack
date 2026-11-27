@@ -55,7 +55,7 @@ func run() -> void:
 	var client := make_client()
 	client.session_path = folder.path_join("session.cfg")
 	client._save_session()
-	var first: Dictionary = await client.delete_account()
+	var first: Dictionary = await client.delete_account("fixture-deletion-purpose-grant")
 	check(not first.ok and client.signed_in(),"lost response preserves deletion recovery")
 	var sent: Dictionary = client.sent[-1]
 	var original_id: String = str(sent.body.request_id)
@@ -64,7 +64,7 @@ func run() -> void:
 	var recovered := make_client(); recovered.session_path = client.session_path; recovered.lose_response = false
 	var result: Dictionary = await recovered.restore_session()
 	check(result.ok and result.get("account_removed") == true and not recovered.signed_in(),"restart confirms the existing deletion without renewing credentials")
-	check(recovered.sent.size() == 1 and recovered.sent[0].body.request_id == original_id and recovered.sent[0].headers == sent.headers,"restart reuses exact request ID and credential")
+	check(recovered.sent.size() == 1 and recovered.sent[0].body.request_id == original_id and recovered.sent[0].body.deletion_grant == "fixture-deletion-purpose-grant" and recovered.sent[0].headers == sent.headers,"restart reuses exact request ID and credential")
 	check(not FileAccess.file_exists(client.session_path) and FileAccess.file_exists(client.session_path+".signed_out"),"confirmed deletion leaves a durable sign-out fence")
 	check(not Client.valid_response("/privacy/account-deletion",HTTPClient.METHOD_POST,{"status":"requested"}),"malformed success cannot trigger local deletion")
 	var expiring := make_client(); expiring.session_path = folder.path_join("expired.cfg"); expiring._save_session(); expiring.expire_access = true; expiring.lose_response = false

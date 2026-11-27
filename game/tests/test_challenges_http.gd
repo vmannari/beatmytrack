@@ -65,6 +65,7 @@ func run() -> void:
 		check(prior_status.get("status") == "verified","a real recorded faster PB is verified before the slower source race")
 		app._clear_challenge_game()
 		app._create_challenge_dialog(str(metadata.version_id),"compact")
+		while app._menu_page_build: await process_frame
 		var best_form: ChallengeCreate = app.root_ui.find_child("ChallengeCreate",true,false)
 		best_form._advance()
 		best_form._select_track(metadata)
@@ -81,6 +82,7 @@ func run() -> void:
 		app._open_challenges()
 		while app.challenges.busy: await process_frame
 		app._create_challenge_dialog(str(metadata.version_id),"compact")
+		while app._menu_page_build: await process_frame
 		var draft: ChallengeCreate = app.root_ui.find_child("ChallengeCreate",true,false)
 		draft._advance()
 		draft._select_track(metadata)
@@ -213,6 +215,7 @@ func run() -> void:
 	check(app.challenges.selected.code != code and app.challenges.selected.creator_id == app.online.client.player.id,"winner creates a reverse invitation from their own verified run")
 	check(int(app.challenges.selected.target_ticks) == int(fixture.time_ticks),"rematch target equals the recipient's canonically verified time")
 	app._create_challenge_dialog(str(metadata.version_id),"compact")
+	while app._menu_page_build: await process_frame
 	var group_form: ChallengeCreate = app.root_ui.find_child("ChallengeCreate",true,false)
 	group_form._choose_format("group")
 	group_form._advance()
@@ -240,6 +243,7 @@ func run() -> void:
 	for popup: Node in app.root_ui.get_children():
 		if popup is AcceptDialog: popup.queue_free()
 	app._create_challenge_dialog(str(metadata.version_id),"compact")
+	while app._menu_page_build: await process_frame
 	group_form = app.root_ui.find_child("ChallengeCreate",true,false)
 	group_form._choose_format("group")
 	group_form._advance()

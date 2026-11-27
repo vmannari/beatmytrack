@@ -75,10 +75,10 @@ static func ring(parent: Node3D, at: Vector3, inner: float, outer: float, materi
 	node.rotation.x = PI*0.5
 	return node
 
-static func lathe(parent: Node3D, at: Vector3, profile: Array[Vector2], material: Material) -> MeshInstance3D:
+static func lathe(parent: Node3D, at: Vector3, profile: Array[Vector2], material: Material, sides: int = 0) -> MeshInstance3D:
 	var radius: float = 0.0
 	for point: Vector2 in profile: radius = maxf(radius, absf(point.x))
-	var sides: int = lathe_sides(radius)
+	if sides == 0: sides = lathe_sides(radius)
 	var key: PackedByteArray = var_to_bytes([profile,sides])
 	if not meshes.has(key):
 		var tool := SurfaceTool.new()

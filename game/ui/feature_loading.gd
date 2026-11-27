@@ -7,7 +7,9 @@ func _ready() -> void:
 	var surface := PanelContainer.new()
 	surface.name = "FeatureLoadingScreen"
 	surface.theme = MenuStyle.theme()
-	surface.add_theme_stylebox_override("panel",MenuStyle.box(MenuStyle.INK,0))
+	var background := MenuStyle.box(MenuStyle.INK,0)
+	background.set_corner_radius_all(0)
+	surface.add_theme_stylebox_override("panel",background)
 	add_child(surface)
 	MenuStyle.fill(surface)
 	var center := CenterContainer.new()

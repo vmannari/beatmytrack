@@ -14,6 +14,7 @@ class FakeClient extends Node:
 	var delay_put: bool = false
 	var delay_get: bool = false
 	var lost: bool = false
+	var gets: int = 0
 	var puts: int = 0
 	var reject: Dictionary = {}
 	var contract: String = "first"
@@ -24,6 +25,7 @@ class FakeClient extends Node:
 		if not auth or not available: return {"ok":false,"status":503,"data":{}}
 		var result: Dictionary
 		if method == HTTPClient.METHOD_GET:
+			gets += 1
 			result = {"ok":true,"status":200,"data":{"appearances":saved.duplicate(true)}}
 			while delay_get: await get_tree().process_frame
 		else:
@@ -89,8 +91,15 @@ func run() -> void:
 	var writes: int = fake.puts
 	await sb.refresh()
 	check(fake.puts == writes,"clean fresh device never uploads defaults")
+	var reads: int = fake.gets
+	for poll: int in range(10):
+		await sb.refresh_if_stale(300000)
+	check(fake.gets == reads,"Rivalry reuses a recently reconciled clean garage")
+	await sb.refresh_if_stale(0)
+	check(fake.gets == reads+1,"an expired freshness window rechecks the server")
 	edit(b,"forklift","123456")
-	await sb.refresh()
+	await sb.refresh_if_stale(300000)
+	check(fake.gets == reads+2 and fake.saved.forklift.livery.colors.body == "123456","a local edit bypasses Rivalry freshness and completes reconciliation")
 	await sa.refresh()
 	check(State.car(a.settings,"forklift").livery.colors.body == "123456","running first device downloads edits")
 	# Independent cars are retained when both devices edit offline.

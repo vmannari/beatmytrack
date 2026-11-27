@@ -92,12 +92,17 @@ func run() -> void:
 	app._preview_creation_biome("winter")
 	var create: Button = app.content.find_child("CreateTrack",true,false)
 	create.pressed.emit()
+	# A cold editor first presents its existing feature-loading cover.
+	deadline = Time.get_ticks_msec() + 15000
+	while is_instance_valid(app._feature_loading) and Time.get_ticks_msec() < deadline:
+		await process_frame
 	check(app.screen == "create" and app.document.theme == "winter","retained Create action opens the latest biome")
 	app._preview_creation_biome("desert")
 	check(app.document.theme == "winter","biome cannot change after entering editor")
 	deadline = Time.get_ticks_msec()+15000
-	while (app.editor_preview_thread != null or app.canvas.preparing) and Time.get_ticks_msec()<deadline: await process_frame
-	check(not app.canvas.preparing,"selected editor finishes preparing")
+	while is_instance_valid(app.canvas) and (app.editor_preview_thread != null or app.canvas.preparing) and Time.get_ticks_msec()<deadline: await process_frame
+	check(is_instance_valid(app.canvas) and not app.canvas.preparing,"selected editor finishes preparing")
+	await check_create_after_loading(app)
 	app.queue_free()
 	await process_frame
 	GameSoundtrack.instance().queue_free()
@@ -110,6 +115,43 @@ func run() -> void:
 		var file := FileAccess.open(output.path_join("results.json"),FileAccess.WRITE)
 		file.store_string(JSON.stringify(result,"\t"))
 	quit(1 if failures else 0)
+
+func check_create_after_loading(app: Node) -> void:
+	var draft: Dictionary = TrackDocument.create_blank()
+	draft.id = TrackLibrary.unique_id()
+	draft.name = "Previous track"
+	draft.pieces = [RoadPieces.create("straight",Vector2.ZERO)]
+	check(app.library.save_document(draft) == OK,"save a draft with an authored road")
+	var stored: Dictionary = app.library.load_document(draft.id)
+	app._show_screen("drafts")
+	var browser: Node = app.content.find_child("DraftBrowser",true,false)
+	check(await preload("res://tests/draft_scan_wait.gd").ready(self,browser),"draft browser finishes scanning")
+	var edit: Button = browser.find_child("ContinueEditing",true,false)
+	check(edit != null,"draft browser offers Continue Editing")
+	if edit == null: return
+	edit.pressed.emit()
+	check(app.screen == "create" and app.document.id == draft.id and not app.document.pieces.is_empty(),"Continue Editing opens the saved road")
+	(app.root_ui.find_child("CloseEditor",true,false) as Button).pressed.emit()
+	browser = app.content.find_child("DraftBrowser",true,false)
+	check(app.screen == "drafts" and browser != null,"closing the saved track returns to the draft browser")
+	if browser == null: return
+	browser.back_requested.emit()
+	check(app.screen == "biome","Back returns to the biome picker")
+	if app.screen != "biome": return
+	var deadline: int = Time.get_ticks_msec()+5000
+	var create: Button = app.content.find_child("CreateTrack",true,false)
+	while create == null and Time.get_ticks_msec() < deadline:
+		await process_frame
+		create = app.content.find_child("CreateTrack",true,false)
+	check(create != null,"the returned picker has a Create Track button")
+	if create == null: return
+	(app.content.find_child("Biome_desert",true,false) as Button).pressed.emit()
+	create.pressed.emit()
+	check(app.screen == "create" and app.document.theme == "desert","Create Track opens the chosen biome")
+	check(app.document.id != draft.id and app.document.name == TrackDocument.create_blank().name,"Create Track assigns a new identity and default name")
+	check(app.document.pieces.is_empty() and app.document.layout.is_empty(),"Create Track starts without the previous road")
+	check(app.editor_saved_snapshot.is_empty() and app.history.is_empty() and app.redo_history.is_empty(),"Create Track starts without previous save or edit history")
+	check(app.library.load_document(draft.id) == stored,"the previous draft remains saved with its original biome and road")
 
 func tap(button: Button) -> void:
 	var point: Vector2 = button.get_global_rect().get_center()

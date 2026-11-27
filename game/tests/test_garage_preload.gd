@@ -56,6 +56,7 @@ func finish(app: Node) -> void:
 	print("GARAGE_PRELOAD ",checks," checks, ",failures," failures ",JSON.stringify(timings))
 	quit(1 if failures else 0)
 func run() -> void:
+	OS.set_environment("BMT_API_URL","")
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="): output=arg.trim_prefix("--output=")
 	output=ProjectSettings.globalize_path(output)
@@ -76,7 +77,14 @@ func run() -> void:
 	if loader==null:
 		await finish(app)
 		return
-	check(loader.studio==null,"startup does not await native construction or first draws")
+	if DisplayServer.get_name()=="headless":
+		check(loader.studio==null,"headless startup skips native studio preparation")
+	elif loader.foreground:
+		check(is_instance_valid(loader.studio) and loader.studio.prepared,"foreground startup prepares the selected car and both reflection targets")
+		if is_instance_valid(loader.studio) and is_instance_valid(loader.studio.car):
+			var ordinary_car := CarVisual.new()
+			check(loader.studio.car.build_budget_us == ordinary_car.build_budget_us,"prepared car returns to its normal menu build budget")
+			ordinary_car.free()
 	loader.foreground=true # Offscreen native test window represents an active app.
 	if DisplayServer.get_name()=="headless": loader.idle_ms=40
 	var music: GameSoundtrack=GameSoundtrack.instance()
@@ -94,7 +102,7 @@ func run() -> void:
 	app._garage_appearance_changed()
 	app._show_screen("tracks")
 	var deadline: int=Time.get_ticks_msec()+120000
-	while (loader.studio==null or not loader.studio.showroom_ready) and Time.get_ticks_msec()<deadline: await process_frame
+	while (loader.studio==null or not loader.studio.showroom_ready or loader.studio.livery!=paint) and Time.get_ticks_msec()<deadline: await process_frame
 	check(loader.studio!=null and loader.studio.showroom_ready,"selected native car is built offscreen after menu idle")
 	if loader.studio==null:
 		await finish(app)

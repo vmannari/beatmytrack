@@ -13,6 +13,11 @@ func frames(count: int=4) -> void:
 	for index: int in range(count): await process_frame
 func allowed() -> bool:
 	return permission.allowed and (permission.limit<0 or studio.warm_draws<permission.limit)
+func targets_paused() -> bool:
+	if studio.showroom_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED: return false
+	for view: SubViewport in studio.reflections.views:
+		if view.render_target_update_mode != SubViewport.UPDATE_DISABLED: return false
+	return true
 func stopped() -> void:
 	var deadline: int=Time.get_ticks_msec()+120000
 	while studio.warming and Time.get_ticks_msec()<deadline: await process_frame
@@ -43,7 +48,14 @@ func run() -> void:
 	studio.warm()
 	await frames(3)
 	check(studio.warm_draws==before and not studio.warming,"permission loss prevents explicit warming")
-	permission.allowed=true;permission.limit=studio.warm_draws+2
+	permission.allowed=true
+	studio.warm()
+	studio.pause_warmup()
+	check(targets_paused(),"navigation cancels an already armed optional draw on all three targets")
+	await stopped()
+	check(not studio.prepared,"a retracted draw cannot mark the live image ready")
+	before=studio.warm_draws
+	permission.limit=studio.warm_draws+2
 	studio.warm();studio.warm()
 	await stopped()
 	check(studio.warm_draws==before+2,"one explicit invocation submits exactly two frames before its gate closes")
@@ -64,7 +76,22 @@ func run() -> void:
 	var geometry: Dictionary = {}
 	for node: GeometryInstance3D in studio.camera.get_parent().find_children("*","GeometryInstance3D",true,false):
 		geometry[node] = [node.visible,node.extra_cull_margin]
+	var prepared_size: Vector2i=studio.showroom_viewport.size
+	var prepared_image: Image
+	if DisplayServer.get_name()!="headless": prepared_image=studio.showroom_viewport.get_texture().get_image()
+	studio.set_menu_departing(true)
 	studio.adopt()
+	var destination:=Control.new()
+	root.add_child(destination)
+	studio.reparent(destination,false)
+	studio.size+=Vector2(32,8)
+	await frames(3)
+	check(targets_paused() and studio.showroom_viewport.size==prepared_size,"moving a prepared showroom preserves its texture and keeps all three native targets paused during layout")
+	if prepared_image!=null:
+		var held_image: Image=studio.showroom_viewport.get_texture().get_image()
+		check(held_image.get_data()==prepared_image.get_data(),"the full prepared frame survives reparenting and resizing during the slide")
+	studio.set_menu_departing(false)
+	check(not targets_paused() and studio.showroom_viewport.size!=prepared_size,"the destination applies its final size and resumes native drawing on arrival")
 	check(studio.adopted and not studio.permitted.is_valid(),"live adoption releases optional preparation")
 	var restored: bool=not geometry.is_empty()
 	for node: GeometryInstance3D in geometry:
@@ -79,7 +106,7 @@ func run() -> void:
 		studio.showroom_viewport.get_texture().get_image().save_png(target.path_join("studio.png"))
 	var report: Dictionary={"checks":checks,"failures":failures,"warm_draws":studio.warm_draws,"max_draw_ms":studio.max_draw_ms}
 	FileAccess.open(target.path_join("report.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
-	studio.queue_free();studio=null
+	destination.queue_free();studio=null
 	await frames(32)
 	print("GARAGE_WARM_SCHEDULING ",JSON.stringify(report))
 	quit(1 if failures else 0)

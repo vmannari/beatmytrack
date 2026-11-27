@@ -7,7 +7,7 @@ const MAX_SPEED_ZOOM_STRENGTH: float = 0.50
 const TITLES: Array[String] = ["Overhead", "Follow car", "Look ahead", "Top down", "High angle", "Low angle"]
 const DESCRIPTIONS: Array[String] = [
 	"The original fixed-angle overhead view.",
-	"Turns smoothly with the car, viewed from a slightly lower angle.",
+	"Turns smoothly with the car.",
 	"Keeps the world steady and shows more road in your direction of travel.",
 	"An almost vertical view for judging corners and car placement.",
 	"A steeper fixed view that shows more of the track layout.",
@@ -15,7 +15,7 @@ const DESCRIPTIONS: Array[String] = [
 ]
 
 @export var height: float = 32.0
-@export_range(40.0, 85.0, 0.5) var pitch_degrees: float = 56.0
+@export_range(40.0, 85.0, 0.5) var pitch_degrees: float = 48.0
 @export var world_yaw_degrees: float = 18.0
 @export var baseline_extent: float = 35.0
 @export var magnification: float = 1.15
@@ -47,6 +47,7 @@ static func for_mode(value: String) -> CameraProfile:
 			result.world_yaw_degrees = 0.0
 			result.pitch_degrees = 48.0
 		"look_ahead":
+			result.pitch_degrees = 56.0
 			result.velocity_look_ahead = 0.4
 			result.forward_look_ahead = 2.0
 			result.maximum_look_ahead = 9.0

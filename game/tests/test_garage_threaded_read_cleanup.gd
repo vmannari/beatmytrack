@@ -73,6 +73,24 @@ func run() -> void:
 				if fail: check(preloader._failed.has(path) and not preloader._resources.has(path),"Garage failure never installs a null resource")
 				else: check(not preloader._failed.has(path) and preloader._resources.get(path).resource_name == "worker finished","Garage success retains requested asset")
 				preloader.free()
+	format.fail = false
+	var obsolete: Array[String] = []
+	for index: int in range(2):
+		var path: String = folder.path_join("obsolete-%d.garagecleanupfixture" % index)
+		var file := FileAccess.open(path,FileAccess.WRITE)
+		file.store_string("superseded car")
+		file.close()
+		check(ResourceLoader.load_threaded_request(path) == OK,"superseded car starts its request")
+		var batch: Array[String] = [path]
+		preload("res://ui/garage_opening_showroom.gd")._retire_loads(batch,weakref(self))
+		obsolete.append(path)
+	await process_frame
+	for path: String in obsolete: format.release.post()
+	var deadline: int = Time.get_ticks_msec()+5000
+	for path: String in obsolete:
+		while ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE and Time.get_ticks_msec() < deadline:
+			await process_frame
+		check(ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE,"rapid car changes release every superseded request")
 	ResourceLoader.remove_resource_format_loader(format)
 	for frame: int in range(4): await process_frame
 	print("Garage threaded read cleanup: %d checks, %d failures" % [checks,failures])

@@ -1,14 +1,31 @@
 extends "res://tests/test_discovery_pages.gd"
 ## Startup cards remain visible while independent, scoped refreshes are held.
 
+class CachedClient extends PagedClient:
+	var reject_cache_once: bool = false
+	func request_discovery(body: Dictionary, owner: int, random_choice: bool = false) -> Dictionary:
+		var result: Dictionary = await super.request_discovery(body,owner,random_choice)
+		if body.has("known_cards") and not result.data.items.is_empty():
+			var signature: String = JSON.stringify(result.data.items).sha256_text()
+			result.data.cards_hash = signature
+			if body.known_cards == signature:
+				var stats: Array = []
+				for _item: Dictionary in result.data.items: stats.append([2,4.5,15])
+				if reject_cache_once:
+					stats.pop_back()
+					reject_cache_once = false
+				result.data.card_stats = stats
+				result.data.items = []
+		return result
+
 func run() -> void:
 	root.size = Vector2i(1280,720)
 	root.theme = MenuStyle.theme()
 	folder = "user://startup_discovery_"+TrackLibrary.unique_id()
-	var client := PagedClient.new()
+	var client := CachedClient.new()
 	root.add_child(client)
 	client.configure("http://127.0.0.1:1")
-	client._capabilities = {"discovery_paging_version":3}
+	client._capabilities = {"discovery_paging_version":3,"discovery_preview_version":1,"discovery_card_cache_version":1}
 	client.document = TrackDocument.from_builtin(NativeTrack.read("res://resources/tracks/ellipse.json"))
 	client.hash_value = JSON.stringify(client.document).sha256_text()
 	var cloud := Cloud.new()
@@ -48,6 +65,7 @@ func run() -> void:
 	check(browser.grid.get_child_count() > 0 and browser.grid.get_child(0) is TrackTile,"response replaces the loading control with real track cards")
 	check(not _text(browser).contains("Loading tracks") and not _text(browser).contains("No tracks found"),"no stale empty-state control survives the page response")
 	var first: Dictionary = cloud.discovery_pages.entry_at(0).duplicate(true)
+	var first_cursor: String = cloud.discovery_pages.pages[0].cursor
 	browser.queue_free()
 	app.free()
 	cloud.queue_free()
@@ -64,6 +82,7 @@ func run() -> void:
 	check(reopened.discovery_pages.total == 40 and reopened.discovery_pages.loading,"restart restores the cached local extent while fetching a fresh page")
 	check(JSON.parse_string(JSON.stringify(reopened.discovery_pages.entry_at(0))) == JSON.parse_string(JSON.stringify(first)),"restart exposes every cached metadata value immediately after its JSON round trip")
 	check(not client.requests[-1].has("cursor"),"restart never reuses the cached server cursor")
+	check(str(client.requests[-1].get("known_cards","")).length() == 64,"restart sends its cached card signature")
 	reopened.query_discovery({})
 	check(client.requests.size() == before+1,"duplicate startup requests are coalesced even with cached cards")
 	var warm := TrackBrowser.new()
@@ -82,6 +101,13 @@ func run() -> void:
 	await _capture("warm-start-cards")
 	client.release_read.emit()
 	await settle(reopened.discovery_pages)
+	var updated: Dictionary = reopened.discovery_pages.entry_at(0)
+	check(updated.get("verified_finishers") == 15 and updated.get("rating_average") == 4.5,"restart reuses cached cards with current statistics")
+	check(updated.get("version_id") == first.version_id and reopened.discovery_pages.pages[0].cursor != first_cursor,"cached first page takes the current server cursor")
+	before = client.requests.size()
+	client.reject_cache_once = true
+	await reopened.query_discovery({},[],[],true)
+	check(client.requests.size() == before+2 and client.requests[-1].get("known_cards") == "" and reopened.discovery_pages.entry_at(0).get("version_id") == first.version_id,"incomplete cached reply retries once with full cards")
 	client.hold_once = true
 	reopened.query_discovery({"search":"does-not-exist"})
 	await process_frame
@@ -99,6 +125,7 @@ func run() -> void:
 	client.hold_once = true
 	reopened.query_discovery({})
 	check(reopened.discovery_pages.total == -1 and reopened.discovery_pages.pages.is_empty(),"another account cannot hydrate the previous scoped page")
+	check(client.requests[-1].get("known_cards") == "","another account starts without a card signature")
 	client.release_read.emit()
 	await settle(reopened.discovery_pages)
 	warm.queue_free()

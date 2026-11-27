@@ -1,7 +1,10 @@
 class_name AchievementBadge
 extends Control
 ## Shared original vector artwork: forty emblems, five fixed metal states.
-const ATLAS: Texture2D = preload("res://assets/achievements/medals.svg")
+static var ATLAS: Texture2D:
+	get:
+		if ATLAS == null: ATLAS = load("res://assets/achievements/medals.svg")
+		return ATLAS
 const METALS: Array[Color] = [Color("475760"),Color("b98759"),Color("bdcbd0"),Color("e3be67"),Color("d4eee8")]
 static var _textures: Dictionary = {}
 var tier: int = 0

@@ -2,7 +2,6 @@ extends Node
 ## Race coordinator. Owns attempt preparation, cancellation, retry and return.
 const RaceLoading = preload("res://ui/race_loading.gd")
 const LaunchRequest = preload("res://race/launch_request.gd")
-const SELECTED_PREPARATION = preload("res://race/selected_track_preparation.gd")
 var editor_state: RefCounted
 const RaceStateType = preload("res://core/race_state.gd")
 var race_state: RaceStateType
@@ -132,7 +131,13 @@ func run_prepare_metadata_race(track: NativeTrack, from_editor: bool, offline_on
 	await run_start_race(track,from_editor,offline_only,issued,overlay,daily_request)
 
 func run_start_race_road_job(track: NativeTrack) -> RefCounted:
-	return preload("res://editor/road_preparation_job.gd").start(track,get_tree())
+	return load("res://editor/road_preparation_job.gd").start(track,get_tree())
+
+func _road_workers_available() -> bool:
+	# An unloaded provider cannot own an in-flight save or selection job.
+	var bakes: Script = ResourceLoader.get_cached_ref("res://track/road_cache_bakes.gd")
+	var selection: Script = ResourceLoader.get_cached_ref("res://race/selected_track_preparation.gd")
+	return (bakes == null or (bakes.job == null and bakes.pending_track == null)) and (selection == null or selection.ready_for_job())
 
 func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = false, rivalry_issued: Dictionary = {}, prepared_loading: RaceLoading = null, daily_request: Dictionary = {}) -> void:
 	daily_request = daily_request.duplicate(true)
@@ -184,7 +189,7 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 		# Once the exact track is compiled, its presentation arrays can be built
 		# while an ordinary ticket request is in flight. Keep ticket issuance at
 		# the same point, and do not compete with an editor/save road builder.
-		if not bundled and early == null and rivalry_issued.is_empty() and preload("res://track/road_cache_bakes.gd").job == null and preload("res://track/road_cache_bakes.gd").pending_track == null and SELECTED_PREPARATION.ready_for_job() and preload("res://track/track_visual_identity.gd").race_roads_need_preparation(track):
+		if not bundled and early == null and rivalry_issued.is_empty() and preload("res://track/track_visual_identity.gd").race_roads_need_preparation(track) and _road_workers_available():
 			road_overlap = preload("res://race/road_ticket_overlap.gd").new()
 			road_overlap.attach(run_start_race_road_job(track),get_tree(),loading)
 		var issued: Dictionary = await self.cloud.ticket(track,false,attempt_vehicle,null,rivalry_issued) if not rivalry_issued.is_empty() else await self.cloud.ticket(track)
@@ -219,6 +224,14 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 					run_start_race(track,from_editor,true))
 			offline_dialog.popup_centered()
 			return
+	# Start the numeric layout as soon as the selected track and ticket are
+	# settled. Its worker can run alongside the main-thread scene load.
+	if bundled and early == null:
+		var ground: RefCounted = load("res://race/cold_race_preparation.gd").new()
+		var current: Callable = run_race_installation_current.bind(loading_id,original_scope,navigation_generation,starting_screen,selected_vehicle,starting_selection)
+		if ground.begin(track,loading,current):
+			early = ground
+			loading.cold_preparation = ground
 	loading.stage("Loading track…")
 	await actions.present_race_loading.call()
 	if not actions.race_loading_matches.call(loading_id): return
@@ -229,8 +242,10 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 	if not bundled and early == null and road_job == null and preload("res://track/track_visual_identity.gd").race_roads_need_preparation(track):
 		# Reap cancelled work, and share a save-time bake only when it has the
 		# exact same disk identity. Unrelated saved tracks must not delay a race.
-		var road_disk_key: Array = preload("res://editor/road_preparation.gd").disk_key_for(track)
-		while not SELECTED_PREPARATION.ready_for_job() or preload("res://track/road_cache_bakes.gd").baking_key(road_disk_key):
+		var road_disk_key: Array = load("res://editor/road_preparation.gd").disk_key_for(track)
+		var selection_workers: Script = load("res://race/selected_track_preparation.gd")
+		var bakes: Script = load("res://track/road_cache_bakes.gd")
+		while not selection_workers.ready_for_job() or bakes.baking_key(road_disk_key):
 			await get_tree().process_frame
 			if actions.race_preparation_changed.call(loading_id,original_scope,navigation_generation,starting_screen,selected_vehicle,starting_selection): return
 		if not prepare_roads_on_world_miss: road_job = run_start_race_road_job(track)
@@ -238,7 +253,7 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 		while not road_job.done:
 			await get_tree().process_frame
 			if actions.race_preparation_changed.call(loading_id,original_scope,navigation_generation,starting_screen,selected_vehicle,starting_selection):
-				preload("res://race/selected_track_preparation.gd").cancel(road_job,get_tree())
+				load("res://race/selected_track_preparation.gd").cancel(road_job,get_tree())
 				return
 		prepared_roads = road_job.result if road_job.result is Dictionary else {}
 		preload("res://track/road_mesh_disk_cache.gd").publish_arrays(prepared_roads.get("receipt",{}))
@@ -319,7 +334,7 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 	var distant_graphics: Node
 	var submitted_draw: Callable = actions.present_race_loading.bind(true)
 	if is_instance_valid(prepared_game.world_render_preparation):
-		distant_graphics = prepared_game.world_render_preparation.split_distant(prepared_game.camera,VisualGeometry.world(prepared_game.sim.state.position))
+		distant_graphics = prepared_game.world_render_preparation.split_distant(prepared_game.camera,VisualGeometry.world(prepared_game.sim.state.position),prepared_game.track_ground)
 		loading.stage("Preparing your drive...")
 		var stage_current: Callable = run_race_installation_current.bind(loading_id,original_scope,navigation_generation,starting_screen,selected_vehicle,starting_selection)
 		if not await prepared_game.world_render_preparation.prepare(submitted_draw,stage_current):
@@ -370,6 +385,8 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 	var effect_preparation = preload("res://race/wheel_effect_preparation.gd")
 	var preparation_started: int = Time.get_ticks_usec()
 	var effect_current: Callable = run_race_installation_current.bind(loading_id,original_scope,navigation_generation,starting_screen,selected_vehicle,starting_selection)
+	if is_instance_valid(prepared_game.world_render_preparation):
+		prepared_game.world_render_preparation.cover_finished_ground(prepared_game.track_ground)
 	if distant_graphics != null: distant_graphics.prepare_distant(submitted_draw,effect_current)
 	var prepared_effects: Dictionary = await effect_preparation.prepare_wheels(self.race_state.game.get_node("World"),self.race_state.game.get("sand_dust"),self.race_state.game.get("camera"),self.race_state.game.get("impact_cracks"),self,submitted_draw,effect_current)
 	var effects_drawn: bool = bool(prepared_effects.get("complete",false))
@@ -384,6 +401,8 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 				prepared_game.world_render_preparation.frame_groups += distant_graphics.frame_groups
 			distant_graphics.queue_free()
 	var finish_drawn: bool = false
+	if is_instance_valid(prepared_game) and is_instance_valid(prepared_game.world_render_preparation):
+		prepared_game.world_render_preparation.reveal_covered()
 	if effects_drawn and effect_current.is_valid() and effect_current.call() and is_instance_valid(prepared_game) and self.race_state.game == prepared_game:
 		finish_drawn = await actions.present_race_loading.call(true)
 	var night_preparation: Dictionary = {"drawn":false,"items":0,"contexts":0,"sets":0,"elapsed_ms":0.0,"truncated":0,"light_limit":false}
@@ -406,9 +425,10 @@ func run_start_race(track: NativeTrack, from_editor: bool, offline_only: bool = 
 		if is_instance_valid(prepared_game): run_discard_preparing_game(prepared_game)
 		actions.close_race_loading.call(loading_id)
 		return
-	if finish_warmed and night_preparation.contexts > 0:
+	if finish_warmed and night_preparation.contexts > 0 and is_instance_valid(prepared_game) and self.race_state.game == prepared_game:
 		# Clean and weathered car materials can have separate shader RIDs.
-		var clean_night: Dictionary = await run_prepare_night_lighting(loading_id, prepared_game)
+		# Only the car changed material bindings after the weathered pass.
+		var clean_night: Dictionary = await run_prepare_night_lighting(loading_id, prepared_game, prepared_game.car)
 		night_preparation.drawn = night_preparation.drawn and clean_night.drawn
 		night_preparation.contexts += clean_night.contexts
 		night_preparation.sets += clean_night.sets
@@ -467,7 +487,7 @@ func run_discard_preparing_game(prepared_game: Node) -> void:
 	self.race_state.practice_editor = {}
 	actions.race_menu_visible.call(true)
 
-func run_prepare_night_lighting(loading_id: int, prepared_game: Node) -> Dictionary:
+func run_prepare_night_lighting(loading_id: int, prepared_game: Node, geometry_root: Node3D = null) -> Dictionary:
 	var summary: Dictionary = {"drawn":false,"items":0,"contexts":0,"sets":0,"elapsed_ms":0.0,"truncated":0,"light_limit":false}
 	if DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_method() != "gl_compatibility": return summary
 	if not actions.race_loading_matches.call(loading_id) or not is_instance_valid(prepared_game) or self.race_state.game != prepared_game: return summary
@@ -475,7 +495,7 @@ func run_prepare_night_lighting(loading_id: int, prepared_game: Node) -> Diction
 	if track == null or track.metadata.get("theme", "pine") != "night_city": return summary
 	var preparation: Script = load("res://track/night_render_preparation.gd")
 	var started: int = Time.get_ticks_usec()
-	var prepared: Dictionary = preparation.begin(prepared_game.get_node("World"), prepared_game.get("camera"))
+	var prepared: Dictionary = preparation.begin(prepared_game.get_node("World"), prepared_game.get("camera"), geometry_root)
 	summary.items = prepared.items
 	summary.truncated = prepared.truncated
 	summary.light_limit = prepared.light_limit

@@ -2,7 +2,10 @@ class_name FaultDialog
 extends AcceptDialog
 ## Reference-led fault presentation; preserves the existing owned-dialog lifecycle.
 
-const ART: Texture2D = preload("res://assets/menu/rivalry_winter_v1.png")
+static var ART: Texture2D:
+	get:
+		if ART == null: ART = load("res://assets/menu/rivalry_winter_v1.png")
+		return ART
 const ART_SHADER: Shader = preload("res://ui/fault_dialog.gdshader")
 var backdrop: ColorRect
 var surface: Control

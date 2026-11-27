@@ -41,6 +41,13 @@ func run() -> void:
 	app._garage_preloader.last_input = Time.get_ticks_msec()-1000
 	check(not app.online.configured,"isolated offline App")
 	check(app._header_car_capture_allowed("compact"),"settled initial menu can resolve its custom pictures")
+	var prepared: Control = app._garage_preloader.studio
+	if is_instance_valid(prepared):
+		check(prepared.prepared,"startup leaves the real workshop prepared")
+		prepared.prepared = false
+		check(not app._header_car_capture_allowed("compact"),"a workshop still preparing excludes native icon capture")
+		prepared.prepared = true
+		check(app._header_car_capture_allowed("compact"),"a parked prepared workshop permits native icon capture")
 	app._initial_menu_presented = false
 	check(not app._header_car_capture_allowed("compact"),"first menu must actually draw before native preparation")
 	app._initial_menu_presented = true
@@ -130,11 +137,11 @@ func run() -> void:
 	check(cache._jobs.size()==1 and cache._jobs[0].key==key,"interrupted capture keeps exactly one pinned retry")
 	cache._jobs.clear()
 	# A completed read is held until permission returns, without mipmap/upload.
-	var pixels := Image.create(176,112,false,Image.FORMAT_RGBA8)
+	var pixels := Image.create(Icons.SIZE.x,Icons.SIZE.y,false,Image.FORMAT_RGBA8)
 	pixels.fill(Color("32b5d7"))
 	cache._io = CompletedRead.new()
-	cache._io.result = {"image":pixels}
-	cache._io_job = {"vehicle":"compact","key":key,"epoch":cache._epoch}
+	cache._io.result = {key:pixels}
+	cache._io_jobs.assign([{"vehicle":"compact","key":key,"epoch":cache._epoch}])
 	cache._io_kind = "read"
 	cache._process(0.0)
 	check(cache._io!=null and not Icons.customized.has(key) and not pixels.has_mipmaps(),"completed read cannot publish during a race")
@@ -159,7 +166,7 @@ func run() -> void:
 		{"vehicle":"compact","key":selected_key,"epoch":cache._epoch,"read":false,"paint":paint,"parts":VehicleCustomisation.defaults()},
 		{"vehicle":"kart","key":kart_key,"epoch":cache._epoch,"read":true}])
 	cache._process(0.0)
-	check(cache._io_kind=="read" and cache._io_job.get("vehicle")=="kart" and not cache.capture_active(),"cached car reads before an eligible selected-car native capture")
+	check(cache._io_kind=="read" and cache._io_jobs.size()==1 and cache._io_jobs[0].vehicle=="kart" and not cache.capture_active(),"cached car reads before an eligible selected-car native capture")
 	cache._jobs.clear()
 	cache.bind_records(null)
 	app._retained_garage = null

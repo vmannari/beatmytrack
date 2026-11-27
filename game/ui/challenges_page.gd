@@ -203,14 +203,14 @@ func _landing(parent: Control) -> void:
 	var layout := func() -> void: choices.columns = 2 if scroll.size.x >= 560 else 1
 	scroll.resized.connect(layout)
 	layout.call()
-	_entry_card(choices,"Find & play","Browse challenges and join your next race.","entry-find-play-v3",func() -> void: browse_requested.emit(),"ChallengeFindAndPlay")
-	_entry_card(choices,"Create a challenge","Choose the format, tracks and car. Invite your rivals.","entry-create-v3",_request_creation,"ChallengeCreateNew")
+	_entry_card(choices,"Find & play","Browse challenges and join your next race.",preload("res://assets/menu/challenges/entry-find-play-v3.png"),func() -> void: browse_requested.emit(),"ChallengeFindAndPlay")
+	_entry_card(choices,"Create a challenge","Choose the format, tracks and car. Invite your rivals.",preload("res://assets/menu/challenges/entry-create-v3.png"),_request_creation,"ChallengeCreateNew")
 
 func _request_creation() -> void:
 	if signed_in: create_requested.emit()
 	else: sign_in_requested.emit()
 
-func _entry_card(parent: Control, title: String, description: String, poster: String, action: Callable, node_name: String) -> void:
+func _entry_card(parent: Control, title: String, description: String, poster: Texture2D, action: Callable, node_name: String) -> void:
 	var card := MenuStyle.button(title,action)
 	card.name = node_name
 	card.tooltip_text = title+". "+description
@@ -231,7 +231,7 @@ func _entry_card(parent: Control, title: String, description: String, poster: St
 	content.add_theme_constant_override("separation",0)
 	card.add_child(content)
 	var art := TextureRect.new()
-	art.texture = load("res://assets/menu/challenges/"+poster+".png")
+	art.texture = poster
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL

@@ -66,7 +66,7 @@ func waiting(message: String) -> void:
 		await process_frame
 		check(app.screen=="biome" and app.content.find_child("RivalryLoading",true,false)==null,message+" frame "+str(frame))
 
-func arrival(id: String) -> void:
+func arrival(id: String, check_podium_pixels: bool = true) -> void:
 	var inspected: bool = false
 	for _frame: int in range(600):
 		await process_frame
@@ -88,7 +88,7 @@ func arrival(id: String) -> void:
 	await settle()
 	# During the first pixels of a slide the car can still be offscreen. Inspect
 	# canvas raster once the page is fully visible, rather than an unrelated crop.
-	if DisplayServer.get_name()!="headless":
+	if check_podium_pixels and DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		var page: Node = app.content.find_child("WeeklyRivalryPage",true,false)
 		for car: Node in page.find_children("RivalryPodiumCar_*","",true,false):
@@ -99,6 +99,47 @@ func arrival(id: String) -> void:
 					var pixel: Color = picture.get_pixel(x,y)
 					if minf(pixel.r,minf(pixel.g,pixel.b))>0.55: pixels += 1
 			check(pixels>10,"fully visible page contains the actual car's light roof and hood")
+
+func editor_return() -> void:
+	var draft := TrackDocument.create_default()
+	draft.id = "rivalry_return_draft"
+	check(app.library.save_document(draft)==OK,"save the editor fixture")
+	app.race_area_mode = "rivalry"
+	app._show_screen("drafts")
+	app._load_saved_document(draft.id)
+	while app.screen!="create" or is_instance_valid(app._feature_loading): await process_frame
+	check(is_instance_valid(app.canvas),"open the saved draft in the editor")
+	app._request_editor_exit()
+	await settle()
+	var neighbor: Dictionary = app.menu_neighbors.get(-1,{})
+	check(app.screen=="drafts" and neighbor.get("screen")=="rivalry","leaving the editor prepares the last Race mode beside Drafts")
+	if neighbor.is_empty(): return
+	var body: Control = neighbor.body
+	check(not body.is_visible_in_tree(),"the warmed Race page starts hidden")
+	var completed := snapshot()
+	completed.state = "complete"
+	var last_row := "Driver_"+str(completed.standings.back().id)
+	# Force a slice after the final row so the next build step adds the tracks
+	# panel to the parent whose visibility is changing when the tab is promoted.
+	var force_slice := func(node: Node) -> void:
+		if node.name==last_row and body.is_ancestor_of(node): OS.delay_usec(4000)
+	node_added.connect(force_slice)
+	app.rivalry.refresh()
+	service.respond({"ok":true,"data":completed})
+	await frames(3)
+	node_added.disconnect(force_slice)
+	var page := body.find_child("WeeklyRivalryPage",true,false) as WeeklyRivalryPage
+	check(page!=null and page._filling_championship and page.track_rows.is_empty(),"completed standings wait for promotion before adding tracks")
+	var tab := app.root_ui.find_child("Tab_tracks",true,false) as Button
+	tab.pressed.emit()
+	# The results dialog can cover the podium after the slide settles.
+	await arrival("editor-return",false)
+	check(app.screen=="rivalry" and is_instance_valid(page) and page.ready_for_display(),"Race opens after the editor with the original car")
+	check(VehicleCatalog.selected=="compact","the player did not need to switch cars")
+	check(app.content.find_child("RivalryNextWeek",true,false)!=null,"the completed week keeps its Continue action")
+	var summary := app.root_ui.get_node_or_null("RivalrySummaryDialog") as Window
+	check(summary!=null and summary.visible,"the completed week opens its results after arrival")
+	await capture("editor-return-results")
 
 func run() -> void:
 	var profile: String = ProjectSettings.globalize_path("user://").replace("\\","/").simplify_path()
@@ -136,6 +177,13 @@ func run() -> void:
 	app.online.client.player = service.player
 	app.online.client._access_token = "isolated-fixture"
 	VehicleCatalog.selected = "compact"
+	if "--editor-return" in OS.get_cmdline_user_args():
+		await editor_return()
+		app.queue_free()
+		await frames()
+		print("RIVALRY_EDITOR_RETURN: %d checks, %d failures" % [checks,failures])
+		quit(1 if failures else 0)
+		return
 	# A horizontal swipe used to promote the unresolved neighbor immediately.
 	app.race_area_mode = "rivalry"
 	app._show_screen("biome")
@@ -160,6 +208,8 @@ func run() -> void:
 	var calls: int = service.calls
 	app._open_race_area()
 	await waiting("Race tab retains current page during prefetch")
+	var progress: ProgressBar = app.root_ui.find_child("Tab_tracks",true,false).get_node_or_null("RivalryEntryProgress")
+	check(progress != null and progress.is_visible_in_tree() and progress.indeterminate,"Race tab acknowledges pending membership while the old page stays usable")
 	check(service.calls==calls,"entry reuses the pending membership request")
 	service.respond({"ok":true,"data":snapshot()})
 	await arrival("tab")
@@ -173,6 +223,7 @@ func run() -> void:
 	service.respond({"ok":true,"data":snapshot()})
 	await settle()
 	check(app.screen=="tracks" and not app._rivalry_entry_pending,"late completion cannot undo a later Free Race choice")
+	check(not is_instance_valid(app._rivalry_entry_progress),"cancelling membership retires its progress indicator")
 	# Vertical rail entry also prepares native images before its slide starts.
 	app._open_rivalry()
 	var prepared_motion: Tween = app.menu_page_motion

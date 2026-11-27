@@ -1,6 +1,9 @@
 extends Node
 ## Shared chrome for game-owned windows. Native actions and form controls remain intact.
-const ART: Texture2D = preload("res://assets/menu/rivalry_winter_v1.png")
+static var ART: Texture2D:
+	get:
+		if ART == null: ART = load("res://assets/menu/rivalry_winter_v1.png")
+		return ART
 const FRAME: Shader = preload("res://ui/fault_dialog.gdshader")
 var window: AcceptDialog
 var background_layer: CanvasLayer

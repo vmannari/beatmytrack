@@ -14,10 +14,11 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		print("FAIL: ",label)
 
-func fake_build(id: String, revision: String = "") -> Script:
+func fake_build(id: String, revision: String = "", appearance: String = "") -> Script:
 	var script := GDScript.new()
 	script.source_code = "extends RefCounted\nconst ID: String = \""+id+"\"\n"
 	if not revision.is_empty(): script.source_code += "const HEADER_PREVIEW_SHA256: String = \""+revision+"\"\n"
+	if not appearance.is_empty(): script.source_code += "const HEADER_APPEARANCE_SHA256: String = \""+appearance+"\"\n"
 	check(script.reload() == OK,"test build identity compiles")
 	return script
 
@@ -25,7 +26,8 @@ func run() -> void:
 	var first := LocalRecords.new("user://header-revision-first/records.json")
 	var second := LocalRecords.new("user://header-revision-second/records.json")
 	var build_script: Script = Build
-	var expected_revision: String = str(build_script.get_script_constant_map().get("HEADER_PREVIEW_SHA256",Build.ID))
+	var constants: Dictionary = build_script.get_script_constant_map()
+	var expected_revision: String = str(constants.get("HEADER_APPEARANCE_SHA256",constants.get("HEADER_PREVIEW_SHA256",Build.ID)))
 	Icons._visual_revision = ""
 	var actual: String = Icons.appearance_key("compact",first)
 	var expected: String = JSON.stringify([Icons.VERSION,expected_revision,RenderingServer.get_current_rendering_method(),first.path,"compact",VehicleLivery.for_car(first.settings,"compact"),VehicleCustomisation.for_car(first.settings,"compact")],"",true).sha256_text()
@@ -36,6 +38,9 @@ func run() -> void:
 	var old_key: String = Icons.appearance_key("compact",first)
 	Icons._visual_revision = Icons._source_revision(new_build)
 	check(Icons.appearance_key("compact",first) == old_key,"different full builds with identical visuals keep the same picture")
+	Icons._visual_revision = Icons._source_revision(fake_build("build-three","b".repeat(64),"a".repeat(64)))
+	check(Icons.appearance_key("compact",first) == old_key,"dedicated appearance identity takes priority over broader provenance")
+	check(Icons._source_revision(fake_build("bad-appearance","a".repeat(64),"invalid")) == "a".repeat(64),"invalid appearance identity falls back to valid visual provenance")
 	check(Icons._source_revision(fake_build("legacy")) == "legacy","old generated identities retain the full-build fallback")
 	check(Icons._source_revision(fake_build("broken","bad")) == "broken","invalid generated visual identities fall back safely")
 	Icons._visual_revision = "a".repeat(64)

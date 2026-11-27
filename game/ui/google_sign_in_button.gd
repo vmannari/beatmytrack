@@ -1,6 +1,9 @@
 extends Button
 ## Approved English artwork; other locales use the official G and Google Sans.
-const ART: Texture2D = preload("res://assets/auth/google_sign_in_light.png")
+static var ART: Texture2D:
+	get:
+		if ART == null: ART = load("res://assets/auth/google_sign_in_light.png")
+		return ART
 const GOOGLE_G: Texture2D = preload("res://assets/auth/google_g.svg")
 var _font: Font
 var prominent: bool = false

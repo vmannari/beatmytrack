@@ -77,6 +77,8 @@ func run() -> void:
 	var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("BMT_CLOUD_FIXTURE")))
 	var login: Dictionary = await client.development_login("cloud-creator","Cloud Creator",OS.get_environment("BMT_DEV_AUTH_KEY"))
 	check(login.ok,"creator signs in")
+	var terms: Dictionary = await client.request_api("/community/terms",HTTPClient.METHOD_GET,{},"",true)
+	check(terms.ok and (await client.request_api("/community/terms",HTTPClient.METHOD_POST,{"version":terms.data.version,"accepted":true},"",true)).ok,"fixture creator accepts the public sharing rules")
 	var publication_document: Dictionary = fixture.document.duplicate(true)
 	publication_document.creator = "Cloud Creator"
 	var publisher := Cloud.new()

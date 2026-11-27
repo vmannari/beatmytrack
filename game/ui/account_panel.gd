@@ -134,7 +134,9 @@ func _ready() -> void:
 	guest_button = LinkButton.new()
 	guest_button.text = "Play as guest"
 	guest_button.pressed.connect(func() -> void:
-		if _require_terms(): continue_requested.emit())
+		if _require_terms():
+			account.cancel_queued_provider()
+			continue_requested.emit())
 	guest_button.name = "ContinueWithoutSignIn"
 	guest_button.custom_minimum_size.y = 48
 	guest_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -176,7 +178,9 @@ func _ready() -> void:
 		terms_check.add_theme_stylebox_override(state, check_style)
 	terms_check.add_theme_stylebox_override("focus", MenuStyle.theme().get_stylebox("focus", "Button"))
 	terms_check.accessibility_name = tr("I agree to the draft Terms of Service")
-	terms_check.toggled.connect(func(_checked: bool) -> void: _update())
+	terms_check.toggled.connect(func(checked: bool) -> void:
+		if not checked: account.cancel_queued_provider()
+		_update())
 	terms_row.add_child(terms_check)
 	terms_copy = RichTextLabel.new()
 	terms_copy.name = "DraftTermsLink"
@@ -197,7 +201,7 @@ func _ready() -> void:
 	var privacy := LinkButton.new()
 	privacy.text = "Privacy policy"
 	privacy.pressed.connect(func() -> void:
-		if not account.client.base_url().is_empty(): account.open_browser.call(account.client.base_url()+"/privacy"))
+		if not account.service_url().is_empty(): account.open_browser.call(account.service_url()+"/privacy"))
 	privacy.name = "AccountPrivacyPolicy"
 	privacy.custom_minimum_size.y = 44
 	privacy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -206,7 +210,7 @@ func _ready() -> void:
 	privacy.add_theme_color_override("font_color", MenuStyle.MUTED)
 	privacy.add_theme_color_override("font_disabled_color", MenuStyle.MUTED.darkened(0.2))
 	privacy.underline = LinkButton.UNDERLINE_MODE_ON_HOVER
-	privacy.disabled = account.client.base_url().is_empty()
+	privacy.disabled = account.service_url().is_empty()
 	column.add_child(privacy)
 	privacy_note = centered_label("Optional usage and performance sharing is off until you enable it in Settings → Privacy. Online racing sends the evidence needed to verify your results.", 15, true)
 	column.add_child(privacy_note)
@@ -235,20 +239,22 @@ func _require_terms() -> bool:
 	return true
 
 func _sign_in(provider: Callable) -> void:
-	if account.busy or account.waiting_for_google: return
-	if _require_terms() and account.configured: provider.call()
+	if account.can_choose_provider() and _require_terms(): account.choose_provider(provider)
+
+func _exit_tree() -> void:
+	if is_instance_valid(account): account.cancel_queued_provider()
 
 func _open_terms() -> void:
 	if has_node("DraftTermsDialog"): return
-	var dialog := preload("res://ui/draft_terms_dialog.gd").new()
+	var dialog: AcceptDialog = load("res://ui/draft_terms_dialog.gd").new()
 	add_child(dialog)
 	dialog.popup_centered()
 
 func _fit_typography() -> void:
 	if not is_instance_valid(title): return
-	var compact: bool = account.client.signed_in() or account.waiting_for_google or account.retry_available or not account.configured or account.show_development()
+	var compact: bool = account.signed_in() or account.waiting_for_google or account.retry_available or not account.configured or account.show_development()
 	var long_copy: bool = not compact and tr(subtitle.text).length() > 70
-	var font_size: int = 36 if account.client.signed_in() else 40 if compact else 60 if long_copy else 70
+	var font_size: int = 36 if account.signed_in() else 40 if compact else 60 if long_copy else 70
 	var font: Font = title.get_theme_font("font")
 	var available: float = maxf(1, size.x - (40 if compact else 56))
 	while font_size > 32 and font.get_string_size(tr(title.text), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > available:
@@ -262,7 +268,7 @@ func _fit_typography() -> void:
 
 func fit_width() -> void:
 	if not is_inside_tree(): return
-	var compact: bool = account.client.signed_in() or account.waiting_for_google or account.retry_available or not account.configured or account.show_development()
+	var compact: bool = account.signed_in() or account.waiting_for_google or account.retry_available or not account.configured or account.show_development()
 	custom_minimum_size.x = clampf(get_viewport_rect().size.x * 0.405, 600 if compact else 516, 620)
 
 func _save_name() -> void:
@@ -273,19 +279,19 @@ func _save_name() -> void:
 	await account.save_username(username.text,country_picker.country_code)
 
 func _confirm_deletion() -> void:
-	if account.busy or not account.client.signed_in(): return
-	var dialog := preload("res://ui/account_deletion_dialog.gd").new()
+	if account.busy or not account.signed_in(): return
+	var dialog: AcceptDialog = load("res://ui/account_deletion_dialog.gd").new()
 	add_child(dialog)
 	dialog.open_for(account)
 
 func _country_changed() -> void:
-	country_save.disabled = account.busy or country_picker.country_code == str(account.client.player.get("country_code",""))
+	country_save.disabled = account.busy or country_picker.country_code == str(account.player().get("country_code",""))
 
 func _save_country() -> void:
 	await account.save_country(country_picker.country_code)
 
 func _update() -> void:
-	var signed_in: bool = account.client.signed_in()
+	var signed_in: bool = account.signed_in()
 	var onboarding: bool = account.needs_username()
 	var waiting: bool = account.waiting_for_google
 	terms_row.visible = not signed_in and not waiting and OS.is_debug_build()
@@ -304,23 +310,23 @@ func _update() -> void:
 	save_button.disabled = account.busy
 	country_group.visible = signed_in
 	country_picker.disabled = account.busy
-	var player_id: String = str(account.client.player.get("id",""))
+	var player_id: String = str(account.player().get("id",""))
 	if player_id != country_player_id:
 		country_player_id = player_id
-		country_picker.set_country(str(account.client.player.get("country_code","")))
-	if country_picker.country_code.is_empty(): country_picker.set_country(str(account.client.player.get("country_code","")))
-	if account.message == "Country saved.": country_picker.set_country(str(account.client.player.get("country_code","")))
+		country_picker.set_country(str(account.player().get("country_code","")))
+	if country_picker.country_code.is_empty(): country_picker.set_country(str(account.player().get("country_code","")))
+	if account.message == "Country saved.": country_picker.set_country(str(account.player().get("country_code","")))
 	country_save.visible = signed_in and not onboarding
 	_country_changed()
 	google_button.visible = not signed_in and not waiting
-	google_button.disabled = account.busy or (not account.configured and agreed)
+	google_button.disabled = not account.can_choose_provider() or (not account.configured and agreed)
 	google_status.visible = not signed_in and not waiting and not account.capabilities.is_empty() and not account.google_available()
 	development_button.visible = not signed_in and not waiting and account.show_development()
-	development_button.disabled = account.busy or (not account.configured and agreed)
+	development_button.disabled = not account.can_choose_provider() or (not account.configured and agreed)
 	logout_button.visible = signed_in
 	logout_button.disabled = account.busy
 	delete_button.visible = signed_in
-	delete_button.disabled = account.busy or not account.client.deletion_supported()
+	delete_button.disabled = not signed_in or account.busy or not account.client.deletion_supported()
 	cancel_button.visible = waiting
 	cancel_button.disabled = account._cancelled
 	refresh_button.visible = account.retry_available and not account.busy

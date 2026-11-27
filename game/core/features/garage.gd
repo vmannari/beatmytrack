@@ -31,6 +31,8 @@ func run_garage(parent: Control = null) -> void:
 		garage_state.page.queue_free()
 		garage_state.page = null
 	if is_instance_valid(garage_state.page) and garage_state.page.records == self.records:
+		var sliding: bool = is_instance_valid(garage_state.preloader) and garage_state.preloader.motion_running.call()
+		garage_state.page.showroom.set_menu_departing(navigation.screen != "garage" or sliding)
 		if garage_state.page.get_parent() != parent: garage_state.page.reparent(parent,false)
 		garage_state.page.showroom._reflection_visibility()
 		garage_state.page.refresh_selection()

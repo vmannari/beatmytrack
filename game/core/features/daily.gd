@@ -10,6 +10,13 @@ func run_track_of_day(app: Node, parent: Control = null, preview: bool = false) 
 	page.records = app.records
 	page.page_preview = preview
 	var scope: String = app._daily_cache_scope()
+	page.scope_current = func() -> bool: return scope == app._daily_cache_scope()
+	page.replace_for_scope.connect(func() -> void:
+		if not page.is_inside_tree() or page.is_queued_for_deletion(): return
+		parent.remove_child(page)
+		page.queue_free()
+		run_track_of_day(app,parent))
+	app.online.changed.connect(page.identity_changed)
 	if scope == app._daily_track_cache_scope: page.cached_state = app._daily_track_cache.duplicate(true)
 	else: page.cached_state = MenuCache.read(app.records,scope,"track")
 	page.track_loaded.connect(func(state: Dictionary) -> void:

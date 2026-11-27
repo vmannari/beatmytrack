@@ -172,7 +172,12 @@ func run() -> void:
 		check(app.screen == "tracks" and not app._rivalry_entry_pending,"a completed preload cannot undo a later Free Race choice")
 		# After preloading, the very first rivalry frame has its five real tracks.
 		app._open_rivalry()
-		check(app.screen == "rivalry" and app.content.find_child("RivalryTracksPanel",true,false) != null,"preloaded first frame includes populated rivalry data")
+		check(app.screen == "rivalry","preloaded rivalry acknowledges the selection immediately")
+		var deadline: int = Time.get_ticks_msec() + 15000
+		while not app.menu_body.get_global_rect().intersects(app.menu_body_slot.get_global_rect()) and Time.get_ticks_msec() < deadline:
+			await process_frame
+		var arriving: WeeklyRivalryPage = app.content.find_child("WeeklyRivalryPage",true,false)
+		check(arriving != null and arriving.track_rows.size() == 5 and arriving.ready_for_display(),"first visible frame includes the five real tracks and prepared podium")
 		service.respond({"ok":true,"data":snapshot()})
 		app._finish_menu_page_slide()
 		await settle()

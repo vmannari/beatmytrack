@@ -18,15 +18,15 @@ func run() -> void:
 	camera.current = true
 	var baseline: CameraProfile = load("res://resources/camera.tres")
 	check(CameraProfile.MODES.size() == CameraProfile.TITLES.size() and CameraProfile.MODES.size() == CameraProfile.DESCRIPTIONS.size(), "every view has settings copy")
-	for entry: Array in [["top_down", 85.0], ["high_angle", 70.0], ["low_angle", 46.0]]:
+	for entry: Array in [["overhead", 48.0], ["top_down", 85.0], ["high_angle", 70.0], ["low_angle", 46.0]]:
 		camera.set_mode(entry[0])
 		check(is_equal_approx(camera.profile.pitch_degrees, entry[1]), "distinct authored angle " + str(entry[0]))
 		check(not camera.profile.follow_heading and camera.profile.world_yaw_degrees == baseline.world_yaw_degrees, "new angle retains steady world " + str(entry[0]))
 		check(camera.profile.maximum_look_ahead == baseline.maximum_look_ahead and camera.profile.smoothing == baseline.smoothing, "new angle preserves tracking " + str(entry[0]))
 	check(CameraProfile.valid_mode("unknown") == "overhead", "unknown views retain original default")
 	camera.set_mode("follow_car")
-	check(camera.profile.pitch_degrees < baseline.pitch_degrees and camera.profile.pitch_degrees >= 40.0, "lower view remains overhead")
-	check(camera.profile != baseline and not baseline.follow_heading and baseline.pitch_degrees == 56.0, "mode owns its profile and preserves baseline")
+	check(camera.profile.pitch_degrees == 48.0 and camera.profile.follow_heading, "following view uses its authored pitch and yaw")
+	check(camera.profile != baseline and not baseline.follow_heading and baseline.pitch_degrees == 48.0, "mode owns its profile and preserves baseline")
 	var results: Array[float] = []
 	for fps: int in [30, 60, 120]:
 		camera.follow(Vector2.ZERO, Vector2.ZERO, 0.0, 0.0, true)
@@ -44,6 +44,7 @@ func run() -> void:
 	check(absf(angle_difference(camera.smoothed_yaw, 1.0)) < 0.00001 and camera.focus == VisualGeometry.world(Vector2(30, -20)), "restart/rewind snap resets yaw and translation together")
 	check(camera.trauma == 0.0 and camera.impact_velocity == Vector2.ZERO, "snap clears impact")
 	camera.set_mode("look_ahead")
+	check(camera.profile.pitch_degrees == 56.0, "look ahead retains its higher view")
 	camera.follow(Vector2.ZERO, Vector2(0, 18), 0.0, 0.0, true)
 	var extra: float = camera.focus.length()
 	camera.set_mode("overhead")

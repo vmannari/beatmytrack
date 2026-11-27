@@ -29,14 +29,17 @@ func _ready() -> void:
 func _populate() -> void:
 	var popup: PopupMenu = get_popup()
 	popup.clear()
+	var missing: bool = not Icons.ready(VehicleCatalog.selected,records)
 	for index: int in range(VehicleCatalog.IDS.size()):
 		var id: String = VehicleCatalog.IDS[index]
 		if id == VehicleCatalog.selected: continue
-		popup.add_icon_item(Icons.texture(id,records),VehicleCatalog.CLASSES[index],index)
+		var picture: Texture2D = Icons.texture(id,records)
+		missing = missing or picture == null
+		popup.add_icon_item(picture,VehicleCatalog.CLASSES[index],index)
 		var row: int = popup.item_count-1
 		popup.set_item_icon_max_width(row,88)
 	popup.set_focused_item(0)
-	if request_pictures.is_valid(): request_pictures.call(records)
+	if missing and request_pictures.is_valid(): request_pictures.call(records)
 
 func refresh_picture(vehicle: String) -> void:
 	var popup: PopupMenu = get_popup()

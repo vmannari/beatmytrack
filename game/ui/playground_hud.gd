@@ -1,8 +1,6 @@
 class_name PlaygroundHUD
 extends CanvasLayer
 
-const PAUSE_MENU = preload("res://ui/race_pause_menu.gd")
-
 signal restart_requested
 signal rewind_requested
 signal pause_requested
@@ -66,9 +64,11 @@ var _display_laps := Vector2i(-1,-1)
 var _race_centiseconds: int = -1
 var _lap_centiseconds: int = -1
 
-func set_handling_test_countdown(active: bool) -> void:
+func set_handling_test_hidden(hidden: bool) -> void:
 	if handling_test_container != null:
-		handling_test_container.visible = not active
+		if hidden and handling_test_container.visible:
+			handling_test_choice.get_popup().hide()
+		handling_test_container.visible = not hidden
 
 
 var root: Control
@@ -228,15 +228,17 @@ func _ready() -> void:
 	var test_names: Array = preload("res://vehicle/handling_test_presets.gd").names(config.vehicle_id)
 	if handling_test_enabled and not test_names.is_empty():
 		handling_test_container = VBoxContainer.new()
+		handling_test_container.size_flags_horizontal = Control.SIZE_SHRINK_END
 		actions.add_child(handling_test_container)
-		var test_caption := _label("TEST PRESETS RESTART AS PRACTICE", 14)
+		var test_caption := _label("TEST HANDLING IS PRACTICE", 14)
 		test_caption.name = "HandlingTestCaption"
 		test_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		handling_test_container.add_child(test_caption)
 		handling_test_choice = OptionButton.new()
 		handling_test_choice.name = "HandlingTestChoice"
-		handling_test_choice.tooltip_text = "Selecting a test preset restarts as practice. Current handling restores the standard car."
-		handling_test_choice.custom_minimum_size.y = 48
+		handling_test_choice.tooltip_text = "Changing handling restarts the run. Test handling is practice."
+		handling_test_choice.custom_minimum_size = Vector2(216, 48)
+		_style_handling_selector(handling_test_choice)
 		handling_test_choice.add_item("Current handling")
 		for test_name: String in test_names: handling_test_choice.add_item(test_name)
 		handling_test_choice.select(clampi(handling_test_index + 1, 0, test_names.size()))
@@ -311,7 +313,7 @@ func _build_tuning_panel() -> void:
 	tune_panel.add_child(tune_fields)
 
 func _build_pause_menu() -> void:
-	_pause_menu = PAUSE_MENU.new()
+	_pause_menu = load("res://ui/race_pause_menu.gd").new()
 	_pause_menu.hud = self
 	var pause_layer := CanvasLayer.new()
 	pause_layer.layer = 100
@@ -451,6 +453,31 @@ func _round_button(button: Button) -> void:
 		var style := RaceHUDStyle.panel(state != "normal")
 		style.set_corner_radius_all(30)
 		button.add_theme_stylebox_override(state,style)
+
+
+func _style_handling_selector(choice: OptionButton) -> void:
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var style := RaceHUDStyle.panel(state != "normal")
+		style.bg_color = RaceHUDStyle.INK
+		style.set_corner_radius_all(16)
+		style.draw_center = state != "focus"
+		choice.add_theme_stylebox_override(state, style)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		choice.add_theme_color_override(state, RaceHUDStyle.TEXT)
+	var popup: PopupMenu = choice.get_popup()
+	popup.set_meta("menu_popup_custom", true)
+	var panel := RaceHUDStyle.panel()
+	panel.bg_color = RaceHUDStyle.INK
+	panel.set_corner_radius_all(12)
+	popup.add_theme_stylebox_override("panel", panel)
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = RaceHUDStyle.GOLD
+	hover.set_corner_radius_all(6)
+	popup.add_theme_stylebox_override("hover", hover)
+	popup.add_theme_color_override("font_color", RaceHUDStyle.TEXT)
+	popup.add_theme_color_override("font_hover_color", RaceHUDStyle.INK)
+	popup.add_theme_font_size_override("font_size", 18)
+	popup.add_theme_constant_override("v_separation", 30)
 
 
 func show_session(session: TrackSession) -> void:

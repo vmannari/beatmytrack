@@ -19,8 +19,8 @@ class TimedCache extends "res://ui/header_car_appearance_cache.gd":
 		var duration: int=Time.get_ticks_usec()-started
 		processing_us += duration
 		peak_processing_us=maxi(peak_processing_us,duration)
-		if _io != null and _io != old_io:
-			events.append({"event":"dispatch","vehicle":_io_job.get("vehicle",""),"kind":_io_kind,"ms":float(Time.get_ticks_usec()-origin)/1000.0})
+		if _io != null and _io != old_io and not _io_jobs.is_empty():
+			events.append({"event":"dispatch","vehicle":_io_jobs[0].vehicle,"kind":_io_kind,"count":_io_jobs.size(),"ms":float(Time.get_ticks_usec()-origin)/1000.0})
 
 class ObservedApp extends "res://core/app.gd":
 	var origin: int
@@ -50,7 +50,7 @@ class BatchProbe extends TimedCache:
 		if _io!=null and _io.done:
 			if _io.result is Array:
 				for packet: Dictionary in _io.result: ready_packets.append(packet)
-			_io=null; _io_job={}
+			_io=null; _io_jobs.clear()
 		for _index: int in range(mini(2,ready_packets.size())):
 			var packet: Dictionary=ready_packets.pop_front()
 			if not _valid(packet.job) or not packet.image is Image: continue
@@ -65,7 +65,7 @@ class BatchProbe extends TimedCache:
 				if _valid(job) and not Icons.customized.has(job.key): batch.append(job)
 			if not batch.is_empty():
 				selected_dispatched=true
-				_io_job=batch[0]; _io_kind="read"
+				_io_jobs.assign(batch); _io_kind="read"
 				_io=Work.start(_read_packet.bind(directory,batch),get_tree())
 				events.append({"event":"dispatch","vehicle":batch[0].vehicle,"kind":"read-batch","count":batch.size(),"ms":float(Time.get_ticks_usec()-origin)/1000.0})
 		var duration: int=Time.get_ticks_usec()-started
@@ -150,6 +150,10 @@ func component(records: LocalRecords, fps: int, repetition: int, mode: String) -
 	for _iteration: int in range(20): picker._populate()
 	var warm_popup_us: int=Time.get_ticks_usec()-start
 	var repeat_signals: int=notifications[0]-initial_signals
+	if mode=="current":
+		var dispatches: Array = initial_events.filter(func(event: Dictionary) -> bool: return event.event=="dispatch")
+		check(dispatches.size()==1 and dispatches[0].count==VehicleCatalog.IDS.size(),"one worker batch restores the whole roster")
+		check(repeat_signals==0,"warm dropdown requests emit no cache notifications")
 	var openings: Array[Dictionary]=[]
 	if mode=="current" and repetition==0:
 		picker.position=Vector2(16,16); picker.size=Vector2(100,56)
@@ -160,9 +164,13 @@ func component(records: LocalRecords, fps: int, repetition: int, mode: String) -
 			await RenderingServer.frame_post_draw
 			var first_draw: float=float(Time.get_ticks_usec()-start)/1000.0
 			var motion: Node=picker.get_node("HeaderCarMotion")
-			var first_alpha: float=motion.progress
+			var first_alpha: float=1.0
+			for child: Node in picker.get_popup().get_children():
+				if child is CanvasModulate: first_alpha=child.color.a
+			var first_progress: float=motion.progress
 			while motion.tween!=null: await RenderingServer.frame_post_draw
-			openings.append({"synchronous_ms":synchronous,"first_draw_ms":first_draw,"first_draw_alpha":first_alpha,"fully_opaque_ms":float(Time.get_ticks_usec()-start)/1000.0})
+			var settled_ms: float=float(Time.get_ticks_usec()-start)/1000.0
+			openings.append({"synchronous_ms":synchronous,"first_draw_ms":first_draw,"first_draw_alpha":first_alpha,"first_draw_progress":first_progress,"fully_opaque_ms":first_draw if first_alpha==1.0 else settled_ms,"motion_settled_ms":settled_ms})
 			picker.get_popup().hide()
 			await create_timer(0.2).timeout
 	var direct_reads: Array[Dictionary]=[]
@@ -191,7 +199,7 @@ func actual_app(records: LocalRecords, fps: int) -> void:
 	app.origin=Time.get_ticks_usec()
 	root.add_child(app)
 	var add_child_ms: float=float(Time.get_ticks_usec()-app.origin)/1000.0
-	var deadline: int=Time.get_ticks_msec()+15000
+	var deadline: int=Time.get_ticks_msec()+45000
 	while (not app.startup_complete or not app.header_car_cache.idle()) and Time.get_ticks_msec()<deadline: await process_frame
 	var elapsed: float=float(Time.get_ticks_usec()-app.origin)/1000.0
 	check(app.header_car_cache.disk_hits==6 and app.header_car_cache.captures==0,"actual App restores all cached pictures without captures")

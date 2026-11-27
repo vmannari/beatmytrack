@@ -44,6 +44,9 @@ func run() -> void:
 			effect.configure(car, biome, VehicleCatalog.config(id))
 			check(effect.bindings.size() > 0 and effect.materials.size() > 0, id + " " + biome + " painted surfaces")
 			check(not effect.installed and effect.amount == 0.0, "clean original materials at start")
+			var clean_finishes: Array[Material] = []
+			for binding: Dictionary in effect.bindings:
+				clean_finishes.append(binding.node.get_active_material(binding.index))
 			var state := VehicleState.new()
 			state.velocity = Vector2(0, 20)
 			var track: NativeTrack = soil(biome, 0)
@@ -88,8 +91,9 @@ func run() -> void:
 			check(effect.materials[0].shader.code.find("ALPHA") == -1, "opaque finish retains dust/depth occlusion")
 			effect.reset()
 			check(effect.amount == 0.0 and effect.wetness == 0.0 and not effect.installed, "explicit diagnostic reset cleans car")
-			for binding: Dictionary in effect.bindings:
-				check(binding.node.get_active_material(binding.index) is StandardMaterial3D, "reset restores original material")
+			for index: int in range(effect.bindings.size()):
+				var binding: Dictionary = effect.bindings[index]
+				check(binding.node.get_active_material(binding.index) == clean_finishes[index], "reset restores original material")
 		var exposure: Array[float] = []
 		for stride: int in [1, 2, 4]:
 			var effect := VehicleWeathering.new()

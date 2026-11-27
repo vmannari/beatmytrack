@@ -5,6 +5,8 @@ var entries: Array[Dictionary] = []
 var selector: OptionButton
 var document: RichTextLabel
 var selected_id: String = "engine"
+var _displayed_id: String = ""
+var _selection_revision: int = 0
 var _pointer: int = -1
 var _origin := Vector2.ZERO
 var _initial_scroll: float = 0.0
@@ -47,6 +49,8 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_pointer = -1
 		_dragged = false
+		if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree() and is_instance_valid(document) and selected_id != _displayed_id:
+			_select(selector.selected)
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not is_instance_valid(document): return
@@ -87,6 +91,27 @@ func _select(index: int) -> void:
 	selected_id = str(entries[index].id)
 	selector.select(index)
 	selector.tooltip_text = selector.get_item_text(index)
+	_selection_revision += 1
+	document.modulate.a = 1.0
+	if selected_id == _displayed_id:
+		document.scroll_to_line(0)
+		return
+	# The bundled library notices can contain hundreds of pages. Keep the
+	# previous document on screen for the first draw of the new selection.
+	if not _displayed_id.is_empty() and selected_id in ["engine_libraries","windows","android","admob"]:
+		document.modulate.a = 0.82
+		var present := _present_notice.bind(index,_selection_revision)
+		if DisplayServer.get_name() == "headless":
+			get_tree().process_frame.connect(present,CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+		else:
+			RenderingServer.frame_post_draw.connect(present,CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+		return
+	_present_notice(index,_selection_revision)
+
+func _present_notice(index: int, revision: int) -> void:
+	if revision != _selection_revision or not is_visible_in_tree() or not can_process(): return
+	_displayed_id = selected_id
+	document.modulate.a = 1.0
 	var text: String = Notices.text_for(entries[index])
 	document.clear()
 	if text.is_empty():

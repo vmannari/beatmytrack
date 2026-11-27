@@ -10,6 +10,12 @@ func run_challenges(app: Node, parent: VBoxContainer = null) -> void:
 	var query_focus: bool = false
 	var query_caret: int = 0
 	var previous: ChallengesPage = parent.find_child("ChallengesPage",true,false)
+	# The landing cards only read sign-in state when pressed. Data changes
+	# belong to the inbox and results, which bind current state when opened.
+	if previous != null and previous.landing_view and not previous.result_view and not app.challenge_browsing and not app.challenge_result_view and previous.browser_scope == app.challenges.scope():
+		previous.signed_in = app.online.client.signed_in()
+		app._keep_race_mode_rail_fixed(previous)
+		return
 	if previous != null and previous.browser_scope == app.challenges.scope():
 		if str(previous.selected.get("code","")) == str(app.challenges.selected.get("code","")):
 			var views: TabContainer = previous.find_child("ChallengeRaceViews",true,false)
@@ -89,7 +95,25 @@ func run_create_challenge_dialog(app: Node, version: String = "", vehicle: Strin
 	if not app.online.client.signed_in():
 		app._open_account()
 		return
-	var dialog = ChallengeCreate.new()
+	var menu_entry: bool = ticket_id.is_empty() and not results_only and not is_instance_valid(app.game) and is_instance_valid(app.menu_body)
+	if not ticket_id.is_empty() and finished.is_empty() and is_instance_valid(app.game) and app.game.preparation_complete and app.game.get("track_session").finished:
+		finished = app._challenge_finished_context(app.game.get("native_track"),app.game.get("track_session").race_time_seconds(),app.game.get("track_session").completed_laps,ticket_id,str(app.game.get("vehicle_id")))
+	app._challenge_create_builder = _build_challenge_form.bind(
+		app, menu_entry, version, vehicle, ticket_id, duration_seconds,
+		finished.duplicate(true), attempt_limit, configuration.duplicate(true), results_only)
+	if menu_entry and (app.screen != "challenge_create" or app._menu_page_build):
+		app._navigate_menu_page("challenge_create")
+		return
+	if not ticket_id.is_empty() and is_instance_valid(app.game) and not is_instance_valid(app.content):
+		app._challenge_return_ui = app.root_ui
+		app._challenge_return_screen = app.screen
+		app.menu_layer.remove_child(app.root_ui)
+		app.root_ui = null
+	app._show_screen("challenge_create")
+
+func _build_challenge_form(parent: VBoxContainer, app: Node, menu_entry: bool, version: String, vehicle: String, ticket_id: String, duration_seconds: int, finished: Dictionary, attempt_limit: int, configuration: Dictionary, results_only: bool) -> void:
+	var dialog = app._feature_resource("res://ui/challenge_create.gd").new()
+	dialog.slide_with_menu = menu_entry
 	dialog.adapter = app.challenges
 	dialog.library = app.library
 	dialog.records = app.records
@@ -101,12 +125,10 @@ func run_create_challenge_dialog(app: Node, version: String = "", vehicle: Strin
 	dialog.initial_ticket = ticket_id
 	dialog.initial_duration = duration_seconds
 	dialog.initial_attempt_limit = attempt_limit
-	dialog.initial_configuration = configuration.duplicate(true)
+	dialog.initial_configuration = configuration
 	dialog.results_only = results_only
 	if not ticket_id.is_empty():
-		if finished.is_empty() and is_instance_valid(app.game) and app.game.preparation_complete and app.game.get("track_session").finished:
-			finished = app._challenge_finished_context(app.game.get("native_track"),app.game.get("track_session").race_time_seconds(),app.game.get("track_session").completed_laps,ticket_id,str(app.game.get("vehicle_id")))
-		dialog.result_context = finished.duplicate(true)
+		dialog.result_context = finished
 		if not finished.is_empty():
 			dialog.initial_version = str(finished.entry.version_id)
 			dialog.initial_vehicle = str(finished.vehicle_id)
@@ -126,13 +148,7 @@ func run_create_challenge_dialog(app: Node, version: String = "", vehicle: Strin
 		if race_now: app._race_created_challenge.call_deferred(str(app.challenges.selected.code),app.challenges.scope())
 		else: app._show_challenge_ready()
 	dialog.race_to_set_requested.connect(app._race_for_challenge)
-	if not ticket_id.is_empty() and is_instance_valid(app.game) and not is_instance_valid(app.content):
-		app._challenge_return_ui = app.root_ui
-		app._challenge_return_screen = app.screen
-		app.menu_layer.remove_child(app.root_ui)
-		app.root_ui = null
-	app._show_screen("challenge_create")
-	app.content.add_child(dialog)
+	parent.add_child(dialog)
 	dialog.canceled.connect(app._close_challenge_create)
 	dialog.popup_centered()
 

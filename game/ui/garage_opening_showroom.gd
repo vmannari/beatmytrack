@@ -124,15 +124,17 @@ func _begin_studio() -> void:
 		if not _record_choice.is_empty(): super.update_records(_record_choice)
 		# The reflection targets draw before the main image. Compatibility is
 		# settled on the second draw. Vulkan also needs its sky radiance passes.
-		for _settle: int in range(_settle_draw_count()):
-			if not _current_preparation(): break
+		var settled: int = 0
+		while settled < _settle_draw_count() and _current_preparation():
 			while _current_preparation() and not _current_warm_batch(): await get_tree().process_frame
 			if not _current_preparation(): break
+			var draw_revision: int = _draw_pause_revision
 			super._process(0.0)
 			showroom_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 			reflections.request_draw()
 			if DisplayServer.get_name()!="headless": await RenderingServer.frame_post_draw
 			else: await get_tree().process_frame
+			if draw_revision == _draw_pause_revision: settled += 1
 		if not _current_studio(): return
 		while _current_preparation() and not _current_warm_batch(): await get_tree().process_frame
 		if not _current_studio(): return
@@ -154,6 +156,7 @@ func _begin_studio() -> void:
 	_record_live_draw()
 
 func _build_world() -> void:
+	build_allowed = _entry_presented
 	cooperative_build=true
 	await super._ready()
 
@@ -246,4 +249,7 @@ static func _retire_loads(paths: Array[String],tree_ref: WeakRef) -> void:
 		if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS: pending.append(path)
 		elif status in [ResourceLoader.THREAD_LOAD_LOADED,ResourceLoader.THREAD_LOAD_FAILED]: ResourceLoader.load_threaded_get(path)
 	var tree: Object=tree_ref.get_ref()
-	if not pending.is_empty() and is_instance_valid(tree): tree.process_frame.connect(_retire_loads.bind(pending,tree_ref),CONNECT_ONE_SHOT)
+	if not pending.is_empty() and is_instance_valid(tree):
+		# Each superseded selection owns a separate set of worker requests.
+		await tree.process_frame
+		_retire_loads(pending,tree_ref)

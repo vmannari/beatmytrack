@@ -6,6 +6,8 @@ signal vehicle_selected(index: int)
 signal track_loaded(state: Dictionary)
 signal track_invalidated
 signal preparation_requested(entry: Dictionary)
+signal replace_for_scope
+var scope_current: Callable
 const Badge = preload("res://ui/biome_badge.gd")
 var client: Node
 var cloud: Node
@@ -20,6 +22,10 @@ var _ends_at: int = 0
 var _server_now: int = 0
 var _sample_msec: int = 0
 var _busy: bool = false
+var _visit: int = 0
+var _parked: bool = false
+var _parked_response: Variant
+var _response_msec: int = 0
 var _expired_refresh: bool = false
 var _retry_msec: int = 0
 var _last_minute: int = -1
@@ -187,9 +193,9 @@ func _build_race_panel() -> void:
 	card.get_child(0).add_child(_rating_row)
 	_rating_row.hide()
 
-func _update_week() -> void:
+func _update_week(entries: Variant = null) -> void:
 	if not is_instance_valid(_week_strip): return
-	_week_strip.entries = preload("res://persistence/daily_progress.gd").load_entries(records)
+	_week_strip.entries = entries if entries is Dictionary else preload("res://persistence/daily_progress.gd").load_entries(records)
 	_week_strip.day = _server_now/86400
 	_week_strip.vehicle = VehicleCatalog.selected
 	_week_strip.refresh()
@@ -304,10 +310,11 @@ func _show_track() -> void:
 	_standings_button.disabled = false
 	_race_panel.client = client
 	_race_panel.records = records
-	_race_panel.configure(_server_now/86400,str(entry.version_id),_ends_at)
-	_update_week()
+	var entries := preload("res://persistence/daily_progress.gd").load_entries(records)
+	_race_panel.configure(_server_now/86400,str(entry.version_id),_ends_at,entries)
+	_update_week(entries)
 	_arrange.call_deferred()
-	preparation_requested.emit(entry)
+	if not page_preview: preparation_requested.emit(entry)
 
 func _update_rating() -> void:
 	_rating.text = "%.1f (%d)" % [float(entry.rating_average),int(entry.rating_count)] if entry.get("rating_average") != null else tr("Unrated (0)")
@@ -321,17 +328,54 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(client): client.cancel_public_reads(get_instance_id())
 
+func identity_changed() -> void:
+	if not page_preview: _check_scope()
+
+func _check_scope() -> bool:
+	if not scope_current.is_valid() or scope_current.call(): return true
+	# Cached data, request callbacks and standings all belong to the original
+	# service/account. A parked page rebinds them together on its next visit.
+	if not page_preview and is_inside_tree() and not is_queued_for_deletion():
+		replace_for_scope.emit()
+	return false
+
+func deactivate() -> void:
+	_visit += 1
+	_parked = true
+	page_preview = true
+	_race_panel.deactivate()
+
 func activate() -> void:
+	var arriving: bool = page_preview
+	_parked = false
 	page_preview = false
+	if not _check_scope(): return
 	_race_panel.preview = false
 	_race_panel.vehicle = VehicleCatalog.selected
-	if not entry.is_empty():
-		_race_panel.ensure_fresh()
-		_update_week()
-	if entry.is_empty() and not _busy: refresh()
+	if _parked_response != null:
+		var response: Dictionary = _parked_response
+		_parked_response = null
+		_apply_track_response(response)
+		return
+	if _busy: return
+	if entry.is_empty():
+		if Time.get_ticks_msec() >= _retry_msec: refresh()
+		return
+	# A parked page receives no process ticks. Check UTC rollover and
+	# moderation before enabling its existing controls.
+	if not cloud._allowed(entry):
+		refresh()
+		return
+	_process(0.0)
+	if _busy or entry.is_empty(): return
+	var entries := preload("res://persistence/daily_progress.gd").load_entries(records)
+	_race_panel.ensure_fresh(entries)
+	_update_week(entries)
+	if arriving: preparation_requested.emit(entry)
 
 func refresh() -> void:
 	if _busy or not is_inside_tree(): return
+	if not _check_scope(): return
 	track_invalidated.emit()
 	_busy = true
 	_retry_msec = 0
@@ -351,6 +395,14 @@ func refresh() -> void:
 	var response: Dictionary = await client.request_api("/track-of-the-day",HTTPClient.METHOD_GET,{},"",true) if client.signed_in() else await client.request_public("/track-of-the-day",get_instance_id())
 	if not is_inside_tree(): return
 	_busy = false
+	if not _check_scope(): return
+	_response_msec = Time.get_ticks_msec()
+	if _parked:
+		_parked_response = response
+		return
+	_apply_track_response(response)
+
+func _apply_track_response(response: Dictionary) -> void:
 	entry = {}
 	for child: Node in _card_slot.get_children():
 		_card_slot.remove_child(child)
@@ -363,11 +415,14 @@ func refresh() -> void:
 	var data: Dictionary = response.get("data",{})
 	_ends_at = int(data.get("ends_at",0))
 	_server_now = int(data.get("server_now",0))
-	_sample_msec = Time.get_ticks_msec()
+	_sample_msec = _response_msec
 	_expired_refresh = false
 	if data.get("track") is not Dictionary or _ends_at <= _server_now:
 		_status.text = "No track is available today. Check back tomorrow."
 		_retry.show()
+		return
+	if _ends_at <= _server_now + (Time.get_ticks_msec()-_sample_msec)/1000:
+		refresh()
 		return
 	entry = cloud.entry_from_metadata(data.track)
 	if not cloud._valid_entry(entry) or not cloud._allowed(entry):
@@ -393,11 +448,13 @@ func _process(_delta: float) -> void:
 			refresh()
 
 func _request_race() -> void:
-	if _busy or entry.is_empty(): return
+	if page_preview or _busy or entry.is_empty(): return
+	if not _check_scope(): return
 	# Recheck rollover, blocks and moderation immediately before ordinary racing.
 	var version: String = str(entry.version_id)
+	var visit: int = _visit
 	await refresh()
-	if not entry.is_empty() and str(entry.version_id) == version:
+	if is_inside_tree() and visit == _visit and not page_preview and _check_scope() and not entry.is_empty() and str(entry.version_id) == version:
 		var requested: Dictionary = entry.duplicate(true)
 		requested["daily_day"] = _server_now/86400
 		race_requested.emit(requested)
@@ -407,7 +464,7 @@ func _open_standings() -> void:
 	if is_instance_valid(_standings):
 		_standings.popup_centered()
 		return
-	var dialog := preload("res://ui/daily_standings.gd").new()
+	var dialog = load("res://ui/daily_standings.gd").new()
 	dialog.flying_laps = true
 	dialog.records = records
 	dialog.client = client
@@ -422,7 +479,7 @@ func _open_standings() -> void:
 		vehicle_selected.emit(index)
 		_race_panel.vehicle = VehicleCatalog.IDS[index]
 		_race_panel.refresh()
-		_update_week())
+		_update_week(preload("res://persistence/daily_progress.gd").load_entries(records)))
 	dialog.day_changed.connect(refresh)
 	dialog.contract_changed.connect(refresh)
 	_standings = dialog

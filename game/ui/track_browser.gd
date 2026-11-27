@@ -76,6 +76,8 @@ var tile_stride: int = int(TRACK_CARD_STRIDE)
 var gallery_slot: Control
 var _cloud_catalog_state: Array = []
 var _page_dirty: bool = false
+var _parked: bool = false
+var _presented_filters: Dictionary = {}
 var _detail_state: Array = []
 var _comparison_view_key: String = ""
 var _detail_loading: bool = false
@@ -468,7 +470,7 @@ func _load_catalog() -> void:
 	loading = true
 	catalog.clear_resolved()
 	await get_tree().process_frame
-	if not is_inside_tree(): return
+	if not is_inside_tree() or _parked: return
 	var revision: int = library.revision
 	var slice_start: int = Time.get_ticks_usec()
 	catalog.entries.clear()
@@ -506,22 +508,47 @@ func _load_catalog() -> void:
 	_random_on_open()
 	if cloud != null: cloud.query_discovery(state,records.settings.get("favorites",[]),records.settings.get("raced_tracks",[]))
 
-func activate_page() -> void:
+func deactivate_page() -> void:
+	_parked = true
+	page_preview = true
+	if selecting or _resolve_job != null or not _requested_entry.is_empty():
+		_selection_serial += 1
+		if _resolve_job != null:
+			_resolve_job.cancel()
+			_resolve_job = null
+		_requested_entry = {}
+		preview_entry = {}
+		selecting = false
+		_detail_state.clear()
+	# Selected-track preparation belongs to the visible visit.
+	_preparation_since = 0
+	_preparation_sent = false
+
+func activate_page(current_track: NativeTrack = null) -> void:
 	if not page_preview: return
+	_parked = false
 	page_preview = false
-	_comparison_selection = ""
+	if current_track != null and current_track != selected_track:
+		_selection_serial += 1
+		selected_track = current_track
+		preview_entry = {}
+		_page_dirty = true
+	# Opening a section from another menu updates the shared filter state.
+	if state != _presented_filters: _page_dirty = true
 	# The cached controls and metadata are already current. Rebuilding both
 	# sections here introduces a visible hitch just as the page finishes arriving.
 	if catalog.indexed_revision != library.revision:
 		_load_catalog()
 	else:
-		if _page_dirty:
-			if cloud != null: _cloud_changed()
-			_refresh()
+		# A cloud or discovery notification received while parked needs one
+		# reconciliation, even if it only changed local discovery results.
+		if _page_dirty and cloud != null:
+			_cloud_changed(true)
+		else:
+			if _page_dirty: _refresh()
+			_random_on_open()
 			_show_detail()
-			_page_dirty = false
-		_random_on_open()
-		_show_detail()
+		_page_dirty = false
 		_warm_visible_comparisons(maxi(0,int(gallery.scroll_horizontal/tile_stride)-1))
 		if cloud != null: cloud.query_discovery(state,records.settings.get("favorites",[]),records.settings.get("raced_tracks",[]))
 
@@ -587,12 +614,12 @@ func _sync_discovery_window() -> void:
 		_tile_start = -1
 		_list_start = -1
 
-func _cloud_changed() -> void:
+func _cloud_changed(refresh_discovery: bool = false) -> void:
 	if page_preview:
 		_page_dirty = true
 		return
 	if is_instance_valid(cloud_status): cloud_status.text = cloud.status
-	if not _sync_cloud_catalog(): return
+	if not _sync_cloud_catalog() and not refresh_discovery: return
 	_refresh()
 	_random_on_open()
 	if not selecting:
@@ -612,7 +639,7 @@ func _selected_is_available() -> bool:
 	return selected_track.metadata.has("cloud_version") and catalog.entries.any(func(entry: Dictionary) -> bool: return str(entry.id) == selected_track.identity)
 
 func _random_on_open() -> void:
-	if selection_only: return
+	if selection_only or page_preview: return
 	var focus_id: String = str(state.get("focus_track",""))
 	if not focus_id.is_empty():
 		for entry: Dictionary in matches:
@@ -645,6 +672,7 @@ func _clear(parent: Node) -> void:
 
 func _refresh() -> void:
 	if not is_instance_valid(grid): return
+	_presented_filters = state.duplicate(true)
 	matches = discovery.query(catalog,state,records.settings.get("favorites",[]),records.settings.get("track_ratings",{}),records.settings.get("raced_tracks",[]))
 	var signature: String = str([state.get("section","all"),state.get("feed","recommended"),state.get("search",""),state.get("search_kind",0),state.get("theme","all"),state.get("sort","name"),state.get("minimum_rating",0.0),state.get("race_count","any"),state.get("age_days",0),state.get("race_history","any")])
 	if signature != _query_signature:
@@ -1283,7 +1311,7 @@ func _heading(parent: Control, caption: String, icon: String) -> HBoxContainer:
 	return row
 
 func _show_detail(preview_snapshot: Dictionary = {}) -> void:
-	if selection_only: return
+	if selection_only or _parked: return
 	if list_open: return
 	if selected_track.metadata.get("metadata_only",false) and preview_snapshot.is_empty():
 		if preview_entry.is_empty(): preview_entry = selected_track.metadata.cloud_entry.duplicate(true)
@@ -1346,7 +1374,7 @@ func _show_detail(preview_snapshot: Dictionary = {}) -> void:
 		_detail_state = []
 	pending_records.hide()
 	detail.show()
-	var current: Array = [selected_track,key,available,pb,snapshot,cloud_version,exceptional_wait]
+	var current: Array = [selected_track,VehicleCatalog.selected,key,available,pb,snapshot,cloud_version,exceptional_wait]
 	if current == _detail_state:
 		_show_hero(str(metadata.get("title",metadata.get("name",selected_track.identity))).to_upper() if available else "CHOOSE A TRACK",str(metadata.get("theme","pine")) if available else "pine")
 		return

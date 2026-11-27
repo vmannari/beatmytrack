@@ -17,13 +17,27 @@ var practice_validation: TrackSession
 var practice_validation_eligible: bool = true
 
 var storm_weather: Control
-var night_ambience: Node
-var grass_birds: Node
-var grass_nature: Node
-var desert_ambience: Node
+const AMBIENCE_BY_THEME: Dictionary = {
+	"pine":["grass_birds","grass_nature"],
+	"desert":["desert_ambience","desert_rattlesnake"],
+	"night_city":["night_ambience"],
+	"winter":["winter_wind"]
+}
+var _ambience_nodes: Dictionary = {}
+var _active_ambience: Array[Node] = []
+var night_ambience: Node:
+	get: return _ambience_node("night_ambience")
+var grass_birds: Node:
+	get: return _ambience_node("grass_birds")
+var grass_nature: Node:
+	get: return _ambience_node("grass_nature")
+var desert_ambience: Node:
+	get: return _ambience_node("desert_ambience")
 var desert_sand_wind: Node3D
-var desert_rattlesnake: Node
-var winter_wind: Node
+var desert_rattlesnake: Node:
+	get: return _ambience_node("desert_rattlesnake")
+var winter_wind: Node:
+	get: return _ambience_node("winter_wind")
 var winter_snow_wind: Node3D
 var weather_layer: CanvasLayer
 var mobile_world_aa: CanvasLayer
@@ -38,6 +52,7 @@ var handling_test_enabled: bool = true
 var handling_test_index: int = -1
 var countdown_ticks: int = 0
 var cooperative_preparation: bool = false
+var _preparation_slice_started: int = 0
 var preparation_complete: bool = false
 var preparation_current: Callable
 var _preparation_cancelled: bool = false
@@ -186,14 +201,14 @@ func _ready() -> void:
 	_render_viewport = get_viewport()
 	_base_msaa = _render_viewport.msaa_3d
 	_graphics = GraphicsPreferences.preferences(preference_records.settings if preference_records != null else {})
-	var safe_depth: bool = preload("res://track/mobile_world_aa.gd").required(OS.has_feature("mobile"),RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name())
+	var safe_depth: bool = OS.has_feature("mobile") and load("res://track/mobile_world_aa.gd").required(true,RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name())
 	var aa: Dictionary = GraphicsPreferences.antialiasing(_graphics.anti_aliasing,_base_msaa,safe_depth)
 	_render_viewport.msaa_3d = aa.msaa
 	if aa.fxaa:
 		# Adreno's implicit MSAA depth copy loses opaque surfaces and corrupts
 		# soft particles/contact shadows. Preserve AA after the world instead.
 		_render_viewport.msaa_3d = Viewport.MSAA_DISABLED
-		mobile_world_aa = preload("res://track/mobile_world_aa.gd").new()
+		mobile_world_aa = load("res://track/mobile_world_aa.gd").new()
 		add_child(mobile_world_aa)
 	_base_render_scale = _render_viewport.scaling_3d_scale
 	_base_shadow_size = int(ProjectSettings.get_setting_with_override("rendering/lights_and_shadows/directional_shadow/size"))
@@ -226,6 +241,9 @@ func _ready() -> void:
 	shader_profile.begin(self,shader_telemetry)
 	var world: Node3D = $World
 	countdown_ticks = 360 if production_mode and not editor_test else 0
+	# Load the sound bank while the ground worker and scenery reader run.
+	vehicle_audio = VehicleAudio.new()
+	add_child(vehicle_audio)
 	await _build_ground(world)
 	if not _preparation_is_current(): return
 	var light := DirectionalLight3D.new()
@@ -265,7 +283,7 @@ func _ready() -> void:
 		car.customisation = VehicleCustomisation.for_car(preference_records.settings, vehicle_id)
 	world.add_child(car)
 	while not car.model_ready:
-		if not await _preparation_checkpoint(): return
+		if not await _preparation_checkpoint(true): return
 	if profile_enabled: preparation_costs.car_us = Time.get_ticks_usec()-preparation_mark
 	if profile_enabled:
 		preparation_costs.car_yields = car.model_yields
@@ -273,6 +291,8 @@ func _ready() -> void:
 		preparation_costs.car_slice_at = car.model_slice_at
 	# Weather is created before the car during startup; bind its real footprint
 	# as soon as the presentation node exists.
+	preload("res://presentation/rally_finish.gd").apply_paint(car)
+	preload("res://presentation/rally_finish.gd").apply_driving_glass(car)
 	if winter_snow_wind != null: winter_snow_wind.car_visual = car
 	if production_mode and not editor_test and native_track != null and preference_records != null:
 		personal_ghost = PersonalGhost.new()
@@ -302,14 +322,13 @@ func _ready() -> void:
 	if native_track != null and native_track.metadata.get("theme", "pine") == "winter":
 		await sand_dust.configure_snow_surface(track_ground,cooperative_preparation,_preparation_is_current)
 		if not _preparation_is_current(): return
-	vehicle_audio = VehicleAudio.new()
-	add_child(vehicle_audio)
 	vehicle_audio.configure(vehicle_id,handling,car)
 	if profile_enabled: preparation_costs.effects_audio_wall_us = Time.get_ticks_usec()-preparation_mark
 	if not await _preparation_checkpoint(): return
 	if cooperative_preparation and DisplayServer.get_name() != "headless":
 		preparation_mark = Time.get_ticks_usec() if profile_enabled else 0
 		world_render_preparation = preload("res://race/world_render_preparation.gd").new()
+		world_render_preparation.isolate_draws = true
 		add_child(world_render_preparation)
 		world_render_preparation.hold(world)
 		if profile_enabled: preparation_costs.hold_us = Time.get_ticks_usec()-preparation_mark
@@ -597,20 +616,15 @@ func _present_frame(delta: float) -> void:
 func _present_frame_scoped(delta: float) -> void:
 	if not preparation_complete or sim == null:
 		return
-	if hud != null: hud.set_handling_test_countdown(countdown_ticks > 0)
+	if hud != null: hud.set_handling_test_hidden(countdown_ticks > 0 or track_session.finished)
 	_present_drift_haptics(delta)
 	var presented: VehicleSimulation = finish_sim if finish_sim != null else sim
 	var profile_start: int = Time.get_ticks_usec() if profile_enabled else 0
 	if storm_weather != null and storm_weather.visible: storm_weather.advance(delta,paused,finish_sim != null)
-	if night_ambience != null: night_ambience.present(delta,paused,finish_sim != null)
-	if night_ambience != null:
+	for ambience: Node in _active_ambience: ambience.present(delta,paused,finish_sim != null)
+	if _ambience_nodes.has("night_ambience"):
 		var night_props: Node = track_ground.get_node_or_null("NightPropEffects") if is_instance_valid(track_ground) else null
 		if night_props != null: night_props.advance(delta,paused)
-	if grass_birds != null: grass_birds.present(delta,paused,finish_sim != null)
-	if grass_nature != null: grass_nature.present(delta,paused,finish_sim != null)
-	if desert_ambience != null: desert_ambience.present(delta,paused,finish_sim != null)
-	if desert_rattlesnake != null: desert_rattlesnake.present(delta,paused,finish_sim != null)
-	if winter_wind != null: winter_wind.present(delta,paused,finish_sim != null)
 	if sand_dust != null: sand_dust.set_water_paused(paused)
 	if cloud_shadow != null and not paused:
 		cloud_elapsed += delta
@@ -772,7 +786,7 @@ func restart() -> void:
 	if hud != null: hud.close_pause_menu()
 	attempt_practice = editor_test or handling_test_index >= 0
 	countdown_ticks = 360 if production_mode and not editor_test else 0
-	if hud != null: hud.set_handling_test_countdown(countdown_ticks > 0)
+	if hud != null: hud.set_handling_test_hidden(countdown_ticks > 0)
 	countdown_label.text = ""
 	finish_sim = null
 	finish_ticks = 0
@@ -791,12 +805,9 @@ func restart() -> void:
 	if vehicle_audio != null: vehicle_audio.reset()
 	_save_condition()
 	car_weathering.last_tick = -1
-	if grass_birds != null: grass_birds.reset()
-	if grass_nature != null: grass_nature.reset()
-	if desert_ambience != null: desert_ambience.reset()
+	for ambience: Node in _active_ambience:
+		if ambience.has_method("reset"): ambience.reset()
 	if desert_sand_wind != null: desert_sand_wind.reset()
-	if desert_rattlesnake != null: desert_rattlesnake.reset()
-	if winter_wind != null: winter_wind.reset()
 	if winter_snow_wind != null: winter_snow_wind.reset()
 	if preference_records != null:
 		GameSoundtrack.instance().bind_records(preference_records)
@@ -804,7 +815,7 @@ func restart() -> void:
 	GameSoundtrack.instance().begin_race(self,str(native_track.metadata.get("theme","pine")) if native_track != null else "pine",sim.state)
 	practice_validation = TrackSession.new(120,1)
 	var authored: Dictionary = native_track.metadata.get("creator_document",{}) if native_track!=null else {}
-	practice_validation_eligible = handling_test_index < 0 and authored.has("start_line") and RoadPieces.route_from_pieces(authored).ok
+	practice_validation_eligible = editor_test and handling_test_index < 0 and authored.has("start_line") and RoadPieces.route_from_pieces(authored).ok
 	checkpoint_marker.previous_gate = -2
 	checkpoint_marker.visible = false
 	hud.checkpoint_notice.clear()
@@ -867,7 +878,7 @@ func select_profile(index: int) -> void:
 
 func select_handling_test(index: int) -> void:
 	var names: Array = HandlingTestPresets.names(vehicle_id)
-	if not handling_test_enabled or not preparation_complete or is_instance_valid(rewind_panel) or index < -1 or index >= names.size() or names.is_empty():
+	if not handling_test_enabled or not preparation_complete or track_session.finished or is_instance_valid(rewind_panel) or index < -1 or index >= names.size() or names.is_empty():
 		if hud != null and hud.handling_test_choice != null: hud.handling_test_choice.select(handling_test_index + 1)
 		return
 	if index == handling_test_index: return
@@ -879,6 +890,7 @@ func select_handling_test(index: int) -> void:
 	handling = VehicleCatalog.config(vehicle_id, profile_index) if index < 0 else HandlingTestPresets.config(vehicle_id, index)
 	sim.config = handling
 	hud.handling_test_index = index
+	if hud.handling_test_choice != null: hud.handling_test_choice.select(index + 1)
 	hud.show_config(handling)
 	if hud.rewind_button != null: hud.rewind_button.visible = index < 0 and not bool(get_meta("tutorial_lesson",false))
 	restart()
@@ -1161,7 +1173,7 @@ func _build_ground(world: Node3D) -> void:
 		track_ground = visual
 	else:
 		bridge_presentation = null
-		var visual := PlaygroundVisual.new()
+		var visual: Node3D = load("res://track/playground_visual.gd").new()
 		world.add_child(visual)
 		visual.build(yard)
 		track_ground = visual
@@ -1176,9 +1188,13 @@ func cancel_preparation() -> void:
 	if _ground_preparation_job != null: _ground_preparation_job.cancel()
 
 
-func _preparation_checkpoint() -> bool:
+func _preparation_checkpoint(wait_for_work: bool = false) -> bool:
 	if not _preparation_is_current(): return false
-	if cooperative_preparation: await get_tree().process_frame
+	# Fast stages can share a frame. An asynchronously building car still
+	# needs the tree to advance even when its current slice costs very little.
+	if cooperative_preparation and (wait_for_work or Time.get_ticks_usec()-_preparation_slice_started >= 6000):
+		await get_tree().process_frame
+		_preparation_slice_started = Time.get_ticks_usec()
 	return _preparation_is_current()
 
 
@@ -1271,6 +1287,14 @@ func _capture_frame() -> void:
 	get_tree().quit()
 
 
+func _ambience_node(component: String) -> Node:
+	if _ambience_nodes.has(component): return _ambience_nodes[component]
+	if not is_inside_tree(): return null
+	var ambience: Node = load("res://track/"+component+".gd").new()
+	_ambience_nodes[component] = ambience
+	add_child(ambience)
+	return ambience
+
 func _update_weather() -> void:
 	_update_cloud_shadows()
 	if weather_layer != null:
@@ -1278,29 +1302,19 @@ func _update_weather() -> void:
 		weather_layer.queue_free()
 		weather_layer = null
 		storm_weather = null
-	TrackTheme.apply_lighting(str(native_track.metadata.get("theme","pine")) if native_track != null else "pine",biome_environment,biome_light)
+	preload("res://presentation/circuit_lighting.gd").apply(str(native_track.metadata.get("theme","pine")) if native_track != null else "pine",biome_environment,biome_light)
 	biome_light.shadow_enabled = _graphics.get("shadow_quality","auto") != "off"
 	var weather_theme: String = str(native_track.metadata.get("theme","pine")) if native_track != null else "pine"
 	if impact_cracks != null: impact_cracks.configure(weather_theme)
 	if car != null: electric_glass_lighting.configure(car, weather_theme)
 	if car != null and car_weathering.theme != weather_theme:
 		car_weathering.configure(car, weather_theme, handling)
-	if night_ambience == null:
-		night_ambience = load("res://track/night_ambience.gd").new()
-		add_child(night_ambience)
-	night_ambience.configure(weather_theme)
-	if grass_birds == null:
-		grass_birds = load("res://track/grass_birds.gd").new()
-		add_child(grass_birds)
-	grass_birds.configure(weather_theme)
-	if grass_nature == null:
-		grass_nature = load("res://track/grass_nature.gd").new()
-		add_child(grass_nature)
-	grass_nature.configure(weather_theme)
-	if desert_ambience == null:
-		desert_ambience = load("res://track/desert_ambience.gd").new()
-		add_child(desert_ambience)
-	desert_ambience.configure(weather_theme)
+	_active_ambience.clear()
+	for component: String in AMBIENCE_BY_THEME.get(weather_theme,[]):
+		_active_ambience.append(_ambience_node(component))
+	# Cycling circuits silences previously active voices. A fresh race loads
+	# only the scripts and audio clips belonging to the course on screen.
+	for ambience: Node in _ambience_nodes.values(): ambience.configure(weather_theme)
 	if desert_sand_wind != null:
 		desert_sand_wind.get_parent().remove_child(desert_sand_wind)
 		desert_sand_wind.queue_free()
@@ -1309,14 +1323,6 @@ func _update_weather() -> void:
 		desert_sand_wind = load("res://track/desert_sand_wind.gd").new()
 		$World.add_child(desert_sand_wind)
 		desert_sand_wind.configure(native_track, track_ground)
-	if desert_rattlesnake == null:
-		desert_rattlesnake = load("res://track/desert_rattlesnake.gd").new()
-		add_child(desert_rattlesnake)
-	desert_rattlesnake.configure(weather_theme)
-	if winter_wind == null:
-		winter_wind = load("res://track/winter_wind.gd").new()
-		add_child(winter_wind)
-	winter_wind.configure(weather_theme)
 	if winter_snow_wind != null:
 		winter_snow_wind.get_parent().remove_child(winter_snow_wind)
 		winter_snow_wind.queue_free()
@@ -1378,13 +1384,13 @@ func open_rewind() -> void:
 	trails.hide()
 	sand_dust.hide()
 	rewind_origin = {"state":RewindHistory.properties(sim.state),"session":RewindHistory.properties(track_session,true),"glass_damage":impact_cracks.side_damage}
-	rewind_panel = preload("res://ui/rewind_panel.gd").new()
+	rewind_panel = load("res://ui/rewind_panel.gd").new()
 	add_child(rewind_panel)
 	rewind_panel.selected.connect(preview_rewind)
 	rewind_panel.cancelled.connect(cancel_rewind)
 	rewind_panel.confirmed.connect(confirm_rewind)
 	rewind_panel.configure(rewind_choices,sim.state.tick,camera,native_track)
-	rewind_ghosts = preload("res://vehicle/rewind_ghosts.gd").new()
+	rewind_ghosts = load("res://vehicle/rewind_ghosts.gd").new()
 	add_child(rewind_ghosts)
 	var markers: Array[Dictionary] = rewind_choices.duplicate()
 	markers.append({"tick":sim.state.tick,"state":rewind_origin.state})

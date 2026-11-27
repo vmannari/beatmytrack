@@ -110,6 +110,12 @@ func run() -> void:
 	await ready_page()
 	timings.cold_ready_ms = (Time.get_ticks_usec()-began)/1000.0
 	check(feed.paths.size() == 2,"cold page reads metadata and standings once")
+	var week_day: Node = page._week_strip.find_child("DailyWeekDay0",true,false)
+	var medal: Node = page._race_panel._medals.get_child(0)
+	var fresh_count: int = feed.paths.size()
+	page.deactivate()
+	page.activate()
+	check(feed.paths.size() == fresh_count and page._week_strip.find_child("DailyWeekDay0",true,false) == week_day and page._race_panel._medals.get_child(0) == medal,"a fresh Daily return preserves the rendered week and standings without another request")
 	await capture("cold-ready")
 	if phase == "seed":
 		finish()
@@ -176,6 +182,14 @@ func run() -> void:
 	feed.held = false
 	feed.released.emit()
 	check(raced.size() == 1 and raced[0].version_id == VERSION,"fresh authority emits the exact race revision")
+	feed.held = true
+	page._request_race()
+	page.deactivate()
+	feed.held = false
+	feed.released.emit()
+	check(raced.size() == 1,"leaving Daily cancels a race still awaiting authority")
+	page.activate()
+	check(not page.entry.is_empty() and raced.size() == 1,"returning to Daily displays the revalidated event without starting the cancelled race")
 	await ready_page()
 	# A different vehicle/account/origin and malformed/old/expired files cannot
 	# borrow the previous request or expose its presentation.
@@ -228,6 +242,31 @@ func run() -> void:
 	check(IO.read(path).items.size() == Cache.MAX_ITEMS,"disk cache retains at most eight snapshots")
 	Cache.erase(app.records,"11","track")
 	check(Cache.read(app.records,"11","track").is_empty(),"explicit metadata invalidation removes its saved snapshot")
+	var parked: Node = page
+	var late: Array = []
+	parked.track_loaded.connect(func(_state: Dictionary) -> void: late.append(true))
+	feed.held = true
+	parked.refresh()
+	parked.deactivate()
+	feed.origin = "http://parked-origin.invalid"
+	feed.held = false
+	feed.released.emit()
+	check(late.is_empty() and parked._parked_response == null,"a parked Daily rejects metadata completed under an obsolete service origin")
+	parked.activate()
+	page = app.content.find_child("TrackOfDayPage",true,false)
+	check(page != parked and not parked.is_inside_tree(),"returning to Daily rebinds the same guest to the new service")
+	await ready_page()
+	check(app._daily_track_cache_scope == app._daily_cache_scope(),"the replacement writes only the current service's event")
+	var previous: Node = page
+	previous.race_requested.connect(func(_entry: Dictionary) -> void: late.append(true))
+	feed.held = true
+	previous._request_race()
+	feed.origin = "http://active-origin.invalid"
+	feed.held = false
+	feed.released.emit()
+	page = app.content.find_child("TrackOfDayPage",true,false)
+	check(page != previous and late.is_empty(),"an authority response from the previous service cannot launch a race")
+	await ready_page()
 	finish()
 
 func finish() -> void:

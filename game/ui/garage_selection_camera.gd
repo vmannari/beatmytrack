@@ -25,7 +25,7 @@ func _orbit() -> void:
 	var view: CarShowroom = _showroom
 	# One room composition for every car, with clearance for the Forklift mast.
 	# Browsing only replaces the car; tilt and zoom remain player-controlled.
-	var angle: float = view.elevation+0.04
+	var angle: float = view.elevation
 	var target := Vector3(0,1.0+GarageEnvironment.DECK_HEIGHT,0)
 	var direction := Vector3(0,sin(angle),-cos(angle))
 	var basis: Basis = Transform3D(Basis.IDENTITY,target+direction).looking_at(target).basis
@@ -33,7 +33,7 @@ func _orbit() -> void:
 	var tangent: float = tan(deg_to_rad(view.camera.fov)*0.5)
 	var minimum: float = _minimum_distance(view,basis,target,tangent,aspect)
 	# Leave usable zoom-in travel, then stop before any car can cross an edge.
-	var home: float = maxf(view.garage_distance*0.96,minimum*1.18)
+	var home: float = maxf(view.garage_distance*0.86,minimum*1.08)
 	view.zoom = maxf(view.zoom,minimum/home)
 	var distance: float = home*view.zoom
 	var point: Vector3 = target+direction*distance

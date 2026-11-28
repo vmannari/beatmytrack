@@ -131,7 +131,7 @@ func editor() -> void:
 		await process_frame
 	check(app.get("canvas") != null and app.get("canvas").native_preview != null,"actual Winter editor prepares the rotated sculpture")
 	app.call("_editor_category","objects")
-	var browser: ObjectBrowser = app.get("object_browser"); browser.category = "Props"; browser.page = 0; browser.refresh(); browser.choose("ice_compact")
+	var browser: ObjectBrowser = app.get("object_browser"); browser.show_category("Props"); browser.choose("ice_compact")
 	check(browser.current == "ice_compact","actual Winter palette selects the sculpture")
 	root.size = Vector2i(1280,720); root.content_scale_size = root.size
 	await frames(35)

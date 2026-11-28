@@ -130,7 +130,7 @@ func editor_capture(folder: String) -> void:
 		await process_frame
 	check(app.get("canvas") != null and app.get("canvas").native_preview != null,"real Winter editor prepares the refined saved models")
 	app.call("_editor_category","objects")
-	var browser: ObjectBrowser = app.get("object_browser"); browser.category = "Buildings"; browser.page = 0; browser.refresh()
+	var browser: ObjectBrowser = app.get("object_browser"); browser.show_category("Buildings")
 	root.size = Vector2i(1280,720); root.content_scale_size = root.size
 	for tick: int in range(35): await process_frame
 	await RenderingServer.frame_post_draw

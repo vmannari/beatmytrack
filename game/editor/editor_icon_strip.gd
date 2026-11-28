@@ -31,8 +31,7 @@ class Action extends EditorButton:
 		disabled = source.disabled
 		tooltip_text = GameText.message(label)
 		accessibility_name = tooltip_text
-		if horizontal: EditorStyle.dock_button(self,"quiet",active)
-		else: EditorStyle.quiet(self,active)
+		EditorStyle.quiet(self,active)
 		queue_redraw()
 
 	func _activate() -> void:
@@ -43,7 +42,6 @@ class Action extends EditorButton:
 		if source is CheckButton or source.name == "EditorRaceLighting":
 			source.button_pressed = not source.button_pressed
 		if strip.name == "EditorMap" and not source is CheckButton and source.name != "EditorRaceLighting": strip.hide()
-		if horizontal: strip.hide()
 		source.pressed.emit()
 
 	func _open_choices(option: OptionButton) -> void:
@@ -110,14 +108,11 @@ static func refresh(panel: PanelContainer) -> void:
 	if not panel.has_meta("strip_source"): return
 	var actions: VBoxContainer = panel.find_child("StripActions",true,false)
 	if actions == null: return
-	var labelled: bool = panel.has_meta("object_menu_anchor")
-	var close: Control = panel.find_child("Close"+str(panel.name),true,false)
-	close.visible = not labelled
-	panel.add_theme_stylebox_override("panel",EditorStyle.dock_panel() if labelled else EditorStyle.panel())
+	panel.add_theme_stylebox_override("panel",EditorStyle.panel())
 	for child: Node in actions.get_children(): actions.remove_child(child); child.queue_free()
 	var sources: Array[BaseButton] = []
 	_collect(panel.get_meta("strip_source"),sources)
-	var icons: Dictionary = {"NewTrack":"plus","LoadTrack":"load","SaveTrack":"save","PublishTrack":"publish","ShareTrack":"share","EditorHelp":"help","EditorDetailedScenery":"scenery","EditorRaceLighting":"biome","ClearTrack":"trash","BrushProtectRoad":"protect","BrushMaterial":"surface","BrushShape":"brush_round","BrushRemovePoint":"undo","BrushCancel":"cancel_preview","CopyObject":"copy","MultiSelectObjects":"multi_select","NextObject":"cycle_objects"}
+	var icons: Dictionary = {"NewTrack":"plus","LoadTrack":"load","SaveTrack":"save","PublishTrack":"publish","ShareTrack":"share","EditorHelp":"help","EditorDetailedScenery":"scenery","EditorRaceLighting":"biome","ClearTrack":"trash","BrushProtectRoad":"protect","BrushMaterial":"surface","BrushShape":"brush_round","BrushRemovePoint":"undo","BrushCancel":"cancel_preview"}
 	for source: BaseButton in sources:
 		# Camera and Save already have prominent header actions.
 		if source.name in ["SaveTrack","BrushPaint","BrushPan"]: continue
@@ -126,13 +121,7 @@ static func refresh(panel: PanelContainer) -> void:
 		button.name = "Strip_"+str(source.name)
 		button.glyph = icons[str(source.name)]
 		button.source = source; button.strip = panel
-		if labelled:
-			button.caption = (source as Button).text
-			button.horizontal = true
-			button.focus_mode = Control.FOCUS_ALL
-			var caption_width: float = EditorStyle.FONT.get_string_size(GameText.message(button.caption),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
-			button.custom_minimum_size = Vector2(maxf(160,caption_width+56),48)
-		else: button.custom_minimum_size = Vector2(48,48)
+		button.custom_minimum_size = Vector2(48,48)
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		actions.add_child(button)
 
@@ -143,15 +132,6 @@ static func fit(overlay: Control, panel: PanelContainer) -> void:
 	var scroll: ScrollContainer = panel.find_child("EditorMenuScroll",true,false)
 	if header == null or dock == null or scroll == null: return
 	var top: float = header.position.y+header.size.y+8
-	var anchor: Control = panel.get_meta("object_menu_anchor") if panel.has_meta("object_menu_anchor") else null
-	if is_instance_valid(anchor):
-		var content_min: Vector2 = scroll.get_child(0).get_combined_minimum_size()
-		var chrome: Vector2 = panel.get_theme_stylebox("panel").get_minimum_size()
-		scroll.custom_minimum_size = Vector2(content_min.x,minf(content_min.y,maxf(48,dock.position.y-8-top-chrome.y)))
-		panel.size = panel.get_combined_minimum_size()
-		var center: float = anchor.get_global_rect().get_center().x-overlay.get_global_rect().position.x
-		panel.position = Vector2(clampf(center-panel.size.x*0.5,dock.position.x,dock.position.x+dock.size.x-panel.size.x),dock.position.y-panel.size.y-8)
-		return
 	var room: float = maxf(48,dock.position.y-8-top-64)
 	scroll.custom_minimum_size = Vector2(48,minf(scroll.get_child(0).get_combined_minimum_size().y,room))
 	panel.position.y = top

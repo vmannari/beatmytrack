@@ -31,8 +31,11 @@ func bounds() -> void:
 	check(not header.get_global_rect().intersects(dock.get_global_rect()),"header and dock remain separate")
 	for name: String in ["EditorSaveLabel","EditorHistory","EditorMoveView","EditorFitView"]:
 		check(header.is_ancestor_of(app.root_ui.find_child(name,true,false)),name+" belongs to the top bar")
-	for item: Control in [app.editor_status,app.surface_toolbar,app.object_browser,app.object_controls_panel,app.editor_palette]:
+	for item: Control in [app.editor_status,app.surface_toolbar,app.object_browser]:
 		check(dock.is_ancestor_of(item),str(item.name)+" belongs to the same tool dock")
+	var object_popover: Control = app.root_ui.find_child("ObjectMapTools",true,false)
+	for item: Control in [app.object_controls_panel,app.editor_palette]:
+		check(dock.is_ancestor_of(item) or object_popover.is_ancestor_of(item),str(item.name)+" belongs to the dock or the object selection popover")
 	check(app.editor_status.size.y <= 28,"guidance is a single line")
 	check(app.canvas.get_global_rect() == viewport,"canvas retains the full viewport")
 

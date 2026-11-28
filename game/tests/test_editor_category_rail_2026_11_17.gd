@@ -19,14 +19,14 @@ func workflow_reviews() -> void:
 		check(app.root_ui.find_child("EditorToolNavigation",true,false) == null,"bottom dock contains no duplicate categories")
 		for button: EditorButton in app.editor_mode_buttons.values():
 			var label: Label = button.find_child("ToolCaption",true,false)
-			check(label != null and label.is_visible_in_tree() and button.get_global_rect().encloses(label.get_global_rect()),"category icon retains its visible caption: "+button.text)
+			check(label != null and not label.is_visible_in_tree() and button.accessibility_name == GameText.message(button.text),"icon-only category retains its accessible name: "+button.text)
 		app.object_browser.choose("crate"); await frames(8); bounds()
 		var initial: Dictionary = app.document.duplicate(true)
 		tap(app.canvas,app.canvas.to_screen(Vector2.ZERO)); await frames(8); bounds()
 		check(app.canvas.selected_object == 0 and app.document == initial,"restored navigation preserves occupied-object reselection")
 		await shot("04-selection-"+str(dimensions.x)+"x"+str(dimensions.y))
 		await click_named("ObjectSelectMode"); await frames(5)
-		check(app.canvas.selected_object == -1 and app.canvas.mode == "objects","Done retains its safe idle behaviour")
+		check(app.object_browser.visible and app.canvas.selected_object == -1 and app.canvas.mode == "objects","X returns to browsing in a safe idle state")
 
 func command_reviews() -> void:
 	pass

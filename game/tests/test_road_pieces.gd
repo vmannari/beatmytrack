@@ -26,6 +26,7 @@ func run() -> void:
 	_roadside_visuals()
 	_join_tip_visuals()
 	_snapping()
+	_preview_orientation()
 	_contract()
 	_compiler()
 	_barriers()
@@ -80,7 +81,7 @@ func _snapping() -> void:
 	var base: Dictionary = RoadPieces.create("straight",Vector2(-30,-20),0.0,14.0)
 	var next: Dictionary = RoadPieces.create("curve",Vector2(-1,-18),30.0,8.0)
 	var result: Dictionary = RoadPieces.snap(next,[base])
-	check(result.matched,"nearby piece snaps to a free endpoint")
+	check(result.matched and result.piece_endpoint == 0,"nearby piece snaps its start to a free endpoint")
 	check(Vector2(result.piece.position[0],result.piece.position[1]).is_equal_approx(RoadPieces.end_pose(base).position),"snap aligns section start exactly")
 	check(result.piece.width == 8.0 and result.piece.heading == 0.0,"snap matches tangent and preserves authored width")
 	check(next.heading == 30.0 and next.width == 8.0,"snap does not mutate author input")
@@ -91,7 +92,7 @@ func _snapping() -> void:
 	check(not RoadPieces.connected_route([base,result.piece]).ok,"open road cannot silently become a racing loop")
 	var tail: Dictionary = RoadPieces.create("straight",Vector2(-57,-21))
 	var tail_snap: Dictionary = RoadPieces.snap(tail,[base])
-	check(tail_snap.matched,"moving end can snap to another section start")
+	check(tail_snap.matched and tail_snap.piece_endpoint == 1,"moving end can snap to another section start")
 	check(Vector2(RoadPieces.end_pose(tail_snap.piece).position).is_equal_approx(Vector2(-30,-20)),"end snapping aligns exactly")
 	var reverse: Dictionary = RoadPieces.create("straight",Vector2(-2,-20),180.0)
 	var reverse_snap: Dictionary = RoadPieces.snap(reverse,[base],-1)
@@ -99,6 +100,39 @@ func _snapping() -> void:
 	var first: Dictionary = RoadPieces.create("straight",Vector2.ZERO)
 	var replacement: Dictionary = first.duplicate(true)
 	check(not RoadPieces.snap(replacement,[first],0).matched,"selected piece does not snap to itself")
+
+
+func _preview_orientation() -> void:
+	var approach: Dictionary = RoadPieces.create("straight",Vector2(-28,0))
+	var curve: Dictionary = RoadPieces.create("curve",Vector2.ZERO)
+	check(RoadPieces.prefer_clear_orientation(curve,[approach]) == curve,"touching at the shared seam keeps the default curve")
+	var upper: Dictionary = RoadPieces.create("straight",Vector2(10,18),0.0,6.0)
+	var lower: Dictionary = RoadPieces.create("straight",Vector2(10,-18),0.0,6.0)
+	var mirrored: Dictionary = RoadPieces.prefer_clear_orientation(curve,[upper,approach])
+	check(mirrored.flip and not curve.flip and RoadPieces._pose(mirrored,0) == RoadPieces._pose(curve,0),"a clear mirror preserves the curve entry without editing its input")
+	var wide: Dictionary = RoadPieces.create("straight",Vector2(9,25),0.0,20.0)
+	check(RoadPieces.prefer_clear_orientation(curve,[wide,approach]).flip,"overlapping road edges count even when their centrelines do not cross")
+	var spline: Dictionary = RoadPieces.create("spline",Vector2(10,15),0.0,6.0)
+	check(RoadPieces.prefer_clear_orientation(curve,[spline,approach]).flip,"a spline's width also influences the preview")
+	check(RoadPieces.prefer_clear_orientation(curve,[upper,lower,approach]) == curve,"equal overlap keeps the default orientation")
+	var crossing: Dictionary = RoadPieces.create("straight",Vector2(0,-19),90.0,6.0)
+	check(RoadPieces.prefer_clear_orientation(curve,[upper,crossing,approach]) == curve,"the preview keeps its default when neither side is clear")
+	for kind: String in ["taper","s_bend","hairpin"]:
+		var piece: Dictionary = RoadPieces.create(kind,Vector2.ZERO,0.0,14.0)
+		var obstacle: Dictionary = RoadPieces.create("straight",RoadPieces.end_pose(piece).position,0.0,6.0)
+		obstacle.position[0] -= 2.0
+		check(RoadPieces.prefer_clear_orientation(piece,[obstacle,approach]).flip,"a blocked "+kind+" also prefers the clearer orientation")
+	var exit: Dictionary = RoadPieces.end_pose(curve)
+	var tail_road: Dictionary = RoadPieces.create("straight",exit.position,exit.heading)
+	var snapped: Dictionary = RoadPieces.snap(curve,[tail_road])
+	var entry_blocker: Dictionary = RoadPieces.create("straight",Vector2(-5,0),0.0,6.0)
+	entry_blocker.length = 12.0
+	var tail_mirror: Dictionary = RoadPieces.prefer_clear_orientation(snapped.piece,[entry_blocker,tail_road],snapped.piece_endpoint)
+	var mirrored_exit: Dictionary = RoadPieces.end_pose(tail_mirror)
+	check(tail_mirror.flip and Vector2(mirrored_exit.position).is_equal_approx(exit.position) and is_equal_approx(mirrored_exit.heading,exit.heading),"a mirrored preview snapped by its exit preserves the exit pose")
+	var edge: Dictionary = RoadPieces.create("curve",Vector2(0,-115))
+	var edge_obstacle: Dictionary = RoadPieces.create("straight",Vector2(10,-97),0.0,6.0)
+	check(RoadPieces.prefer_clear_orientation(edge,[edge_obstacle]) == edge,"an out-of-bounds mirror is never preferred")
 
 
 func _contract() -> void:

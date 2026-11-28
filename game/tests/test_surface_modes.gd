@@ -222,9 +222,7 @@ func run() -> void:
 	await shot("unpainted-road")
 	app.call("_editor_category","objects")
 	var browser: ObjectBrowser = app.get("object_browser")
-	browser.category = "Props"
-	browser.page = 0
-	browser.refresh()
+	browser.show_category("Props")
 	check(not CreatorCatalog.family("oil").is_empty() and CreatorCatalog.label("oil")=="Oil spill","oil spill belongs to object catalog")
 	browser.choose("oil")
 	check(not browser.visible and app.object_controls_panel.is_visible_in_tree() and canvas.mode == "place" and canvas.stamp_kind == "oil" and not (app.get("surface_toolbar") as Control).visible,"oil placement stays in Objects with the picker collapsed to its placement controls")

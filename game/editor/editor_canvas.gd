@@ -18,6 +18,7 @@ const PLANNING_PITCH: float = 70.0
 const GROUND_Y_SCALE: float = sin(deg_to_rad(PLANNING_PITCH))
 const ScaleGuide = preload("res://editor/canvas_scale.gd")
 const OBJECT_DRAG_THRESHOLD: float = 6.0
+const RESUME_OBJECT_PLACEMENT: int = -2
 const ROAD_END_TAP_MS: int = 400
 const ROAD_END_HIT_RADIUS: float = 24.0
 const ROAD_END_TAP_SLOP: float = 6.0
@@ -47,7 +48,10 @@ var _road_control_target: float = 1.0
 var _road_control_fade: Tween
 
 var document: Dictionary
-var mode: String = "road"
+var mode: String = "road":
+	set(value):
+		if mode != value: object_placement_to_resume = ""
+		mode = value
 var selected_piece: int = -1
 var ghost: Dictionary = {}
 var piece_kind: String = "straight"
@@ -144,6 +148,7 @@ var zoom: float = 1.0
 var pan := Vector2.ZERO
 var selected: int = -1
 var selected_objects: Array[int] = []
+var object_adjustment: Dictionary = {}
 var multi_select: bool = false
 var object_snap: float = 1.0
 var selected_object: int = -1:
@@ -153,6 +158,7 @@ var selected_object: int = -1:
 		elif not multi_select: selected_objects.assign([value])
 var _selection_toggle: int = -1
 var _object_pick_world := Vector2.INF
+var object_placement_to_resume: String = ""
 var stamp_kind: String = "tree"
 var stamp_rotation: float = 0.0
 var pending_stamp: bool = false
@@ -313,10 +319,14 @@ func object_indices() -> Array[int]:
 func object_position(point: Vector2) -> Vector2:
 	return point.snapped(Vector2.ONE*object_snap).clamp(Vector2(-110,-110),Vector2(110,110)) if object_snap > 0.0 else point.clamp(Vector2(-110,-110),Vector2(110,110))
 
+func object_cycle_candidates() -> Array[int]:
+	if selected_object < 0 or selected_object >= document.objects.size(): return []
+	var at: Vector2 = _object_pick_world if _object_pick_world != Vector2.INF else Vector2(document.objects[selected_object].position[0],document.objects[selected_object].position[1])
+	return preload("res://editor/object_editing.gd").candidates(document.objects,to_screen(at),at,to_screen)
+
 func cycle_objects() -> void:
 	if selected_object < 0: return
-	var at: Vector2 = _object_pick_world if _object_pick_world != Vector2.INF else Vector2(document.objects[selected_object].position[0],document.objects[selected_object].position[1])
-	var hits: Array[int] = preload("res://editor/object_editing.gd").candidates(document.objects,to_screen(at),at,to_screen)
+	var hits: Array[int] = object_cycle_candidates()
 	if hits.size() < 2: hint_changed.emit("Only one object is under this point."); return
 	multi_select = false
 	selected_object = hits[(hits.find(selected_object)+1)%hits.size()]
@@ -486,11 +496,13 @@ func _prepare_release(point: Vector2, pointer: int) -> void:
 		pending_piece_flip = press_position.distance_to(point) <= 8.0 and piece_flip_rect(piece).has_point(point)
 	if pending_paint_accept and not paint_accept_rect().has_point(point): pending_paint_accept = false
 	if pending_start_flip and Vector2(start_controls().flip).distance_to(point) > 28: pending_start_flip = false
-	if pending_stamp and mode == "place":
+	if (pending_stamp and mode == "place") or pending_object_selection == RESUME_OBJECT_PLACEMENT:
 		if fit_area.is_valid() and not Rect2(fit_area.call()).has_point(point):
 			cancel_gesture(false)
 			return
-		previous_pointer = point
+		if pending_stamp: previous_pointer = point
+	if pending_object_selection == RESUME_OBJECT_PLACEMENT and press_position.distance_to(point) >= OBJECT_DRAG_THRESHOLD:
+		pending_object_selection = -1
 	if press_position.distance_to(point) > 12:
 		if mode != "place": pending_stamp = false
 		pending_object_selection = -1
@@ -568,7 +580,7 @@ func _begin(point: Vector2, pointer: int) -> void:
 			bump_before_drag = document.objects[selected_object].duplicate(true)
 			dragging = true
 			return
-	if mode == "place":
+	if mode in ["place","run"]:
 		var hits: Array[int] = preload("res://editor/object_editing.gd").candidates(document.objects,point,to_world(point),to_screen)
 		if not hits.is_empty():
 			pending_stamp = false
@@ -590,9 +602,7 @@ func _begin(point: Vector2, pointer: int) -> void:
 		_begin_road(point)
 		return
 	if mode in ["run","start","start_line"]:
-		run_draw=PackedVector2Array([to_world(point)])
-		drawing_run=false
-		pending_stamp = true
+		_begin_run_input(point)
 		return
 	if mode == "paint":
 		if paint_mode != "free":
@@ -624,7 +634,8 @@ func _begin(point: Vector2, pointer: int) -> void:
 		_object_pick_world = to_world(point)
 		var hits: Array[int] = preload("res://editor/object_editing.gd").candidates(document.objects,point,_object_pick_world,to_screen)
 		if not hits.is_empty(): hit = hits[0]
-		if not multi_select: selected_object = hit
+		if not multi_select:
+			if hit >= 0 or object_placement_to_resume.is_empty(): selected_object = hit
 		elif hit >= 0:
 			if hit in selected_objects: _selection_toggle = hit
 			else: selected_objects.append(hit)
@@ -649,6 +660,10 @@ func _begin(point: Vector2, pointer: int) -> void:
 					if multi_select and hit not in selected_objects: selected_objects.append(hit)
 					document_changed.emit()
 					break
+		if hit < 0 and not object_placement_to_resume.is_empty():
+			pending_object_selection = RESUME_OBJECT_PLACEMENT
+			queue_redraw()
+			return
 	selection_changed.emit()
 	if hit >= 0:
 		var value: Array = document.objects[selected_object].position
@@ -656,6 +671,11 @@ func _begin(point: Vector2, pointer: int) -> void:
 		dragging = true
 	else: panning = true
 	queue_redraw()
+
+func _begin_run_input(point: Vector2) -> void:
+	run_draw = PackedVector2Array([to_world(point)])
+	drawing_run = false
+	pending_stamp = true
 
 func _move(point: Vector2) -> void:
 	if _pressed_extension != NO_ROAD_END:
@@ -669,10 +689,11 @@ func _move(point: Vector2) -> void:
 	if _navigation_only:
 		pan += point-previous_pointer; previous_pointer = point; queue_redraw()
 		return
-	if pending_object_selection >= 0:
+	if pending_object_selection != -1:
 		if press_position.distance_to(point) < OBJECT_DRAG_THRESHOLD: return
 		pending_object_selection = -1
-		panning = true
+		if mode == "run": _begin_run_input(press_position)
+		else: panning = true
 	if bump_end_drag >= 0:
 		if press_position.distance_to(point) < 3.0 and not changed_in_gesture: return
 		var changed: Dictionary = SpeedBumpEdit.move_end(bump_before_drag,bump_end_drag,to_world(point))
@@ -869,12 +890,21 @@ func _end(pointer: int) -> void:
 		return
 	if pending_object_selection >= 0:
 		if pending_object_selection < document.objects.size():
+			var placement_mode: String = mode
 			mode = "objects"
+			object_placement_to_resume = placement_mode
 			multi_select = false
 			selected_object = pending_object_selection
 			_object_pick_world = to_world(press_position)
 			selection_changed.emit()
 		pending_object_selection = -1
+	elif pending_object_selection == RESUME_OBJECT_PLACEMENT:
+		pending_object_selection = -1
+		if not object_placement_to_resume.is_empty():
+			mode = object_placement_to_resume
+			multi_select = false
+			selected_object = -1
+			selection_changed.emit()
 	if pending_paint_accept:
 		pending_paint_accept = false
 		confirm_paint()
@@ -1040,7 +1070,7 @@ func _draw() -> void:
 	var selected_indices: Array[int] = object_indices()
 	for i: int in range(document.get("objects",[]).size()):
 		if mode not in ["objects","place","run"] or i not in selected_indices: continue
-		var object: Dictionary = document.objects[i]
+		var object: Dictionary = object_adjustment.get(i,document.objects[i])
 		var outline := PackedVector2Array()
 		for point: Vector2 in CreatorObjects.outline(object): outline.append(to_screen(point))
 		outline.append(outline[0])
@@ -1222,8 +1252,10 @@ func choose_piece(kind: String, continuation: Dictionary = {}) -> void:
 	if kind == "bridge":
 		ghost.bridge_style = TrackTheme.normalized(str(document.theme))
 	spline_point = 2
-	if continuation.is_empty(): _snap_ghost()
+	var attached_endpoint: int = 0
+	if continuation.is_empty(): attached_endpoint = _snap_ghost()
 	else: snap_matched = snap_enabled
+	ghost = RoadPieces.prefer_clear_orientation(ghost,document.pieces,attached_endpoint)
 	selection_changed.emit()
 	_reveal_road_preview()
 	queue_redraw()
@@ -1250,13 +1282,15 @@ func _reveal_road_preview() -> void:
 		bounds.size.y = actions.size.y
 	pan += bounds.position.clamp(area.position,area.end-bounds.size)-bounds.position
 
-func _snap_ghost() -> void:
+func _snap_ghost() -> int:
 	snap_matched = false
 	if snap_enabled:
 		var match_result: Dictionary = RoadPieces.snap(ghost,document.pieces,selected_piece)
 		if RoadPieces.validate(match_result.piece).is_empty() and _valid_bridge_edit(match_result.piece,selected_piece):
 			ghost = match_result.piece
 			snap_matched = match_result.matched
+			return match_result.piece_endpoint
+	return -1
 
 func confirm_piece() -> void:
 	if ghost.is_empty():

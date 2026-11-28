@@ -25,6 +25,7 @@ signal notice_requested(message: String)
 signal navigation_requested(screen: String)
 const LAYOUT = preload("res://editor/editor_layout.gd")
 const RoadPicker = preload("res://editor/road_picker.gd")
+const ObjectEditing = preload("res://editor/object_editing.gd")
 
 func run_queue_editor_preview() -> void:
 	if editor_state.preview_thread != null:
@@ -381,11 +382,17 @@ func run_editor() -> void:
 	editor_state.object_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	editor_state.object_controls.edited.connect(run_edit_object_control)
 	editor_state.object_controls.editing_changed.connect(run_object_property_editing)
+	editor_state.object_controls.adjustment_previewed.connect(run_preview_object_adjustment)
+	editor_state.object_controls.adjustment_ended.connect(run_end_object_adjustment)
+	editor_state.object_controls.command_requested.connect(run_object_command)
 	editor_state.object_controls.fit_requested.connect(func() -> void: run_fit_speed_bump())
 	editor_state.object_browser.snap_step = editor_state.canvas.object_snap
 	editor_state.object_browser.snap_chosen.connect(func(step: float) -> void: editor_state.canvas.object_snap = step)
 	editor_state.object_browser.select_requested.connect(func() -> void:
-		editor_state.canvas.cancel_gesture(); editor_state.canvas.mode="objects"; run_build_editor_tools())
+		editor_state.canvas.cancel_gesture()
+		editor_state.canvas.object_placement_to_resume = ""
+		editor_state.canvas.mode = "objects"
+		run_build_editor_tools())
 	editor_state.object_browser.populate_requested.connect(run_open_object_population)
 	editor_state.tools_panel = run_editor_panel(overlay,"EditorTools")
 	editor_state.inspector = VBoxContainer.new()
@@ -852,16 +859,6 @@ func run_build_editor_tools() -> void:
 			if editor_state.canvas.object_indices().size() > 1:
 				editor_state.status.text = GameText.message("%d objects selected ? drag one to move the group") % editor_state.canvas.object_indices().size()
 			if editor_state.canvas.multi_select and editor_state.canvas.object_indices().size() == 1: editor_state.status.text = "Multi-select: tap to add or remove; drag to move."
-			var copy: Button = run_context_button("Copy","copy",run_duplicate_object)
-			copy.name = "CopyObject"; copy.set_meta("workflow_secondary",true)
-			var multiple: Button = run_context_button("Multi-select","multi_select",editor_state.canvas.toggle_multi_select,editor_state.canvas.multi_select)
-			multiple.name = "MultiSelectObjects"
-			multiple.set_meta("workflow_secondary",true)
-			var next: Button = run_context_button("Next object","cycle_objects",editor_state.canvas.cycle_objects)
-			next.name = "NextObject"; next.set_meta("workflow_secondary",true)
-			var options: Button = run_context_button("Options","options",func() -> void: editor_state.tools_panel.visible = not editor_state.tools_panel.visible)
-			options.name = "ObjectOptions"; options.tooltip_text = GameText.message("Copy")+" / "+GameText.message("Multi-select")+" / "+GameText.message("Next object")
-			run_context_button("Delete","trash",run_delete_selection)
 			if editor_state.canvas.issue_marker != Vector2.INF: run_context_button("Move start","race",editor_state.canvas.choose_start_line)
 		else:
 			var stamp_label: String = CreatorCatalog.label(CreatorCatalog.jump_asset(editor_state.canvas.stamp_jump_profile,str(editor_state.document.theme))) if editor_state.canvas.stamp_kind == "jump" else CreatorCatalog.label(editor_state.canvas.stamp_kind)
@@ -1088,6 +1085,7 @@ func run_object_property_editing(property: String) -> void:
 
 func run_build_object_controls(active: bool) -> void:
 	if not is_instance_valid(editor_state.object_controls): return
+	run_end_object_adjustment()
 	editor_state.object_controls_panel.visible = active
 	editor_state.object_controls.visible = active
 	if not active: return
@@ -1102,11 +1100,49 @@ func run_build_object_controls(active: bool) -> void:
 	if target != editor_state._object_controls_target:
 		editor_state.object_property = ""
 		editor_state._object_controls_target = target
+	if selected and editor_state.object_property == "actions":
+		state["multi_select"] = editor_state.canvas.multi_select
+		state["can_cycle"] = editor_state.canvas.object_cycle_candidates().size() > 1
 	editor_state.object_controls.show_state(state,selected,editor_state.object_property)
-	editor_state.object_browser.rotation_button = editor_state.object_controls.find_child("ObjectOrientation",true,false) as Button
-	if editor_state.object_property == "scale": editor_state.status.text = GameText.message("Size")+" / "+editor_state.object_controls._dimensions()
-	elif editor_state.object_property == "rotation": editor_state.status.text = "Use - / + or type an angle. Back returns to object controls."
-	elif editor_state.object_property == "span": editor_state.status.text = "Set the width here, or drag the speed bump end dots."
+
+func run_object_command(command: String) -> void:
+	var canvas: EditorCanvas = editor_state.canvas
+	if not is_instance_valid(canvas) or canvas.mode != "objects" or canvas.selected_object < 0: return
+	editor_state.object_property = ""
+	match command:
+		"copy": run_duplicate_object()
+		"multi": canvas.toggle_multi_select()
+		"next": canvas.cycle_objects()
+		"delete": run_delete_selection()
+	# A rejected action can leave the selection and command sheet intact.
+	if is_instance_valid(editor_state.object_controls) and editor_state.object_controls.editing == "actions":
+		run_build_editor_tools()
+
+func run_preview_object_adjustment(property: String, value: float) -> void:
+	var canvas: EditorCanvas = editor_state.canvas
+	if not is_instance_valid(canvas) or canvas.mode != "objects" or property != editor_state.object_property: return
+	var index: int = canvas.selected_object
+	var objects: Array = editor_state.document.objects
+	if index < 0 or index >= objects.size(): return
+	var changed: Array
+	var touched: Array[int] = [index]
+	if property == "rotation":
+		touched = canvas.object_indices()
+		changed = ObjectEditing.rotated(objects,touched,value-float(objects[index].rotation))
+		if changed.is_empty(): return
+	else:
+		changed = objects.duplicate()
+		changed[index] = ObjectEditing.resized(objects[index],property,value)
+	for item: int in touched: canvas.object_adjustment[item] = changed[item]
+	canvas.queue_redraw()
+	editor_state.world.preview_object_adjustment(editor_state.document,changed)
+
+func run_end_object_adjustment() -> void:
+	var canvas: EditorCanvas = editor_state.canvas
+	if not is_instance_valid(canvas) or canvas.object_adjustment.is_empty(): return
+	canvas.object_adjustment.clear()
+	canvas.queue_redraw()
+	editor_state.world.end_object_adjustment()
 
 func run_edit_object_control(property: String, value: Variant) -> void:
 	if not is_instance_valid(editor_state.canvas) or self.navigation.screen != "create" or editor_state.canvas.mode not in ["objects","place","run"]: return
@@ -1114,6 +1150,7 @@ func run_edit_object_control(property: String, value: Variant) -> void:
 	match property:
 		"mode":
 			run_clear_editor_hint()
+			if value == "objects": editor_state.canvas.object_placement_to_resume = ""
 			if (value == "objects" and editor_state.canvas.mode == "objects" and not selected) or (value == "place" and editor_state.canvas.mode in ["place","run"]):
 				run_build_editor_tools()
 				return
@@ -1135,7 +1172,7 @@ func run_edit_object_control(property: String, value: Variant) -> void:
 			editor_state.canvas.selected_object = -1
 			editor_state.canvas.mode = "objects" if value == "objects" else "place" if editor_state.object_browser.placement == "single" else "run"
 			editor_state.object_property = ""
-			LAYOUT.set_picker(self,false,false)
+			LAYOUT.set_picker(self,value == "objects",false)
 			run_build_editor_tools()
 			return
 		"kind": editor_state.object_browser.choose(str(value)); return
@@ -1159,7 +1196,7 @@ func run_set_object_rotation(value: float) -> void:
 	if not is_finite(value): return
 	var angle: float = fposmod(value,360.0)
 	if editor_state.canvas.mode == "objects" and editor_state.canvas.selected_object >= 0 and not is_equal_approx(float(editor_state.document.objects[editor_state.canvas.selected_object].rotation),angle):
-		var proposed: Array = preload("res://editor/object_editing.gd").rotated(editor_state.document.objects,editor_state.canvas.object_indices(),angle-float(editor_state.document.objects[editor_state.canvas.selected_object].rotation))
+		var proposed: Array = ObjectEditing.rotated(editor_state.document.objects,editor_state.canvas.object_indices(),angle-float(editor_state.document.objects[editor_state.canvas.selected_object].rotation))
 		if proposed.is_empty(): run_editor_hint("Keep the whole selection inside the map."); return
 		if not editor_state.canvas.admit("objects",proposed): return
 		run_remember()
@@ -1193,9 +1230,11 @@ func run_scale_object(delta: float) -> void:
 	if editor_state.document.objects[editor_state.canvas.selected_object].kind == "speed_bump":
 		run_resize_speed_bump(delta*4.0)
 		return
-	run_remember()
 	var object: Dictionary = editor_state.document.objects[editor_state.canvas.selected_object]
-	object.scale = clampf(float(object.get("scale",1.0))+delta,0.5,1.5 if object.kind in CreatorCatalog.DECORATIVE else 3.0)
+	var changed: Dictionary = ObjectEditing.resized(object,"scale",float(object.get("scale",1.0))+delta)
+	if changed == object: return
+	run_remember()
+	editor_state.document.objects[editor_state.canvas.selected_object] = changed
 	run_commit_selection()
 
 
@@ -1206,8 +1245,7 @@ func run_resize_speed_bump(delta: float) -> void:
 	var span: float = clampf(CreatorObjects.size_of(object).y+delta,SpeedBumpEdit.MIN_SPAN,SpeedBumpEdit.MAX_SPAN)
 	if is_equal_approx(span,CreatorObjects.size_of(object).y): return
 	run_remember()
-	object["span"] = span
-	editor_state.document.objects[editor_state.canvas.selected_object] = SpeedBumpEdit.serialize_ready(object)
+	editor_state.document.objects[editor_state.canvas.selected_object] = ObjectEditing.resized(object,"span",span)
 	run_commit_selection()
 
 
@@ -1221,6 +1259,7 @@ func run_fit_speed_bump() -> void:
 		return
 	if fitted == object: return
 	run_remember()
+	editor_state.object_property = ""
 	editor_state.document.objects[editor_state.canvas.selected_object] = fitted
 	run_commit_selection()
 
@@ -1740,6 +1779,7 @@ func run_unhandled_key_input(event: InputEvent) -> void:
 				editor_state.canvas.selected_piece = -1
 				editor_state.canvas.selected_object = -1
 				editor_state.canvas.multi_select = false
+				editor_state.canvas.object_placement_to_resume = ""
 				if editor_state.canvas.mode in ["place","run"]: editor_state.canvas.mode = "objects"
 				elif editor_state.canvas.mode in ["start","start_line"]: editor_state.canvas.mode = "road"
 				elif editor_state.canvas.mode == "paint": editor_state.canvas.mode = "pan"

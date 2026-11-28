@@ -108,7 +108,7 @@ func run() -> void:
 	check(reopened.load_document(doc.id)==original_saved,"autosave cannot overwrite saved original")
 	check(reopened.load_wip(doc.id).name==wip.name,"WIP survives reopening the library")
 	check(browser.find_child("ObjectSearch",true,false)==null,"object search removed")
-	browser.category="Barriers"; browser.page=0; browser.refresh()
+	browser.show_category("Barriers")
 	check(not browser.previous.visible and not browser.next.visible,"single page hides unnecessary paging controls")
 	var test_action: Button=app.get("test_button")
 	check(root.get_visible_rect().encloses(test_action.get_global_rect()),"Test action stays inside screen")

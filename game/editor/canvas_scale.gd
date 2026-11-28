@@ -3,6 +3,7 @@ extends RefCounted
 
 const TARGET_LENGTH: float = 88.0
 const RULE_INK := Color("edf4f4")
+const RULER_PADDING: float = 9.0
 static var _ruler_panel: StyleBoxFlat
 
 static func interval_metres(pixels_per_metre: float) -> float:
@@ -27,15 +28,18 @@ static func draw_grid(canvas: Control, origin: Vector2, major_step: Vector2, ink
 		var y: float = roundf(origin.y + row * step.y)
 		canvas.draw_line(Vector2(0, y), Vector2(canvas.size.x, y), major if row % divisions == 0 else minor)
 
+static func ruler_rect(area: Rect2, length: float) -> Rect2:
+	var extent := Vector2(length + 2.0 * RULER_PADDING, 33.0)
+	if area.size.x < extent.x or area.size.y < extent.y: return Rect2()
+	return Rect2((area.end - extent).floor(), extent)
+
 static func draw_ruler(canvas: Control, area: Rect2, metres: float, length: float) -> void:
-	const PADDING: float = 9.0
-	var extent := Vector2(length + 2.0 * PADDING, 33.0)
-	if area.size.x < extent.x or area.size.y < extent.y: return
-	var rect := Rect2((area.end - extent).floor(), extent)
+	var rect: Rect2 = ruler_rect(area,length)
+	if not rect.has_area(): return
 	if _ruler_panel == null:
 		_ruler_panel = MenuStyle.box(Color(EditorStyle.SHELL, 0.88))
 	canvas.draw_style_box(_ruler_panel, rect)
-	var start := rect.position + Vector2(PADDING, 25)
+	var start := rect.position + Vector2(RULER_PADDING, 25)
 	var end := start + Vector2(length, 0)
 	canvas.draw_line(start, end, RULE_INK, 2.0)
 	for tick: Vector2 in [start, end]:

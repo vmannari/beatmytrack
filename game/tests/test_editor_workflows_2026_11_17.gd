@@ -23,10 +23,10 @@ func bounds() -> void:
 		for child: Control in body.get_children():
 			if child.is_visible_in_tree(): check(content.get_global_rect().encloses(child.get_global_rect()),"context stays within its region: "+str(child.name))
 		if app.canvas.mode == "paint":
-			check(dock.size.y <= 88,"default paint controls stay one compact row")
+			check(dock.size.y <= 144,"default paint controls fit beneath the shared shelf header")
 			for child: Control in app.editor_context.get_children():
 				check((app.editor_context.get_parent() as Control).get_global_rect().encloses(child.get_global_rect()),"material is visible without horizontal hunting: "+child.text)
-		if app.canvas.mode in ["objects","place"]: check(dock.size.y <= 80,"object actions stay one compact row")
+		if app.canvas.mode in ["objects","place"]: check(dock.size.y <= 144,"object actions fit beneath the shared shelf header")
 		if app.object_controls_panel.is_visible_in_tree():
 			var property_scroll: Control = app.object_controls.get_parent()
 			for child: Control in app.object_controls.get_children():
@@ -67,7 +67,7 @@ func workflow_reviews() -> void:
 		await click_named("EditorBrowseObjects"); await frames(5); await key(KEY_ESCAPE)
 		check(not app.object_browser.visible and app.canvas.selected_object == 0 and app.document == unchanged,"Escape closes the library without changing selection")
 		await click_named("ObjectSelectMode"); await frames(5)
-		check(app.canvas.mode == "objects" and app.canvas.selected_object == -1,"Done returns to idle selection")
+		check(app.object_browser.visible and app.canvas.mode == "objects" and app.canvas.selected_object == -1,"X returns directly to the library in idle selection")
 		tap(app.canvas,app.canvas.to_screen(Vector2(-10,6))); await frames(5)
 		check(app.document == unchanged,"idle selection cannot stamp empty ground")
 		bounds()
@@ -120,8 +120,8 @@ func command_reviews() -> void:
 			check(app.canvas.mode == "run" and app.canvas.run_shape == "line","placement choices still enter existing run construction")
 			tap(app.canvas,app.canvas.to_screen(Vector2(-10,6))); await frames(4)
 			await click_named("ObjectSelectMode"); await frames(4)
-			check(app.canvas.mode == "objects" and app.canvas.run_start == Vector2.INF and app.canvas.run_preview.is_empty(),"Done explicitly cancels an unfinished object run")
-			check(not app.editor_hint_active,"Done clears instructions for the run that just ended")
+			check(app.object_browser.visible and app.canvas.mode == "objects" and app.canvas.run_start == Vector2.INF and app.canvas.run_preview.is_empty(),"X cancels an unfinished object run and opens the library")
+			check(not app.editor_hint_active,"X clears instructions for the run that just ended")
 	app._editor_category("road"); app.canvas.choose_piece("curve"); await frames(8); bounds()
 	await shot("11-road-preview-960")
 	await key(KEY_ESCAPE); await frames(5)

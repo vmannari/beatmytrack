@@ -23,12 +23,12 @@ func art_and_footer() -> void:
 		var texture: Texture2D = EditorButton.ILLUSTRATIONS[expected]
 		check(texture.get_width() > 0 and texture.get_height() > 0,"category illustration is loaded: "+key)
 		var caption: Label = button.find_child("ToolCaption",true,false)
-		check(caption != null and caption.is_visible_in_tree(),"category name stays visible: "+key)
+		check(caption != null and not caption.is_visible_in_tree() and not button.tooltip_text.is_empty(),"icon-only category retains its tooltip: "+key)
 	var heading: Control = app.root_ui.find_child("EditorDockHeading",true,false)
 	check(not heading.visible and not app.editor_status.is_visible_in_tree(),"normal tools have no persistent instruction row")
 	if not app.object_browser.visible:
 		var dock: Control = app.root_ui.find_child("EditorToolDock",true,false)
-		check(dock.size.y <= 64,"normal tools use a single compact footer row")
+		check(dock.size.y <= 136,"normal tools fit beneath the shared shelf header")
 
 func workflow_reviews() -> void:
 	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(960,432)]:

@@ -158,16 +158,19 @@ func _editor() -> void:
 	var doc: Dictionary = TrackDocument.create_default()
 	doc.id = "population_fixture"; doc.name = "Woodland circuit"
 	app.set("document",doc)
-	app.call("_show_screen","create")
+	await app.call("_show_screen","create")
+	await process_frame
 	await _wait_editor()
 	app.call("_editor_category","objects")
 	await process_frame
-	var populate: Button = app.object_browser.find_child("PopulateObjects",true,false)
-	check(populate != null and populate.visible,"Objects exposes Populate")
-	check(root.get_visible_rect().encloses(populate.get_global_rect()),"Populate action fits the viewport")
+	var options: MenuButton = app.object_browser.find_child("ObjectLibraryOptions",true,false)
+	var actions: PopupMenu = options.get_popup()
+	var populate_id: int = ObjectBrowser.POPULATE_ACTION
+	check(options.is_visible_in_tree() and actions.get_item_text(actions.get_item_index(populate_id)) == GameText.message("Populate"),"Objects options exposes Populate")
+	check(root.get_visible_rect().encloses(options.get_global_rect()),"library options fit the viewport")
 	var original: Dictionary = app.document.duplicate(true)
 	var original_hash: String = app.canvas.native_preview.content_hash
-	populate.pressed.emit()
+	actions.id_pressed.emit(populate_id)
 	var panel: ObjectPopulationPanel = app.object_population_panel
 	await _wait_population(panel)
 	check(app.document == original and app.history.is_empty(),"preview leaves the document and undo history untouched")

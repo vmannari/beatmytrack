@@ -14,11 +14,10 @@ func workflow_reviews() -> void:
 		if not app.object_browser.visible: await click_named("EditorBrowseObjects")
 		await select_category(test[1])
 		var node_name: String = "Asset_"+str(test[0])
+		app.object_browser.reveal_asset(str(test[0]))
+		await frames()
 		var tile: ObjectThumbnail = app.object_browser.tiles.get_node_or_null(node_name)
-		while tile == null and not app.object_browser.next.disabled:
-			await click_named("NextObjects")
-			tile = app.object_browser.tiles.get_node_or_null(node_name)
-		check(tile != null and root.get_visible_rect().encloses(tile.get_global_rect()),str(test[0])+" has a reachable compact editor card")
+		check(tile != null and app.object_browser.carousel.get_global_rect().encloses(tile.get_global_rect()),str(test[0])+" has a reachable compact editor card")
 		if tile == null: return
 		for frame: int in range(60):
 			if tile._image.texture != null: break
@@ -26,8 +25,8 @@ func workflow_reviews() -> void:
 		check(tile._image.texture != null,str(test[0])+" renders an actual model preview")
 		await shot("picker-"+str(test[0]))
 		await click_named(node_name)
-		var button: Button = app.root_ui.find_child("EditorBrowseObjects",true,false)
-		check(not app.object_browser.visible and app.canvas.mode == "place" and button.text.begins_with(CreatorCatalog.label(test[0])),str(test[0])+" starts placement with the correct name")
+		var title: Label = app.root_ui.find_child("ObjectDockName",true,false)
+		check(not app.object_browser.visible and app.canvas.mode == "place" and title.text == GameText.message(CreatorCatalog.label(test[0])),str(test[0])+" starts placement with the correct name")
 		var count: int = app.document.objects.size()
 		tap(app.canvas,app.canvas.to_screen(test[2])); await settle()
 		check(app.document.objects.size() == count+1,str(test[0])+" places once through the normal canvas action")

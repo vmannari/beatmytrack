@@ -17,6 +17,7 @@ static var _active: WeakRef
 var _kind: String
 var _biome: String
 var _color: String
+var _tight_fit: bool
 
 static func trim_cache() -> void:
 	_images.clear(); _sizes.clear(); cache_bytes = 0
@@ -32,7 +33,9 @@ func _visible() -> bool:
 func _process(_delta: float) -> void:
 	if _image.texture != null or DisplayServer.get_name() == "headless" or not _visible(): return
 	if _images.has(_cache_key):
-		var texture: Texture2D = _images[_cache_key]; _images.erase(_cache_key); _images[_cache_key] = texture; _image.texture = texture; return
+		var texture: Texture2D = _images[_cache_key]; _images.erase(_cache_key); _images[_cache_key] = texture
+		_display_baked(texture)
+		return
 	if _active != null and _active.get_ref() != null: return
 	_active = weakref(self)
 	_viewport = _render_preview(self,_kind,_biome,_color)
@@ -49,24 +52,43 @@ func _bake_preview() -> void:
 	if pixels != null and not pixels.is_empty():
 		pixels.generate_mipmaps()
 		var baked: ImageTexture = ImageTexture.create_from_image(pixels)
+		baked.set_meta("object_preview_bounds",_preview_bounds(pixels))
 		var bytes: int = pixels.get_data().size()*2+256
 		while not _images.is_empty() and (_images.size() >= CACHE_LIMIT or cache_bytes+bytes > CACHE_BUDGET):
 			var expired: String = _images.keys()[0]; cache_bytes -= int(_sizes[expired]); _sizes.erase(expired); _images.erase(expired)
 		if bytes <= CACHE_BUDGET:
 			_images[_cache_key] = baked; _sizes[_cache_key] = bytes; cache_bytes += bytes
-		_image.texture = baked
+		_display_baked(baked)
 	else: _image.texture = null
 	_viewport.queue_free(); _viewport = null
 	if _active != null and _active.get_ref() == self: _active = null
 
-static func make(kind: String, title: String, chosen: bool, action: Callable, biome: String = "pine", color: String = "") -> Button:
-	var button: ObjectThumbnail = preview(kind,biome,color)
+static func _preview_bounds(pixels: Image) -> Rect2i:
+	var full := Rect2i(Vector2i.ZERO,pixels.get_size())
+	var used: Rect2i = pixels.get_used_rect()
+	return used.grow(9).intersection(full) if used.has_area() else full
+
+func _display_baked(texture: Texture2D) -> void:
+	_image.texture = texture
+	if not _tight_fit or texture == null: return
+	if not texture.has_meta("object_preview_bounds"):
+		var pixels: Image = texture.get_image()
+		if pixels == null or pixels.is_empty(): return
+		texture.set_meta("object_preview_bounds",_preview_bounds(pixels))
+	var fitted := AtlasTexture.new()
+	fitted.atlas = texture
+	fitted.region = texture.get_meta("object_preview_bounds")
+	fitted.filter_clip = true
+	_image.texture = fitted
+
+static func make(kind: String, title: String, chosen: bool, action: Callable, biome: String = "pine", color: String = "", show_caption: bool = true) -> Button:
+	var button: ObjectThumbnail = preview(kind,biome,color,not show_caption)
 	button.name = "Asset_"+kind
 	button.custom_minimum_size = Vector2(112,72)
 	button.size_flags_horizontal = Control.SIZE_FILL
 	button.accessibility_name = GameText.message(title)
-	button.tooltip_text = title+" / Select to place; adjust with the object controls"
-	if CreatorCatalog.JUMP_ASSETS.has(kind): button.tooltip_text = title+" / Tap the track to place"
+	button.tooltip_text = button.accessibility_name+" / Select to place; adjust with the object controls"
+	if CreatorCatalog.JUMP_ASSETS.has(kind): button.tooltip_text = button.accessibility_name+" / Tap the track to place"
 	if kind in ["foam_block","gravel_trap","jump_timber_ramp"]:
 		button.tooltip_text = GameText.message(title)+"\n"+GameText.message(CreatorCatalog.behavior(kind))
 	button.toggle_mode = true
@@ -75,6 +97,11 @@ static func make(kind: String, title: String, chosen: bool, action: Callable, bi
 	EditorStyle.card(button,chosen)
 	button._image.offset_left = 4
 	button._image.offset_right = -4
+	if not show_caption:
+		button.focus_mode = Control.FOCUS_ALL
+		button._image.offset_top = 3
+		button._image.offset_bottom = -3
+		return button
 	button._image.offset_top = 1
 	button._image.offset_bottom = -23
 	var label: Label = EditorStyle.dock_label(GameText.message(title),16)
@@ -96,8 +123,9 @@ static func default_path(theme: String, method: String) -> String:
 static func preview_key(kind: String, biome: String, color: String = "") -> String:
 	return kind+"/"+TrackTheme.normalized(biome)+"/"+preload("res://track/track_visual_identity.gd").VERSION+"/"+CreatorPropVisual.VERSION+"/"+PREVIEW_VERSION+"/"+(color if kind == "container" else "")+("/"+JumpProfiles.VERSION if kind == "jump" or CreatorCatalog.JUMP_ASSETS.has(kind) else "")
 
-static func preview(kind: String, biome: String, color: String = "") -> ObjectThumbnail:
+static func preview(kind: String, biome: String, color: String = "", tight_fit: bool = false) -> ObjectThumbnail:
 	var button := ObjectThumbnail.new()
+	button._tight_fit = tight_fit
 	button._cache_key = preview_key(kind,biome,color)
 	var cached: Texture2D = _images.get(button._cache_key)
 	if cached != null: _images.erase(button._cache_key); _images[button._cache_key] = cached
@@ -108,7 +136,6 @@ static func preview(kind: String, biome: String, color: String = "") -> ObjectTh
 			if prepared != null and prepared.get_meta("preview_key","") == button._cache_key: cached = prepared
 	button._kind = kind; button._biome = biome; button._color = color
 	var image := TextureRect.new()
-	image.texture = cached
 	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -116,6 +143,7 @@ static func preview(kind: String, biome: String, color: String = "") -> ObjectTh
 	button.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button._image = image
+	button._display_baked(cached)
 	return button
 
 static func _render_preview(button: Button, kind: String, biome: String, color: String = "") -> SubViewport:

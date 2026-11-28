@@ -105,7 +105,7 @@ func walkthrough() -> void:
 	app.object_browser.options.hide(); app.object_browser._activate_asset("rock")
 	record("reopen_variant_options",{"kind_before":kind_before,"kind_after":app.canvas.stamp_kind,"popup_open":app.object_browser.options.visible})
 	await shot("05-family-variant-reset"); app.object_browser.options.hide()
-	app.object_browser.category = "Barriers"; app.object_browser.page = 0; app.object_browser.refresh()
+	app.object_browser.show_category("Barriers")
 	app.object_browser._activate_asset("guardrail"); app.object_browser._activate_asset("guardrail")
 	var placement: BaseButton = app.object_browser.options.find_child("Placement_curve",true,false) as BaseButton
 	if placement != null: placement.pressed.emit()

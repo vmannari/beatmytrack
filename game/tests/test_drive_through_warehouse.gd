@@ -169,7 +169,7 @@ func editor_capture() -> void:
 		if canvas!=null and canvas.native_preview!=null and not app.get("editor_world")._building and app.get("editor_preview_thread")==null: break
 		await process_frame
 	app.call("_editor_category","objects")
-	var browser: ObjectBrowser=app.get("object_browser"); browser.category="Buildings"; browser.page=0; browser.refresh(); browser.choose("abandoned_warehouse")
+	var browser: ObjectBrowser=app.get("object_browser"); browser.show_category("Buildings"); browser.choose("abandoned_warehouse")
 	var canvas: EditorCanvas=app.get("canvas"); canvas._place(canvas.to_screen(Vector2.ZERO))
 	check(app.get("document").objects.size()==1 and app.get("document").objects[0].kind=="abandoned_warehouse","actual browser places a warehouse directly on an existing road")
 	var compiled: NativeTrack=TrackCompiler.compile(app.get("document"))

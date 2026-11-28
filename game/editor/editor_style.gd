@@ -13,6 +13,8 @@ const DOCK_BASE := Color("131d25")
 const DOCK_TILE := Color("1e2b36")
 const DOCK_LINE := Color("334451")
 const DOCK_ACTIVE := Color("8ddbd1")
+const SHELF_CARD_SIZE := Vector2(80,76)
+const SHELF_HEADER_HEIGHT: float = 36.0
 
 static func dock_panel() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -33,24 +35,33 @@ static func dock_button(control: Button, role: String = "tile", selected: bool =
 	apply(control,selected)
 	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var primary: bool = role == "primary"
+	var tile: bool = role in ["tile","shelf","danger"]
 	var ink: Color = DOCK_BASE if primary else Color("f1aaa2") if role == "danger" else INK
 	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
 		var style: StyleBoxFlat = control.get_theme_stylebox(state).duplicate()
 		var highlighted: bool = state in ["hover","pressed","hover_pressed"]
 		var active: bool = selected or (control.toggle_mode and state in ["pressed","hover_pressed"])
-		style.bg_color = Color("d9e6eb") if primary else DOCK_TILE if role in ["tile","danger"] else Color.TRANSPARENT
-		style.border_color = DOCK_LINE if role in ["tile","danger"] else Color.TRANSPARENT
+		style.bg_color = Color("d9e6eb") if primary else DOCK_TILE if tile else Color.TRANSPARENT
+		style.border_color = DOCK_LINE if tile else Color.TRANSPARENT
 		if role == "danger": style.border_color = Color("6a494c")
 		style.set_border_width_all(1)
 		style.set_corner_radius_all(6)
 		style.content_margin_left = 10
 		style.content_margin_right = 10
+		if role == "tab":
+			style.content_margin_top = 4
+			style.content_margin_bottom = 4
 		if highlighted: style.bg_color = Color("f1f7f9") if primary else Color("2c3d49")
 		if active:
 			style.bg_color = Color("244049")
 			style.border_color = DOCK_ACTIVE
 			style.border_width_bottom = 2
-		if role == "tab" and active: style.border_width_left = 0; style.border_width_right = 0; style.border_width_top = 0
+		if active and role in ["tab","shelf"]:
+			style.border_width_left = 0; style.border_width_right = 0; style.border_width_top = 0
+			style.corner_radius_bottom_left = 0
+			style.corner_radius_bottom_right = 0
+			style.border_color = ACCENT
+			if role == "tab": style.bg_color = DOCK_TILE if state in ["hover","hover_pressed"] else Color.TRANSPARENT
 		if state == "disabled":
 			style.bg_color = Color(style.bg_color,style.bg_color.a*0.45)
 			style.border_color = Color(style.border_color,style.border_color.a*0.35)
@@ -73,6 +84,28 @@ static func dock_label(text: String, size: int, color: Color = INK, font: Font =
 	label.add_theme_font_size_override("font_size",size)
 	label.add_theme_color_override("font_color",color)
 	return label
+
+static func shelf_title(text: String) -> Label:
+	var label: Label = dock_label(text,17)
+	label.custom_minimum_size.y = SHELF_HEADER_HEIGHT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return label
+
+static func shelf_header_button(button: Button, role: String = "quiet") -> void:
+	dock_button(button,role)
+	button.custom_minimum_size.y = SHELF_HEADER_HEIGHT
+	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		var chrome: StyleBox = button.get_theme_stylebox(state)
+		chrome.content_margin_top = 2
+		chrome.content_margin_bottom = 2
+
+static func shelf_divider() -> HSeparator:
+	var divider := HSeparator.new()
+	var line := StyleBoxLine.new()
+	line.color = DOCK_LINE
+	divider.add_theme_stylebox_override("separator",line)
+	divider.add_theme_constant_override("separation",1)
+	return divider
 
 static func dock_value(button: Button, title: String) -> void:
 	button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED

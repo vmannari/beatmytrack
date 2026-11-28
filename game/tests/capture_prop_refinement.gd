@@ -67,7 +67,7 @@ func run() -> void:
 		root.size = Vector2i(width,width*9/16); root.content_scale_size = root.size
 		await frames(4)
 		for category: String in CreatorCatalog.CATEGORIES:
-			browser.category = category; browser.page = 0; browser.refresh()
+			browser.show_category(category)
 			await frames(5)
 			check(root.get_visible_rect().encloses(browser.get_global_rect()),"actual object menu fits "+str(width)+"/"+category)
 			await capture("editor-%s-%d.png" % [category.to_lower(),width])

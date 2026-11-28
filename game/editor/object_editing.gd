@@ -44,3 +44,11 @@ static func rotated(objects: Array, indices: Array[int], degrees: float) -> Arra
 		object.rotation = fposmod(float(object.rotation)+degrees,360.0)
 		result[index] = object
 	return result
+
+static func resized(object: Dictionary, property: String, value: float) -> Dictionary:
+	var changed: Dictionary = object.duplicate(true)
+	if property == "span":
+		changed.span = clampf(value,SpeedBumpEdit.MIN_SPAN,SpeedBumpEdit.MAX_SPAN)
+		return SpeedBumpEdit.serialize_ready(changed)
+	changed.scale = clampf(value,0.5,1.5 if object.kind in CreatorCatalog.DECORATIVE else 3.0)
+	return changed

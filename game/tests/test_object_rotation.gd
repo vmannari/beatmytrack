@@ -56,7 +56,7 @@ func run() -> void:
 	doc.objects = [{"kind":"barrier","position":[12.0,12.0],"rotation":0.0,"scale":1.25},{"kind":"tree","position":[-18.0,12.0],"rotation":45.0}]
 	check(TrackDocument.validate(doc).is_empty(),"rotation fixture is valid")
 	app.document = doc
-	app._show_screen("create")
+	await app._show_screen("create")
 	await wait_preview()
 	app._editor_category("objects")
 	app.canvas.selected_object = 0
@@ -147,7 +147,11 @@ func run() -> void:
 	check(app.document.objects[0].rotation == 28.75,"placement rotation leaves existing objects untouched")
 	app._editor_category("road")
 	app._editor_category("objects")
-	check(is_equal_approx(app.canvas.stamp_rotation,71.23) and app.object_browser.rotation_button.text == "71.23°","tool switching retains placement angle and its label")
+	var close_library: Button = app.root_ui.find_child("CloseObjectLibrary",true,false)
+	close_library.pressed.emit()
+	app._editor_module.run_object_property_editing("rotation")
+	var rotation_value: Button = app.root_ui.find_child("ObjectExactValue",true,false)
+	check(is_equal_approx(app.canvas.stamp_rotation,71.23) and rotation_value != null and rotation_value.text == "71.23°","tool switching retains the placement angle and its adjustment readout")
 	var count: int = app.document.objects.size()
 	app.canvas.mode = "place"
 	var point: Vector2 = app.canvas.to_screen(Vector2(28,16))

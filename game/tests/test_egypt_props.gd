@@ -193,7 +193,7 @@ func editor_capture(doc: Dictionary) -> void:
 	check(app.get("canvas")!=null and app.get("canvas").native_preview!=null,"actual Desert editor prepares Egyptian prop document")
 	app.call("_editor_category","objects")
 	var browser: ObjectBrowser=app.get("object_browser")
-	browser.category="Buildings"; browser.page=0; browser.refresh()
+	browser.show_category("Buildings")
 	for size: Vector2i in [Vector2i(1280,720),Vector2i(960,540)]:
 		root.size=size; root.content_scale_size=size
 		await frames(22); await save("editor-buildings-"+str(size.x))

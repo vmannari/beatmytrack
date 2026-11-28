@@ -17,8 +17,7 @@ func bounds() -> void:
 		for tab: Control in app.object_browser.categories.get_children():
 			if tab.visible: check(app.object_browser.categories.get_parent().get_global_rect().encloses(tab.get_global_rect()),"category is visible: "+tab.text)
 	elif not app.editor_hint_active and not app.editor_loading.visible:
-		if app.canvas.mode == "paint": check(dock.size.y <= 88,"surface shelf remains compact")
-		elif app.canvas.mode in ["objects","place"]: check(dock.size.y <= 80,"object controls use a compact row")
+		if app.canvas.mode in ["paint","objects","place"]: check(dock.size.y <= 144,"editing tools fit beneath the shared shelf header")
 	if app.canvas.mode == "paint":
 		check(absf((app.root_ui.find_child("EditorDockBody",true,false) as Control).get_global_rect().get_center().x-dock.get_global_rect().get_center().x) <= 1,"painting tools form a centred group")
 		var scroll: Control = app.editor_context.get_parent()

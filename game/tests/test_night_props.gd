@@ -242,6 +242,6 @@ func editor_capture() -> void:
 	app.call("_editor_category","objects")
 	var browser: ObjectBrowser=app.get("object_browser")
 	for category: String in ["Nature","Props","Trackside"]:
-		browser.category=category; browser.page=0; browser.refresh()
+		browser.show_category(category)
 		await frames(20); await save("editor-"+category.to_lower())
 	app.queue_free(); await frames(3)

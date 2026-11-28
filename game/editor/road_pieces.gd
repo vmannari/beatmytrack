@@ -11,6 +11,7 @@ const MAX_PIECES: int = 96
 const SNAP_DISTANCE: float = 8.0
 const JOIN_DISTANCE: float = 0.15
 const JOIN_ANGLE: float = 2.0
+const PREVIEW_OVERLAP_TOLERANCE: float = 0.05 # Square metres. Ignore slivers at shared edges.
 
 
 static func material(piece: Dictionary, document: Dictionary) -> String:
@@ -205,7 +206,7 @@ static func _pose(piece: Dictionary, endpoint: int) -> Dictionary:
 
 
 static func snap(piece: Dictionary, pieces: Array, exclude: int = -1) -> Dictionary:
-	var result: Dictionary = {"piece":piece.duplicate(true),"matched":false,"target_index":-1,"endpoint":-1,"distance":SNAP_DISTANCE}
+	var result: Dictionary = {"piece":piece.duplicate(true),"matched":false,"target_index":-1,"endpoint":-1,"piece_endpoint":-1,"distance":SNAP_DISTANCE}
 	var topology: Dictionary = prepare_endpoints(pieces)
 	var poses: Array = [_pose(piece,0),_pose(piece,1)]
 	for index: int in range(pieces.size()):
@@ -224,8 +225,80 @@ static func snap(piece: Dictionary, pieces: Array, exclude: int = -1) -> Diction
 				var shift: Vector2 = Vector2(target.position)-Vector2(moved.position)
 				fitted.position = [float(fitted.position[0])+shift.x,float(fitted.position[1])+shift.y]
 				if not validate(fitted).is_empty(): continue
-				result = {"piece":fitted,"matched":true,"target_index":index,"endpoint":target_end,"distance":distance}
+				result = {"piece":fitted,"matched":true,"target_index":index,"endpoint":target_end,"piece_endpoint":endpoint,"distance":distance}
 	return result
+
+
+## Compare the two authored footprints once, before showing a new preview.
+## Standalone outlines share a flat seam at a continuation's mouth.
+static func prefer_clear_orientation(piece: Dictionary, pieces: Array, attached_endpoint: int = -1) -> Dictionary:
+	if pieces.is_empty() or not CATALOG.can_flip(piece.kind): return piece
+	var mirrored: Dictionary = piece.duplicate()
+	mirrored.flip = not piece.flip
+	if attached_endpoint == 1: mirrored = keep_attachment(piece,mirrored,1)
+	var original_outline: PackedVector2Array = section_outline([piece],0)
+	var mirrored_outline: PackedVector2Array = section_outline([mirrored],0)
+	var original_bounds: Rect2 = _outline_bounds(original_outline)
+	var mirrored_bounds: Rect2 = _outline_bounds(mirrored_outline)
+	var nearby: Rect2 = original_bounds.merge(mirrored_bounds)
+	var original_blocked: bool = false
+	for other: Dictionary in pieces:
+		var outline: PackedVector2Array = _preview_outline(other,mirrored_bounds if original_blocked else nearby)
+		if outline.is_empty(): continue
+		var bounds: Rect2 = _outline_bounds(outline)
+		if mirrored_bounds.intersects(bounds) and _overlap_area(mirrored_outline,outline) > PREVIEW_OVERLAP_TOLERANCE: return piece
+		if not original_blocked and original_bounds.intersects(bounds):
+			original_blocked = _overlap_area(original_outline,outline) > PREVIEW_OVERLAP_TOLERANCE
+	if original_blocked and validate(mirrored).is_empty(): return mirrored
+	return piece
+
+
+static func _preview_outline(piece: Dictionary, nearby: Rect2) -> PackedVector2Array:
+	var origin := Vector2(piece.position[0],piece.position[1])
+	var heading: float = deg_to_rad(float(piece.heading))
+	var half_width: float = float(piece.width)*0.5
+	if piece.kind in ["straight","taper","bridge"]:
+		# Their sampled edges are collinear, including the taper's offset end.
+		var end: Vector2 = end_pose(piece).position
+		var across: Vector2 = Vector2.from_angle(heading).orthogonal()
+		var end_edge: Vector2 = across*endpoint_width(piece,1)*0.5
+		return PackedVector2Array([origin+across*half_width,end+end_edge,end-end_edge,origin-across*half_width])
+	if piece.kind == "spline":
+		if SplineRoad.bounds(piece).grow(half_width).intersects(nearby): return section_outline([piece],0)
+		return PackedVector2Array()
+	var radius: float = float(piece.radius)
+	var side: float = -1.0 if piece.flip else 1.0
+	var local: Rect2
+	match piece.kind:
+		"curve":
+			var angle: float = deg_to_rad(float(piece.get("angle",90.0)))
+			var x_min: float = minf(0.0,sin(angle))*radius
+			var x_max: float = (1.0 if angle >= PI*0.5 else sin(angle))*radius
+			var y: float = (2.0 if angle >= PI else 1.0-cos(angle))*radius*side
+			local = Rect2(Vector2(x_min,minf(0.0,y)),Vector2(x_max-x_min,absf(y)))
+			half_width += absf(float(piece.get("curvature",0.0)))*curve_bulge_scale(piece)
+		"hairpin":
+			local = Rect2(Vector2(0.0,minf(0.0,2.0*radius*side)),Vector2(float(piece.length)+radius,2.0*radius))
+		"s_bend":
+			var rise: float = height(piece)
+			local = Rect2(Vector2(0.0,minf(0.0,rise*side)),Vector2(s_bend_span(piece),rise))
+	var world: Rect2 = Transform2D(heading,origin)*local
+	return section_outline([piece],0) if world.grow(half_width).intersects(nearby) else PackedVector2Array()
+
+
+static func _outline_bounds(outline: PackedVector2Array) -> Rect2:
+	var bounds := Rect2(outline[0],Vector2.ZERO)
+	for point: Vector2 in outline: bounds = bounds.expand(point)
+	return bounds
+
+
+static func _overlap_area(a: PackedVector2Array, b: PackedVector2Array) -> float:
+	var twice_area: float = 0.0
+	for polygon: PackedVector2Array in Geometry2D.intersect_polygons(a,b):
+		var origin: Vector2 = polygon[0]
+		for i: int in range(1,polygon.size()-1):
+			twice_area += (polygon[i]-origin).cross(polygon[i+1]-origin)
+	return absf(twice_area)*0.5
 
 
 ## Local immutable preparation: no shared cache or thread-dependent state.

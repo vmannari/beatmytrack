@@ -141,10 +141,8 @@ func click_text(text: String) -> void:
 func choose_crate() -> void:
 	await click_named("EditorObjects")
 	await click_named("Category_Props")
-	for page: int in range(3):
-		var tile: Control = app.root_ui.find_child("Asset_crate",true,false) as Control
-		if tile != null and tile.is_visible_in_tree(): break
-		await click_named("NextObjects")
+	app.object_browser.reveal_asset("crate")
+	await frames()
 	await click_named("Asset_crate")
 	check(app.canvas.mode == "place" and app.canvas.stamp_kind == "crate","object palette arms crate placement")
 	await settle()

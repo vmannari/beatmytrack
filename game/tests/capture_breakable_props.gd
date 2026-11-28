@@ -77,7 +77,7 @@ func run() -> void:
 	app.set("library",TrackLibrary.new(local)); app.set("records",LocalRecords.new(local+"/records.json"))
 	root.add_child(app); await process_frame
 	app.set("document",document); app.call("_show_screen","create"); await process_frame; app.call("_editor_category","objects")
-	var browser: ObjectBrowser = app.get("object_browser"); browser.category = "Props"; browser.page = 0; browser.choose("hay_bale")
+	var browser: ObjectBrowser = app.get("object_browser"); browser.show_category("Props"); browser.choose("hay_bale")
 	for width: int in [1280,960]:
 		root.size = Vector2i(width,width*9/16); await frames(5); await capture("editor-palette-"+str(width))
 		check(root.get_visible_rect().encloses(browser.get_global_rect()),"new palette fits "+str(width))

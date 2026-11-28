@@ -239,8 +239,9 @@ func editor_captures() -> void:
 	for size: Vector2i in [Vector2i(1280,720),Vector2i(960,540)]:
 		root.size=size; root.content_scale_size=size
 		for category: String in ["Buildings","Props"]:
-			browser.category=category
-			# Show the final page where the new Winter entries are grouped.
-			browser.page=999; browser.refresh()
+			browser.show_category(category)
+			await frames(4)
+			# The new Winter entries are grouped at the end of the carousel.
+			browser.carousel.scroll_horizontal = roundi(browser.carousel.get_h_scroll_bar().max_value)
 			await frames(22); await save("editor-"+category.to_lower()+"-"+str(size.x))
 	app.queue_free(); await frames(3)

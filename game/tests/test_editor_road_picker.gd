@@ -268,6 +268,46 @@ func command_reviews() -> void:
 		check(app.document == initial,"Undo restores the deleted road exactly")
 	await curve_corner_review()
 	await viewport_and_history_review()
+	await overlap_orientation_review()
+
+func overlap_orientation_review() -> void:
+	root.size = Vector2i(1280,720)
+	root.content_scale_size = root.size
+	var doc: Dictionary = TrackDocument.create_blank()
+	doc.id = "road_orientation_review"
+	doc["automatic_scenery"] = false
+	var blocker: Dictionary = RoadPieces.create("straight",Vector2(10,18),0.0,6.0)
+	var approach: Dictionary = RoadPieces.create("straight",Vector2(-28,0))
+	doc.pieces = [blocker,approach]
+	await show_road_fixture(doc)
+	var initial: Dictionary = app.document.duplicate(true)
+	var curve_button: Button
+	for button: Node in app.editor_context.get_children():
+		if button is Button and button.text == GameText.message("Curve"): curve_button = button; break
+	check(curve_button != null,"road toolbar offers the Curve tool")
+	if curve_button != null:
+		await click(curve_button.get_global_rect().get_center())
+		check(app.canvas.ghost.get("flip",false),"the toolbar previews the road on the clear side")
+		await key(KEY_ESCAPE)
+	mouse_tap(in_world(Vector2(-14,0))); await frames(4)
+	check(app.canvas.selected_piece == 1 and app.canvas.selected_extension_end() == 1,"the approach selects its forward end")
+	await click_named("ExtendFocusedRoad"); await frames(4)
+	check(picker() != null,"the open approach still offers the road picker")
+	if picker() == null: return
+	await click_named("RoadPicker_curve"); await frames(4)
+	var preview: Dictionary = app.canvas.ghost.duplicate(true)
+	check(preview.get("flip",false) and RoadPieces._pose(preview,0) == {"position":Vector2.ZERO,"heading":0.0},"picker chooses the clear side and keeps the attachment")
+	if preview.is_empty(): return
+	check(app.document == initial and app.history.is_empty(),"orientation selection leaves the draft and undo history alone")
+	await shot("11-clear-orientation")
+	await click(app.canvas.get_global_transform()*app.canvas.piece_flip_rect(preview).get_center())
+	check(not app.canvas.ghost.get("flip",true),"manual Flip can intentionally choose the overlapping side")
+	await shot("12-manual-overlap")
+	await click(app.canvas.get_global_transform()*app.canvas.piece_accept_rect(app.canvas.ghost).get_center())
+	await settle()
+	check(app.document.pieces.size() == 3 and not app.document.pieces[-1].flip and app.history.size() == 1,"confirmation keeps the chosen orientation in one undoable placement")
+	app._undo(); await settle()
+	check(app.document == initial,"Undo restores the previous roads exactly")
 
 func viewport_and_history_review() -> void:
 	root.size = Vector2i(960,432)

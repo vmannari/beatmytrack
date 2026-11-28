@@ -27,14 +27,19 @@ func run() -> void:
 		root.content_scale_size = dimensions
 		await fixture()
 		var suffix := "%dx%d" % [dimensions.x,dimensions.y]
+		shelf_presentation("Road")
 		await shot("road-"+suffix)
 		await click_named("EditorSurface")
 		await frames()
 		bounds()
+		shelf_presentation("Surfaces")
 		await shot("surfaces-"+suffix)
 		await object_workflow(suffix)
+		await placement_resume_workflow(suffix)
 		await bridge_workflow(suffix)
 	await localized_library()
+	await live_group_rotation()
+	await live_bump_width()
 	await settle()
 	app.queue_free()
 	await frames(5)
@@ -45,6 +50,24 @@ func run() -> void:
 
 func named(node_name: String) -> Control:
 	return app.root_ui.find_child(node_name,true,false) as Control
+
+func straight_highlight(button: Button) -> void:
+	for state: StringName in [&"pressed",&"hover_pressed"]:
+		var style: StyleBoxFlat = button.get_theme_stylebox(state)
+		check(style.border_color == EditorStyle.ACCENT and style.border_width_bottom == 2,"selected " + str(button.name) + " has a cyan bottom edge")
+		check(style.corner_radius_bottom_left == 0 and style.corner_radius_bottom_right == 0,"selected " + str(button.name) + " has a straight full-width highlight")
+
+func shelf_presentation(category: String) -> void:
+	var dock: Control = named("EditorToolDock")
+	var title: Label = named("EditorShelfTitle")
+	var divider: Control = named("EditorShelfDivider")
+	check(title.is_visible_in_tree() and title.text == GameText.message(category),"shelf names the active category")
+	check(title.size.y == EditorStyle.SHELF_HEADER_HEIGHT and divider.is_visible_in_tree(),"category uses the shared shelf header")
+	check(dock.size.y == 129.0,"category uses the same shelf height as Objects")
+	straight_highlight(app.editor_mode_buttons["road" if category == "Road" else "paint"])
+	for card: EditorButton in app.editor_context.get_children():
+		check(card.size == EditorStyle.SHELF_CARD_SIZE and card.caption.is_empty() and not card.accessibility_name.is_empty(),"category tool uses the same accessible visual card as Objects")
+		if card.button_pressed: straight_highlight(card)
 
 func targets_fit(parent: Control, targets: Array) -> void:
 	for target: Control in targets:
@@ -58,40 +81,178 @@ func picker_bounds(picker: Control) -> void:
 	var header: Control = named("EditorTopBar")
 	var dock: Control = named("EditorToolDock")
 	check(rail.get_global_rect().position.y >= header.get_global_rect().end.y and rail.get_global_rect().end.y <= dock.get_global_rect().position.y,"picker leaves room for the category rail")
+	var middle: float = (header.get_global_rect().end.y + dock.get_global_rect().position.y) * 0.5
+	check(absf(rail.get_global_rect().get_center().y - middle) <= 1.0,"rail centers between the header and open picker")
 	check(dock.get_global_rect().encloses(picker.get_global_rect()),"picker belongs to the dock")
+
+func filter_objects(category: String) -> void:
+	var browser: ObjectBrowser = app.object_browser
+	var selector: OptionButton = browser.categories
+	if selector.is_visible_in_tree():
+		await click_named("ObjectCategory")
+		var popup: PopupMenu = selector.get_popup()
+		check(popup.visible,"compact category menu opens")
+		var panel: StyleBox = popup.get_theme_stylebox("panel")
+		var row_height: float = (popup.size.y - panel.get_minimum_size().y) / selector.item_count
+		for index: int in range(selector.item_count):
+			if selector.get_item_metadata(index) != category: continue
+			await click(Vector2(popup.position) + Vector2(popup.size.x * 0.5,panel.get_margin(SIDE_TOP) + (index + 0.5) * row_height))
+			break
+	else:
+		var tab: Control = named("Category_"+category)
+		check(tab != null and tab.is_visible_in_tree(),"visible tab for "+category)
+		if tab != null:
+			var rect: Rect2 = tab.get_global_rect()
+			await click(Vector2(rect.get_center().x,rect.position.y-2))
+	check(browser.category == category,"object category selected: "+category)
+
+func library_presentation(browser: ObjectBrowser) -> void:
+	var title: Label = named("ObjectLibraryTitle")
+	var filters: Control = named("ObjectBrowserFilters")
+	var navigator: Control = named("ObjectBrowserNavigation")
+	var selection: Label = named("ObjectCurrentAsset")
+	var dock: Control = named("EditorToolDock")
+	var center: float = dock.get_global_rect().get_center().x
+	check(title.is_visible_in_tree() and title.get_global_rect().end.x < filters.get_global_rect().position.x,"Objects title stays at the left of the centered filters")
+	check(title.size.y == EditorStyle.SHELF_HEADER_HEIGHT and navigator.size.y == EditorStyle.SHELF_HEADER_HEIGHT,"the shorter header leaves space for the carousel previews: " + str(navigator.size.y))
+	check(dock.size.y == 129.0,"Objects uses the same shelf height as Road and Surfaces")
+	check(absf(filters.get_global_rect().get_center().x - center) <= 1.0 and absf(browser.carousel.get_global_rect().get_center().x - center) <= 1.0,"filters and carousel share the shelf center")
+	check((dock.get_theme_stylebox("panel") as StyleBoxFlat).bg_color == EditorStyle.DOCK_BASE,"the shelf uses the editor's dark palette")
+	var visible_selection: String = ""
+	for tile: Button in browser.tiles.get_children():
+		check(tile.size == EditorStyle.SHELF_CARD_SIZE and tile.find_children("*","Label",true,false).is_empty() and not tile.accessibility_name.is_empty(),"narrow thumbnail has an accessible name without a caption")
+		if tile.button_pressed:
+			visible_selection = tile.accessibility_name
+			straight_highlight(tile)
+	straight_highlight(app.editor_mode_buttons["objects"])
+	if not browser.categories.is_visible_in_tree():
+		straight_highlight(named("Category_"+browser.category) as Button)
+	check(selection.is_visible_in_tree() == (not visible_selection.is_empty()) and selection.text == visible_selection,"the current object is named in the header")
+
+func carousel_cards(browser: ObjectBrowser) -> Array[Control]:
+	var visible: Array[Control] = []
+	for tile: Control in browser.tiles.get_children():
+		if browser.carousel.get_global_rect().encloses(tile.get_global_rect()): visible.append(tile)
+	return visible
+
+func swipe_library(origin: Vector2, movement: Vector2, touch_input: bool) -> void:
+	if touch_input:
+		var press := InputEventScreenTouch.new()
+		press.position = origin; press.pressed = true
+		root.push_input(press,true)
+		await process_frame
+		var drag_event := InputEventScreenDrag.new()
+		drag_event.position = origin + movement
+		drag_event.relative = movement
+		root.push_input(drag_event,true)
+		await process_frame
+		var release := InputEventScreenTouch.new()
+		release.position = origin + movement
+		root.push_input(release,true)
+	else:
+		var press := InputEventMouseButton.new()
+		press.position = origin; press.button_index = MOUSE_BUTTON_LEFT; press.pressed = true
+		root.push_input(press,true)
+		await process_frame
+		var drag_event := InputEventMouseMotion.new()
+		drag_event.position = origin + movement
+		drag_event.button_mask = MOUSE_BUTTON_MASK_LEFT
+		drag_event.relative = movement
+		root.push_input(drag_event,true)
+		await process_frame
+		var release := InputEventMouseButton.new()
+		release.position = origin + movement
+		release.button_index = MOUSE_BUTTON_LEFT
+		root.push_input(release,true)
+	await create_timer(0.24).timeout
+
+func check_shelf(bounds_before: Rect2, state: String) -> void:
+	var current_bounds: Rect2 = named("EditorToolDock").get_global_rect()
+	check(current_bounds == bounds_before,"shelf keeps its size and position %s (%s, expected %s)" % [state,current_bounds,bounds_before])
 
 func object_workflow(suffix: String) -> void:
 	await click_named("EditorObjects")
-	await click_named("Category_All")
+	await filter_objects("All")
 	await picker_bounds(app.object_browser)
 	var browser: ObjectBrowser = app.object_browser
-	var tile_view: Control = browser.tiles.get_parent()
-	targets_fit(tile_view,browser.tiles.get_children())
-	check(browser.previous.disabled and not browser.next.disabled,"catalogue announces the first available page")
-	var first_page: String = (named("ObjectPageRange") as Label).text
+	var shelf_bounds: Rect2 = named("EditorToolDock").get_global_rect()
+	targets_fit(browser.carousel,carousel_cards(browser))
+	check(browser.previous.disabled and not browser.next.disabled,"carousel has a forward action at the starting edge")
+	var first_card: Node = browser.tiles.get_child(0)
 	await click_named("NextObjects")
-	check(browser.page == 1 and not browser.previous.disabled and first_page != (named("ObjectPageRange") as Label).text,"next page updates cards and range")
+	await create_timer(0.24).timeout
+	check(browser.carousel.scroll_horizontal == browser.carousel.snap_stride and not browser.previous.disabled and first_card == browser.tiles.get_child(0),"next arrow scrolls the existing cards by one")
 	await click_named("PreviousObjects")
+	await create_timer(0.24).timeout
+	var carousel_center: Vector2 = browser.carousel.get_global_rect().get_center()
+	var untouched: Dictionary = app.document.duplicate(true)
+	var stamp_before: String = browser.current
+	await swipe_library(carousel_center,Vector2(-190,0),true)
+	check(browser.carousel.scroll_horizontal > browser.carousel.snap_stride and browser.current == stamp_before and browser.visible,"touch drag scrolls without choosing an asset")
+	await swipe_library(carousel_center,Vector2(190,0),false)
+	check(browser.carousel.scroll_horizontal == 0 and app.document == untouched and browser.visible,"mouse drag returns to the start without authoring")
 	await frames(24)
+	library_presentation(browser)
 	await shot("library-"+suffix)
-	await click_named("Category_Props")
-	while named("Asset_crate") == null and not browser.next.disabled:
-		await click_named("NextObjects")
+	await click_named("ObjectLibraryOptions")
+	var library_options: PopupMenu = (named("ObjectLibraryOptions") as MenuButton).get_popup()
+	var populate_index: int = library_options.get_item_index(ObjectBrowser.POPULATE_ACTION)
+	check(library_options.visible and populate_index >= 0 and library_options.get_item_text(populate_index) == GameText.message("Populate"),"library utilities are available in the options menu")
+	library_options.id_pressed.emit(1)
+	library_options.hide()
+	await frames()
+	check(browser.snap_step == 0.25 and browser.snapping.selected == 1,"library snap choice uses the existing snap control")
+	library_options.id_pressed.emit(0)
+	var before_population: Dictionary = app.document.duplicate(true)
+	library_options.id_pressed.emit(ObjectBrowser.POPULATE_ACTION)
+	check(is_instance_valid(app.object_population_panel),"Populate still opens the existing scenery preview")
+	if is_instance_valid(app.object_population_panel): app._close_object_population(false)
+	await settle()
+	check(app.document == before_population,"dismissing scenery preview leaves the draft intact")
+	await filter_objects("Props")
+	browser.reveal_asset("crate")
+	await frames()
+	var browsed_position: int = browser.carousel.scroll_horizontal
 	await click_named("Asset_crate")
 	check(app.canvas.mode == "place" and not browser.visible,"asset card arms placement")
 	check(get_overlay_label("ObjectDockHint") == GameText.message("Tap to place"),"placement intent is visible")
 	var snap: OptionButton = named("ObjectSnap")
-	check(snap.is_visible_in_tree() and snap.get_parent().name == "ObjectDockSnap","snap is reachable during placement")
+	check(snap.is_visible_in_tree() and named("EditorShelfTitle").is_ancestor_of(snap),"placement keeps snap in the dock header")
+	await click_named("ObjectSnap")
+	check(snap.get_popup().visible,"Snap opens from its new header position")
+	await key(KEY_ESCAPE)
+	check(not snap.get_popup().visible and app.canvas.mode == "place","dismissing Snap leaves the placement brush ready")
 	await frames(12)
+	check_shelf(shelf_bounds,"after picking a card")
+	var place_group: Control = named("EditorDockBody")
+	check(absf(place_group.get_global_rect().get_center().x - shelf_bounds.get_center().x) <= 1.0,"placement controls are centered")
+	check(named("ObjectSizeControl").get_parent() == named("ObjectOrientation").get_parent() and named("ObjectExactValue") == null,"idle placement groups Size and Rotate without numeric fields")
 	await shot("place-"+suffix)
+	await click_named("ObjectSizeControl")
+	check(named("ObjectAdjustmentSlider").is_visible_in_tree() and place_group.is_ancestor_of(named("ObjectAdjustmentSlider")),"placement edits use the shared slider in the dock")
+	await click_named("ObjectOrientation")
+	check(app.editor_object_property == "rotation" and named("RotationAngle") != null,"placement can switch to rotation directly")
+	check(named("ObjectControlsBack") == null,"the placement dock has one close button")
+	await shot("place-adjustment-"+suffix)
+	await click_named("ObjectOrientation")
+	check(app.canvas.mode == "place" and app.editor_object_property.is_empty(),"tapping the active tab closes the adjustment and keeps the placement brush ready")
+	check_shelf(shelf_bounds,"throughout placement adjustments")
+	app._editor_module.run_editor_hint("Temporary test feedback")
+	await frames()
+	var feedback: Control = named("EditorShelfFeedback")
+	check(feedback.is_visible_in_tree() and feedback.get_global_rect().end.y < shelf_bounds.position.y,"feedback appears above the controls")
+	check_shelf(shelf_bounds,"while displaying feedback")
+	app._editor_module.run_clear_editor_hint()
+	await frames()
 	var before: Dictionary = app.document.duplicate(true)
 	var history: int = app.history.size()
 	await click_named("EditorBrowseObjects")
+	check(browser.carousel.scroll_horizontal == browsed_position and browser.category == "Props","browsing resumes at the same card position")
 	var empty: Vector2 = app.canvas.to_screen(Vector2(-12,6))
 	await click(empty)
 	tap(app.canvas,empty)
 	check(app.document == before and app.history.size() == history and app.canvas.mode == "place","mouse and touch on the canvas cannot author while browsing")
-	await click_named("Category_Nature")
+	await filter_objects("Nature")
 	await click_named("CloseObjectLibrary")
 	await click_named("EditorBrowseObjects")
 	check(browser.category == "Nature","closing and reopening keeps the last browsed category")
@@ -100,41 +261,295 @@ func object_workflow(suffix: String) -> void:
 	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO))
 	await frames()
 	check(app.canvas.selected_object == 0 and app.document == before,"occupied tap selects without duplicating")
-	targets_fit(named("EditorDockBody"),[named("EditorBrowseObjects"),named("ObjectSizeControl"),named("ObjectOrientation"),named("ObjectOptions"),named("ObjectSelectMode")])
+	targets_fit(named("EditorDockBody"),[named("EditorBrowseObjects")])
+	var floating: Control = named("ObjectMapTools")
+	targets_fit(floating,[named("ObjectSizeControl"),named("ObjectOrientation"),named("ObjectOptions")])
+	check((named("ObjectOrientation") as EditorButton).caption == "Rotate" and named("RemoveObject") == null and named("ObjectPlaceMode") == null,"selection leads with Size and Rotate")
+	await object_map_anchor(floating)
+	check_shelf(shelf_bounds,"after selecting a placed object")
 	await shot("selected-"+suffix)
+	await click_named("ObjectSizeControl")
+	var slider: HSlider = named("ObjectAdjustmentSlider") as HSlider
+	check(slider.is_visible_in_tree() and not named("ObjectSize").is_visible_in_tree(),"Size starts with a slider and keeps exact entry folded away")
+	await drag_adjustment(slider,"scale",suffix)
+	await settle()
+	check(float(app.document.objects[0].scale) > 1.0,"dragging the Size slider resizes the selected object")
+	await key(KEY_ESCAPE)
+	app._undo()
+	await settle()
+	check(app.document == before,"one Undo restores the entire slider gesture")
+	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO))
+	await frames()
+	await click_named("ObjectSizeControl")
+	var zoom: float = app.canvas.scale_factor()
+	var ruler: Rect2 = EditorCanvas.ScaleGuide.ruler_rect(app._editor_fit_area(),EditorCanvas.ScaleGuide.interval_metres(zoom)*zoom)
+	check(not floating.get_global_rect().intersects(app.canvas.get_global_transform() * ruler),"floating Size leaves the map ruler visible")
+	await shot("selected-size-"+suffix)
+	await click_named("ObjectOrientation")
+	check(app.editor_object_property == "rotation" and (named("ObjectOrientation") as Button).button_pressed,"the other tab switches from Size directly to Rotate")
+	await click_named("ObjectControlsBack")
 	await click_named("ObjectOptions")
-	var options: Control = named("ObjectOptions")
-	var commands: Control = app.editor_tools_panel
-	check(commands.get_global_rect().end.y < named("EditorToolDock").get_global_rect().position.y and commands.get_global_rect().has_point(Vector2(options.get_global_rect().get_center().x,commands.get_global_rect().get_center().y)),"object actions open directly above their trigger")
-	var popover_actions: Array = [named("Strip_CopyObject"),named("Strip_MultiSelectObjects"),named("Strip_NextObject")]
-	targets_fit(commands,popover_actions)
-	for action: EditorButton in popover_actions:
-		check(action.horizontal and not action.caption.is_empty(),"popover action has a visible label")
+	var commands: Control = named("ObjectActions")
+	check(commands != null and floating.is_ancestor_of(commands) and not app.editor_tools_panel.visible and named("ObjectOptions") == null,"actions replace the floating toolbar in one panel")
+	check(not floating.get_global_rect().has_point(app.canvas.to_screen(Vector2.ZERO)),"the actions leave the selected object visible")
+	var actions: Array = [named("ObjectPlaceMode"),named("CopyObject"),named("MultiSelectObjects"),named("RemoveObject")]
+	targets_fit(floating,actions)
+	for action: EditorButton in actions:
+		check(action.glyph.is_empty() and not action.caption.is_empty(),"each secondary action shows a single label")
+	check(named("NextObject") == null,"cycling is hidden for an isolated object")
 	await shot("object-options-"+suffix)
 	await key(KEY_ESCAPE)
-	check(not commands.visible and app.canvas.selected_object == 0,"Escape dismisses only the options")
+	check(named("ObjectActions") == null and app.canvas.selected_object == 0,"Escape dismisses only the options")
 	await click_named("ObjectOptions")
-	await click_named("Strip_CopyObject")
+	await click_named("CopyObject")
 	await settle()
-	check(not commands.visible and app.document.objects.size() == before.objects.size()+1,"Copy closes the menu and adds one object")
+	check(named("ObjectActions") == null and app.document.objects.size() == before.objects.size()+1,"Copy closes the menu and adds one object")
+	tap(app.canvas,app.canvas.to_screen(Vector2(2,2)))
+	await frames()
+	var first_pick: int = app.canvas.selected_object
+	await click_named("ObjectOptions")
+	check(named("NextObject") != null,"cycling appears when the pick has nearby alternatives")
+	if named("NextObject") != null:
+		await click_named("NextObject")
+		check(app.canvas.selected_object != first_pick and app.canvas.selected_object in [0,before.objects.size()],"Next object cycles between the two nearby objects")
 	app._undo()
 	await settle()
 	check(app.document == before,"Undo removes the copied object")
 	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO))
 	await frames()
-	await click_named("ObjectOrientation")
-	await shot("orientation-"+suffix)
-	await click_named("Face_90")
+	await click_named("ObjectOptions")
+	await click_named("RemoveObject")
 	await settle()
-	check(app.document.objects[0].rotation == 90.0,"orientation preset applies to the selected object")
+	check(named("ObjectActions") == null and app.document.objects.size() == before.objects.size()-1,"Delete closes More and removes the selected object")
+	app._undo()
+	await settle()
+	check(app.document == before,"Undo restores the deleted object")
+	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO))
+	await frames()
+	await click_named("ObjectOrientation")
+	check_shelf(shelf_bounds,"while adjusting orientation")
+	check(not named("RotationAngle").is_visible_in_tree() and named("Face_90") == null,"Rotate opens one slider with exact entry folded away")
+	await shot("orientation-"+suffix)
+	await drag_adjustment(named("ObjectAdjustmentSlider") as HSlider,"rotation",suffix,true)
+	await click_named("ObjectOrientation")
+	await click_named("ObjectExactValue")
+	var precise: SpinBox = named("RotationAngle") as SpinBox
+	check(precise.is_visible_in_tree() and precise.get_line_edit().has_focus(),"the value readout opens a focused precision field on demand")
+	precise.get_line_edit().text = "13.37"
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	root.push_input(enter,true)
+	await settle()
+	check(is_equal_approx(float(app.document.objects[0].rotation),13.37),"the precision field still accepts a custom angle")
 	await key(KEY_ESCAPE)
+	await click_named("ObjectOptions")
 	await click_named("ObjectPlaceMode")
-	check(app.canvas.mode == "place" and app.canvas.stamp_rotation == 90.0,"Add more keeps the selected object's settings")
+	check(app.canvas.mode == "place" and is_equal_approx(app.canvas.stamp_rotation,13.37),"Add more keeps the selected object's settings")
+	var close: EditorButton = named("ObjectSelectMode") as EditorButton
+	check(close.glyph == "close" and close.caption.is_empty(),"object editing ends with an X")
 	await click_named("ObjectSelectMode")
 	var after: Dictionary = app.document.duplicate(true)
 	tap(app.canvas,app.canvas.to_screen(Vector2(-12,6)))
-	check(app.canvas.mode == "objects" and app.document == after,"Done restores selection and stops stamping")
+	check(browser.visible and app.canvas.mode == "objects" and app.document == after,"X returns straight to the catalogue and stops stamping")
+	check_shelf(shelf_bounds,"after returning to the catalogue")
 	await shot("select-"+suffix)
+
+func drag_adjustment(slider: HSlider, property: String, suffix: String, cancel: bool = false) -> void:
+	check(slider != null and slider.is_visible_in_tree(),"selected adjustment exposes a visible slider")
+	if slider == null or not slider.is_visible_in_tree(): return
+	var rect: Rect2 = slider.get_global_rect()
+	var dock: Control = named("ObjectMapTools")
+	var dock_before: Rect2 = dock.get_global_rect()
+	var document_before: Dictionary = app.document.duplicate(true)
+	var selected: int = app.canvas.selected_object
+	var original: float = float(app.document.objects[selected].get(property,1.0))
+	var history: int = app.history.size()
+	check(dock_before.size.y <= 64,"selected adjustment fits on one row")
+	var at: Vector2 = Vector2(rect.position.x+rect.size.x*0.54,rect.get_center().y)
+	var press := InputEventMouseButton.new()
+	press.position = at
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	root.push_input(press,true)
+	await frames()
+	var initial: float = float(app.canvas.object_adjustment.get(selected,{}).get(property,original))
+	var motion := InputEventMouseMotion.new()
+	motion.position = at+Vector2(rect.size.x*0.2,0)
+	motion.relative = motion.position-at
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	var began: int = Time.get_ticks_usec()
+	root.push_input(motion,true)
+	var batches: RefCounted = app.editor_world.visual.editor_objects._editor_authored_batches
+	var shown_at: int = 0
+	var deadline: int = Time.get_ticks_msec()+1000
+	while Time.get_ticks_msec() < deadline:
+		await process_frame
+		var live: float = float(app.canvas.object_adjustment.get(selected,{}).get(property,original))
+		if not is_equal_approx(live,initial) and is_equal_approx(float(batches.sources[selected].get(property,original)),live):
+			shown_at = Time.get_ticks_usec()
+			break
+	await frames()
+	var changed: float = float(app.canvas.object_adjustment.get(selected,{}).get(property,original))
+	check(not is_equal_approx(changed,original) and not is_equal_approx(changed,initial),"map outline follows the slider while the pointer stays down")
+	check(shown_at != 0 and is_equal_approx(float(batches.sources[selected].get(property,original)),changed),"native object updates before releasing the slider")
+	if shown_at != 0: print("OBJECT_ADJUSTMENT ",property," ",suffix," ",(shown_at-began)/1000.0," ms")
+	for index: int in app.canvas.object_indices():
+		if index == selected: continue
+		var position: Array = app.canvas.object_adjustment[index].position
+		check(position != document_before.objects[index].position and batches.sources[index].position == position,"group rotation updates each selected object's native position before release")
+	check(dock.get_global_rect() == dock_before,"panel stays still under the pointer")
+	if app.canvas.object_indices().size() == 1:
+		var position: Array = app.canvas.object_adjustment.get(selected,document_before.objects[selected]).position
+		check(not dock_before.has_point(app.canvas.to_screen(Vector2(position[0],position[1]))),"the floating controls leave the adjusted object visible")
+	check(app.document == document_before,"drag previews leave the saved document untouched")
+	check(app.history.size() == history,"the slider does not write history before release")
+	await shot("live-"+property+"-"+suffix)
+	if cancel: await key(KEY_ESCAPE)
+	var release := InputEventMouseButton.new()
+	release.position = motion.position
+	release.button_index = MOUSE_BUTTON_LEFT
+	root.push_input(release,true)
+	await frames()
+	if cancel:
+		deadline = Time.get_ticks_msec()+1000
+		while not is_equal_approx(float(batches.sources[selected].get(property,original)),original) and Time.get_ticks_msec() < deadline:
+			await process_frame
+		check(app.document == document_before and app.history.size() == history and app.canvas.object_adjustment.is_empty(),"Escape cancels a drag without adding an edit")
+		check(is_equal_approx(float(batches.sources[selected].get(property,original)),original),"cancel restores the rendered object")
+	else:
+		check(app.history.size() == history+1 and is_equal_approx(float(app.document.objects[selected][property]),changed),"the slider commits the last preview as one undo step")
+
+func live_group_rotation() -> void:
+	await fixture()
+	await click_named("EditorObjects")
+	app.object_browser.choose("crate")
+	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO))
+	await frames()
+	await click_named("ObjectOptions")
+	await click_named("MultiSelectObjects")
+	tap(app.canvas,app.canvas.to_screen(Vector2(15,0)))
+	await frames()
+	check(app.canvas.object_indices().size() == 2,"two actual map selections form a rotation group")
+	await click_named("ObjectOrientation")
+	var before: Dictionary = app.document.duplicate(true)
+	await drag_adjustment(named("ObjectAdjustmentSlider") as HSlider,"rotation","group")
+	await settle()
+	check(app.document.objects[1].position != before.objects[1].position,"releasing group rotation commits the second object's position")
+	app._undo()
+	await settle()
+	check(app.document == before,"one Undo restores every object in a rotated group")
+
+func live_bump_width() -> void:
+	await fixture()
+	await click_named("EditorObjects")
+	app.object_browser.choose("speed_bump")
+	var point: Vector2 = app.canvas.to_screen(Vector2(-12,-18))
+	tap(app.canvas,point)
+	await settle()
+	tap(app.canvas,point)
+	await frames()
+	check(app.canvas.selected_object >= 0 and app.document.objects[app.canvas.selected_object].kind == "speed_bump","the placed speed bump exposes Width")
+	await click_named("ObjectWidth")
+	var before: Dictionary = app.document.duplicate(true)
+	await drag_adjustment(named("ObjectAdjustmentSlider") as HSlider,"span","bump")
+	app._undo()
+	await settle()
+	check(app.document == before,"one Undo restores the speed bump width")
+	tap(app.canvas,point)
+	await frames()
+	await click_named("ObjectOptions")
+	check(named("FitRoadWidth") != null and named("FitRoadWidth").is_visible_in_tree(),"the bump's Fit road action is available in More")
+
+func object_map_anchor(floating: Control) -> void:
+	var canvas: EditorCanvas = app.canvas
+	var old_pan: Vector2 = canvas.pan
+	var original_position: Vector2 = floating.position
+	var area: Rect2 = app._editor_module.run_editor_fit_area()
+	check(floating.is_visible_in_tree() and not floating.get_global_rect().has_point(canvas.to_screen(Vector2.ZERO)),"floating controls leave the prop accessible")
+	canvas.pan += Vector2(30,-12)
+	canvas.queue_redraw()
+	await frames()
+	check(floating.position.distance_to(original_position) >= 15,"floating controls follow the object as the view pans")
+	canvas.pan.y += area.end.y-12-canvas.to_screen(Vector2.ZERO).y
+	canvas.queue_redraw()
+	await frames()
+	check(floating.is_visible_in_tree() and area.encloses(floating.get_global_rect()) and floating.get_global_rect().end.y < canvas.to_screen(Vector2.ZERO).y,"tools move above an object near the bottom of the canvas")
+	canvas.pan = old_pan+Vector2(0,-2000)
+	canvas.queue_redraw()
+	await frames()
+	check(not floating.is_visible_in_tree(),"an offscreen object leaves no floating controls over the map")
+	canvas.pan = old_pan
+	canvas.queue_redraw()
+	await frames()
+
+func placement_resume_workflow(suffix: String) -> void:
+	await fixture()
+	await click_named("EditorObjects")
+	await filter_objects("Props")
+	app.object_browser.reveal_asset("container")
+	await frames()
+	await click_named("Asset_container")
+	await click_named("ObjectOptions")
+	check(named("ContainerColour") != null and named("ContainerColour").is_visible_in_tree(),"container colour is available in placement actions")
+	await click_named("ObjectControlsBack")
+	app._edit_object_control("scale",1.5)
+	app._edit_object_control("rotation",37.5)
+	app._edit_object_control("color","#58705b")
+	await frames()
+	var canvas: EditorCanvas = app.canvas
+	var before: Dictionary = app.document.duplicate(true)
+	var history: int = app.history.size()
+	var ground: Vector2 = canvas.to_screen(Vector2(-24,14))
+	var expected: Dictionary = canvas.placement_object(ground)
+	await click(canvas.to_screen(Vector2.ZERO))
+	check(canvas.mode == "objects" and canvas.selected_object == 0 and named("ObjectMapTools").visible,"placement temporarily selects the first object")
+	tap(canvas,canvas.to_screen(Vector2(15,0)))
+	await frames()
+	check(canvas.mode == "objects" and canvas.selected_object == 1 and app.object_browser.current == "container","selecting another prop keeps the menu's placement asset")
+	var cancel := InputEventScreenTouch.new()
+	cancel.index = 4; cancel.position = ground; cancel.canceled = true
+	touch(canvas,ground,true)
+	canvas._gui_input(cancel)
+	check(canvas.mode == "objects" and canvas.selected_object == 1,"cancelled empty touch keeps the temporary selection")
+	var pan_before: Vector2 = canvas.pan
+	touch(canvas,ground,true)
+	drag(canvas,ground+Vector2(22,0))
+	touch(canvas,ground+Vector2(22,0),false)
+	check(canvas.mode == "objects" and canvas.selected_object == 1 and canvas.pan != pan_before,"dragging empty ground pans and keeps the selection")
+	canvas.pan = pan_before
+	canvas.queue_redraw()
+	await frames()
+	await click(ground)
+	check(canvas.mode == "place" and canvas.selected_object == -1 and not named("ObjectMapTools").visible,"empty-ground click closes the map tools and resumes placing")
+	check(app.document == before and app.history.size() == history and canvas.placement_object(ground) == expected,"dismissal keeps the draft and exact placement settings")
+	await shot("resumed-container-"+suffix)
+	tap(canvas,ground)
+	await settle()
+	check(app.document.objects.size() == before.objects.size()+1 and app.document.objects.back() == expected,"the following tap places the original brush with its settings")
+	app._undo()
+	await settle()
+	check(app.document == before,"Undo removes only the newly placed object")
+
+	app._editor_category("objects")
+	app.object_browser.choose("barrier")
+	app._object_placement("line")
+	tap(canvas,ground)
+	var start: Vector2 = canvas.run_start
+	check(start != Vector2.INF,"line placement has a pending start")
+	tap(canvas,canvas.to_screen(Vector2.ZERO))
+	await frames()
+	check(canvas.mode == "objects" and canvas.selected_object == 0,"line placement can temporarily select a prop")
+	tap(canvas,canvas.to_screen(Vector2(-11,14)))
+	await frames()
+	check(canvas.mode == "run" and canvas.selected_object == -1 and canvas.run_start == start and canvas.run_shape == "line" and app.document == before,"empty ground restores the exact pending line without completing it")
+	tap(canvas,canvas.to_screen(Vector2(-11,14)))
+	await settle()
+	var additions: Array = app.document.objects.slice(before.objects.size())
+	check(not additions.is_empty() and additions.all(func(object: Dictionary) -> bool: return object.kind == "barrier"),"the next tap completes the preserved barrier run")
+	app._undo()
+	await settle()
+	check(app.document == before,"Undo removes the resumed barrier run")
 
 func get_overlay_label(node_name: String) -> String:
 	return (named(node_name) as Label).text
@@ -201,10 +616,22 @@ func localized_library() -> void:
 	await picker_bounds(app.object_browser)
 	var browser: ObjectBrowser = app.object_browser
 	var tabs: Control = named("ObjectCategoryTabs")
-	if tabs.is_visible_in_tree(): targets_fit(browser,tabs.get_children())
+	if tabs.is_visible_in_tree():
+		for tab: Button in tabs.get_children(): filter_target_fits(browser,tab)
 	else:
-		targets_fit(browser,[browser.categories])
+		filter_target_fits(browser,browser.categories)
 		check(browser.categories.item_count == 7,"compact filter preserves every category")
-	targets_fit(browser,browser.tiles.get_children())
+	targets_fit(browser.carousel,carousel_cards(browser))
 	check(GameText.message("Tap to place") == "Zum Platzieren tippen","new placement copy is available in the loaded catalogue")
+	browser.choose("crate")
+	tap(app.canvas,app.canvas.to_screen(Vector2.ZERO))
+	await frames()
+	check((named("ObjectOptions") as EditorButton).accessibility_name == "Mehr","the icon-only More action has a localized name")
+	await click_named("ObjectOrientation")
+	check((named("ObjectAdjustmentSlider") as HSlider).accessibility_name == GameText.message("Rotate"),"rotation slider has a localized name")
 	TranslationServer.set_locale("en")
+
+func filter_target_fits(browser: ObjectBrowser, button: Button) -> void:
+	check(browser.get_global_rect().encloses(button.get_global_rect()),"filter fits: "+str(button.name))
+	var center: float = button.size.x * 0.5
+	check(button.size.x >= 48 and button.call("_has_point",Vector2(center,-3.9)) and button.call("_has_point",Vector2(center,43.9)),"compact filter retains its 48-unit touch target")

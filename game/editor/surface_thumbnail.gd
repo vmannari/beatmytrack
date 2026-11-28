@@ -12,6 +12,7 @@ static var _active: WeakRef
 var surface: int = 1
 var biome: String = "pine"
 var source_world: Node
+var centered: bool = false
 var provenance: Dictionary = {}
 var _viewport: SubViewport
 
@@ -28,8 +29,12 @@ func _ready() -> void:
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	offset_left = -22; offset_right = 22; offset_top = 5; offset_bottom = 31
+	if centered:
+		set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		offset_left = -27; offset_right = 27; offset_top = -16; offset_bottom = 16
+	else:
+		set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		offset_left = -22; offset_right = 22; offset_top = 5; offset_bottom = 31
 
 func _process(_delta: float) -> void:
 	if texture != null or DisplayServer.get_name() == "headless" or not _visible(): return

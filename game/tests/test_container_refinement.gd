@@ -83,12 +83,11 @@ func run() -> void:
 			if app.get("editor_preview_thread") == null and canvas.native_preview != null and not app.get("editor_world")._building: break
 			await process_frame
 		check(app.get("editor_preview_thread") == null and canvas.native_preview != null and not app.get("editor_world")._building,"palette capture waits for actual prepared track")
-		browser = app.get("object_browser"); browser.category = "Props"; browser.choose("container"); await frames(4)
-		var entries: Array = CreatorCatalog.filtered(browser.category,"",browser.recent,browser.biome)
-		for index: int in range(entries.size()):
-			if entries[index][0] == "container": browser.page = index/browser.page_size; break
-		browser.refresh(); await frames(20); browser._activate_asset("container")
-		check(browser.tiles.get_node_or_null("Asset_container") != null,"chosen-colour container thumbnail is on the visible palette page")
+		browser = app.get("object_browser"); browser.show_category("Props"); browser.choose("container"); await frames(4)
+		app.call("_editor_category","objects"); await frames(4)
+		browser.reveal_asset("container"); await frames(20)
+		var container_card: Control = browser.tiles.get_node_or_null("Asset_container")
+		check(container_card != null and browser.carousel.get_global_rect().encloses(container_card.get_global_rect()),"chosen-colour container thumbnail is visible in the carousel")
 		await shot("container-palette-1280")
 		browser.options.hide(); canvas.selected_object = 0; canvas.mode = "objects"; app.call("_build_editor_tools")
 		await shot("editor-selected-1280")

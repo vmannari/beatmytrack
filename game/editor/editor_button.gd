@@ -81,7 +81,7 @@ func _sync_caption() -> void:
 	if not is_instance_valid(_caption_label):
 		_ensure_caption.call_deferred()
 		return
-	var key: Array = [caption,disabled,horizontal,size,get_theme_font("font"),TranslationServer.get_locale()]
+	var key: Array = [caption,glyph,disabled,horizontal,compact,size,get_theme_font("font"),TranslationServer.get_locale()]
 	if key == _caption_key: return
 	_caption_key = key
 	_caption_label.visible = not caption.is_empty()
@@ -93,6 +93,9 @@ func _sync_caption() -> void:
 		_caption_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_caption_label.offset_left = 46; _caption_label.offset_right = -6
 		_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	elif compact and glyph.is_empty():
+		_caption_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	else:
 		_caption_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		_caption_label.offset_left = 4; _caption_label.offset_right = -4
@@ -101,6 +104,7 @@ func _sync_caption() -> void:
 
 func _draw() -> void:
 	_sync_caption()
+	if has_node("CategoryArtwork"): return
 	if glyph.begins_with("terrain_"):
 		_draw_material()
 		return
@@ -168,6 +172,12 @@ func _draw() -> void:
 		var image_size: Vector2 = illustration.get_size()
 		var fitted_size: Vector2 = image_size * minf(bounds.x/image_size.x,bounds.y/image_size.y)
 		draw_texture_rect(illustration,Rect2(center-fitted_size*0.5,fitted_size),false,Color(1,1,1,0.35 if disabled else 1.0))
+	elif glyph == "delete_object":
+		draw_line(center+Vector2(-11,-8),center+Vector2(11,-8),ink,2,true)
+		draw_polyline(PackedVector2Array([center+Vector2(-4,-8),center+Vector2(-4,-12),center+Vector2(4,-12),center+Vector2(4,-8)]),ink,2,true)
+		draw_polyline(PackedVector2Array([center+Vector2(-8,-7),center+Vector2(-7,12),center+Vector2(7,12),center+Vector2(8,-7)]),ink,2,true)
+		for offset: int in [-3,3]:
+			draw_line(center+Vector2(offset,-3),center+Vector2(offset,7),ink,1.5,true)
 	elif glyph in ["copy","multi_select","cycle_objects"]:
 		if glyph == "cycle_objects":
 			for offset: Vector2 in [Vector2(-5,-5),Vector2(5,5)]: draw_rect(Rect2(center+offset-Vector2(10,8),Vector2(20,16)),ink,false,2)
@@ -211,6 +221,9 @@ func _draw() -> void:
 	elif glyph=="close":
 		draw_line(center-Vector2(8,8),center+Vector2(8,8),ink,2.5,true)
 		draw_line(center+Vector2(-8,8),center+Vector2(8,-8),ink,2.5,true)
+	elif glyph in ["carousel_previous","carousel_next"]:
+		var direction: float = 1.0 if glyph == "carousel_next" else -1.0
+		draw_polyline(PackedVector2Array([center+Vector2(-3*direction,-6),center+Vector2(3*direction,0),center+Vector2(-3*direction,6)]),EditorStyle.MUTED,1.8,true)
 	elif glyph=="pencil":
 		draw_polyline(PackedVector2Array([center+Vector2(-9,10),center+Vector2(-6,2),center+Vector2(6,-10),center+Vector2(11,-5),center+Vector2(-1,7),center+Vector2(-9,10)]),ink,2,true)
 	elif glyph=="waypoints":
@@ -250,7 +263,7 @@ func _draw() -> void:
 		for x: int in range(4):
 			for y: int in range(3): draw_rect(Rect2(center+Vector2(-10+x*6,-14+y*6),Vector2(6,6)),ink if (x+y)%2 == 0 else Color("52666a"))
 	else:
-		var symbol: String = {"back":"‹","undo":"↶","redo":"↷","test":"▶","confirm":"✓","rotate":"↻","move":"✥","more":"•••","minus":"−","plus":"+","fit":"⌗","delete":"×","issue":"!","width":"↔"}.get(glyph,glyph)
+		var symbol: String = {"back":"‹","undo":"↶","redo":"↷","test":"▶","confirm":"✓","rotate":"↻","move":"✥","more":"•••","minus":"−","plus":"+","fit":"⌗","delete":"×","issue":"!","width":"↔","face_right":"→","face_up":"↑","face_left":"←","face_down":"↓"}.get(glyph,glyph)
 		draw_string(ThemeDB.fallback_font,center+Vector2(-ThemeDB.fallback_font.get_string_size(symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x*0.5,10),symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28,ink)
 	draw_set_transform(Vector2.ZERO)
 
@@ -260,11 +273,13 @@ func _ensure_material_preview() -> void:
 	preview.surface = surface_index if surface_index >= 0 else {"terrain_road":0,"terrain_grass":1,"terrain_dirt":2,"terrain_snow":1,"terrain_water":3,"terrain_puddle":8}.get(glyph,1)
 	preview.biome = surface_biome
 	preview.source_world = surface_world
+	preview.centered = caption.is_empty()
 	add_child(preview)
 
 func _draw_material() -> void:
 	var preview: TextureRect = get_node_or_null("SurfaceTexturePreview")
 	if preview == null: _ensure_material_preview.call_deferred()
+	if caption.is_empty(): return
 	if _material_style == null:
 		_material_style = StyleBoxFlat.new()
 		_material_style.set_corner_radius_all(2)

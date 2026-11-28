@@ -36,6 +36,19 @@ static func tangent(nodes: PackedVector2Array, index: int) -> Vector2:
 	var after: float = sqrt(nodes[index+1].distance_to(nodes[index]))
 	return (nodes[index]-nodes[index-1])/before-(nodes[index+1]-nodes[index-1])/(before+after)+(nodes[index+1]-nodes[index])/after
 
+## Each Hermite span stays inside its equivalent Bézier control polygon.
+static func bounds(piece: Dictionary) -> Rect2:
+	var nodes: PackedVector2Array = points(piece)
+	var result := Rect2(nodes[0],Vector2.ZERO)
+	var before: Vector2 = tangent(nodes,0)
+	for span: int in range(POINT_COUNT-1):
+		var after: Vector2 = tangent(nodes,span+1)
+		var scale: float = sqrt(nodes[span].distance_to(nodes[span+1]))/3.0
+		result = result.expand(nodes[span]+before*scale)
+		result = result.expand(nodes[span+1]-after*scale).expand(nodes[span+1])
+		before = after
+	return result
+
 static func geometry(piece: Dictionary) -> Dictionary:
 	var nodes: PackedVector2Array = points(piece)
 	var samples := PackedVector2Array([nodes[0]])

@@ -32,6 +32,9 @@ var _prop_job: RefCounted
 var _prop_request: Dictionary = {}
 var _prop_generation: int = 0
 var _object_generation: int = 0
+var _object_adjustment: Dictionary = {}
+var _object_adjustment_dirty: bool = false
+var _object_adjustment_rendering: bool = false
 var _detail = preload("res://editor/editor_detail.gd").new()
 
 func trim_cache() -> void:
@@ -183,6 +186,7 @@ func _warm_selected_prop() -> void:
 
 func show_track(data: NativeTrack) -> void:
 	_object_generation += 1
+	if not _object_adjustment.is_empty(): _object_adjustment_dirty = true
 	var reuse: bool = not _building and visual != null and _visual_track != null and _same_ground(_visual_track,data)
 	track = data
 	if is_node_ready() and not _building:
@@ -207,7 +211,7 @@ func show_track(data: NativeTrack) -> void:
 
 
 func preview_objects(document: Dictionary, compiling: bool = false) -> void:
-	if visual == null or track == null: return
+	if visual == null or track == null or not _object_adjustment.is_empty(): return
 	var fixed: Array = document.get("objects",[]).filter(func(object: Dictionary) -> bool: return object.kind not in ["tyre_stack","tyre_wall"])
 	var previous: Array = track.metadata.get("creator_document",{}).get("objects",[]).filter(func(object: Dictionary) -> bool: return object.kind not in ["tyre_stack","tyre_wall"])
 	var immediate: bool = fixed == previous
@@ -225,11 +229,37 @@ func preview_objects(document: Dictionary, compiling: bool = false) -> void:
 			await get_tree().process_frame
 			if not is_inside_tree() or generation != _object_generation: return
 	# Render the new props immediately; collision/scenery compilation follows.
+	await _render_objects(document,not immediate)
+
+
+func preview_object_adjustment(document: Dictionary, objects: Array) -> void:
+	if _object_adjustment.is_empty(): _object_generation += 1
+	if not _object_adjustment.is_empty() and _object_adjustment.objects == objects: return
+	_object_adjustment = document.duplicate()
+	_object_adjustment.objects = objects
+	_object_adjustment_dirty = true
+
+
+func end_object_adjustment() -> void:
+	if _object_adjustment.is_empty(): return
+	_object_adjustment = {}
+	_object_adjustment_dirty = true
+
+
+func _render_object_adjustment() -> void:
+	_object_adjustment_rendering = true
+	_object_adjustment_dirty = false
+	var document: Dictionary = canvas.document if _object_adjustment.is_empty() else _object_adjustment
+	await _render_objects(document,true)
+	_object_adjustment_rendering = false
+
+
+func _render_objects(document: Dictionary, sliced: bool) -> void:
 	var props := NativeTrack.new()
 	props.editor_ground_key = track.editor_ground_key
 	props.metadata = {"creator_document":document,"scenery_objects":track.metadata.get("scenery_objects",[])}
 	props.tyre_origins = LooseTyres.positions(document)
-	await visual.refresh_editor_objects(props,false,not immediate)
+	await visual.refresh_editor_objects(props,false,sliced)
 	if not is_inside_tree(): return
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -403,6 +433,9 @@ func _process(_delta: float) -> void:
 		var moving: bool = canvas.size != _last_size or canvas.pan != _last_pan or canvas.scale_factor() != _last_scale
 		if moving:
 			_sync_camera()
+		# Coalesce fast input while the affected render batches are being built.
+		if _object_adjustment_dirty and not _building and visual != null and track != null and not _object_adjustment_rendering:
+			_render_object_adjustment()
 		if not _building and _detail.update(visual,_visual_track,canvas,sunlight,moving): viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 

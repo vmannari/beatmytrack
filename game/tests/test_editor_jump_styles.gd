@@ -185,7 +185,7 @@ func tap(button: Button) -> void:
 
 func open_palette(app: Node, category: String = "Props") -> void:
 	app._editor_category("objects")
-	app.object_browser.category=category; app.object_browser.page=0; app.object_browser.refresh()
+	app.object_browser.show_category(category)
 	await process_frame; await process_frame
 
 func ready_icons(browser: ObjectBrowser) -> void:

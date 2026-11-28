@@ -4,6 +4,7 @@ extends Control
 const START_LIGHTS_ATLAS: Texture2D = preload("res://assets/hud/start_lights_atlas_v1.png")
 const RACE_COMPLETE_PANEL: Texture2D = preload("res://assets/hud/race_complete_panel_v1.png")
 const START_FRAME_SIZE := Vector2(544.0, 120.0)
+const RATING_CONFIRM_SECONDS := 0.14
 
 var stage: int = -1 # Number of illuminated red lights; zero is lights-out.
 var finish_progress: float = -1.0
@@ -16,6 +17,8 @@ func _ready() -> void:
 
 func reset() -> void:
 	if rating_reveal != null: rating_reveal.kill()
+	if rating_confirmation != null: rating_confirmation.kill()
+	rating_confirmation = null
 	if is_instance_valid(rating_panel):
 		remove_child(rating_panel)
 		rating_panel.queue_free()
@@ -26,11 +29,13 @@ func reset() -> void:
 	stage = -1
 	finish_progress = -1.0
 
-func reveal_results() -> void:
-	if is_instance_valid(rating_panel): rating_panel.hide()
+func reveal_results(rating_selected: bool = false) -> void:
+	if is_instance_valid(rating_panel) and not rating_selected: rating_panel.hide()
 	exit_tween = create_tween()
 	exit_tween.tween_property(self, "modulate:a", 0.0, 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	exit_tween.tween_callback(hide)
+	exit_tween.tween_callback(func() -> void:
+		if is_instance_valid(rating_panel): rating_panel.hide()
+		hide())
 
 func show_start(ticks_left: int, race_tick: int) -> void:
 	visible = ticks_left > 0 or race_tick < 60
@@ -91,6 +96,7 @@ func _text(value: String, baseline: Vector2, font_size: int, color: Color) -> vo
 
 var rating_panel: PanelContainer
 var rating_reveal: Tween
+var rating_confirmation: Tween
 
 func prepare_rating(store: LocalRecords, id: String, proceed: Callable, vote: Node = null) -> void:
 	if is_instance_valid(rating_panel):
@@ -119,7 +125,7 @@ func prepare_rating(store: LocalRecords, id: String, proceed: Callable, vote: No
 	row.records = store
 	row.track_id = id
 	row.finish_vote = vote
-	row.instant_finish = true
+	row.finish_prompt = true
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.add_child(row)
 	row.caption.hide()
@@ -136,7 +142,7 @@ func prepare_rating(store: LocalRecords, id: String, proceed: Callable, vote: No
 	skip.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	_finish_button_style(skip)
 	body.add_child(skip)
-	row.selected.connect(proceed)
+	row.selected.connect(_confirm_rating.bind(row,skip,proceed))
 	rating_panel.hide()
 	_layout_rating()
 	if not resized.is_connected(_layout_rating): resized.connect(_layout_rating)
@@ -155,6 +161,17 @@ func show_rating() -> void:
 	rating_panel.modulate.a = 0.0
 	rating_reveal = create_tween()
 	rating_reveal.tween_property(rating_panel,"modulate:a",1.0,0.25)
+
+func _confirm_rating(row: TrackRating, skip: Button, proceed: Callable) -> void:
+	if rating_reveal != null: rating_reveal.kill()
+	rating_panel.modulate.a = 1.0
+	skip.disabled = true
+	rating_confirmation = create_tween()
+	rating_confirmation.tween_interval(RATING_CONFIRM_SECONDS)
+	rating_confirmation.tween_callback(func() -> void:
+		row.save_finish_choice()
+		rating_confirmation = null
+		proceed.call(true))
 
 func _finish_button_style(button: Button) -> void:
 	var hover := StyleBoxFlat.new()

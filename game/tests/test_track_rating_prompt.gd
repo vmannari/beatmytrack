@@ -65,10 +65,11 @@ func click(button: Button) -> void:
 	up.position = down.position
 	up.button_index = MOUSE_BUTTON_LEFT
 	root.push_input(up,true)
-func capture(label: String) -> void:
+func capture(label: String, settled: bool = true) -> void:
 	if capture_dir.is_empty() or DisplayServer.get_name() == "headless": return
-	await create_timer(1.5).timeout
-	await frames()
+	if settled:
+		await create_timer(1.5).timeout
+		await frames()
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(capture_dir)
 	check(root.get_texture().get_image().save_png(capture_dir.path_join(label+".png")) == OK,"capture "+label)
@@ -312,9 +313,23 @@ func run() -> void:
 	client.hold_save = true
 	client.fail_save = true
 	click(cues.rating_panel.find_child("Rate4",true,false) as Button)
-	check(game.paused and app.root_ui.visible and not cues.rating_panel.visible,"real star click immediately opens normal results with no confirmation wait")
+	var finish_row: TrackRating = cues.rating_panel.find_child("TrackRating",true,false)
+	check(cues.rating_panel.visible and not app.root_ui.visible and filled(finish_row,4),"real star click immediately shows the selected stars on the finish screen")
+	check(finish_row.stars[3].disabled and (cues.rating_panel.find_child("SkipRating",true,false) as Button).disabled,"selection locks the rating controls during confirmation")
+	var extra_tap := InputEventScreenTouch.new()
+	extra_tap.pressed = true
+	game._unhandled_input(extra_tap)
+	check(not app.root_ui.visible,"a second tap cannot cut off the confirmation")
+	await capture("finish-rating-selected-four-stars",false)
+	if cues.rating_confirmation != null: await cues.rating_confirmation.finished
+	check(game.paused and app.root_ui.visible and cues.rating_panel.visible,"results open while the selected stars are still visible")
 	check(cloud.queued == 1 and client.saves == 0 and vote.selected_score == 4,"first race upload queues normally while choice awaits server qualification in background")
 	check(vote.score == 0 and client.score == 0,"unsent choice never optimistically marks track rated")
+	check(cues.exit_tween.is_running() and app.root_ui.modulate.a < 1.0,"finish cues fade out as the summary fades in")
+	await create_timer(0.14).timeout
+	await capture("finish-rating-results-crossfade",false)
+	if cues.exit_tween.is_running(): await cues.exit_tween.finished
+	check(not cues.rating_panel.visible,"the rating panel hides after the fade")
 	await capture("immediate-normal-results")
 	var summary: RaceResults = app.root_ui.find_child("RaceResults",true,false)
 	summary.continue_requested.emit()
@@ -355,7 +370,10 @@ func run() -> void:
 	check(game.race_cues.rating_panel.visible,"failed vote is asked again at next completed attempt")
 	client.hold_save = true
 	click(game.race_cues.rating_panel.find_child("Rate3",true,false) as Button)
-	check(game.paused and app.root_ui.visible,"already-qualified vote also leaves finish view immediately despite slow PUT")
+	finish_row = game.race_cues.rating_panel.find_child("TrackRating",true,false)
+	check(filled(finish_row,3),"an already-qualified vote shows its selected stars before the PUT completes")
+	if game.race_cues.rating_confirmation != null: await game.race_cues.rating_confirmation.finished
+	check(game.paused and app.root_ui.visible,"an already-qualified vote opens the summary during a slow PUT")
 	await frames()
 	check(client.saves == 2 and client.score == 0,"slow PUT keeps last server score unchanged")
 	await app._retry_race()
@@ -423,17 +441,19 @@ func run() -> void:
 	root.size = Vector2i(960,540)
 	await capture("results-own-track-960x540")
 	root.size = Vector2i(1280,720)
-	# Local disk failure rolls back in-memory stars and proceeds in the same call.
+	# Local confirmation is visible before the write, and a failed write leaves no rating.
 	var local := FailedRecords.new()
 	var row := TrackRating.new()
 	row.records = local
 	row.track_id = "local-unrated"
-	row.instant_finish = true
+	row.finish_prompt = true
 	root.add_child(row)
 	var selected: Array[bool] = []
 	row.selected.connect(func() -> void: selected.append(true))
 	row.choose(5)
-	check(selected.size() == 1 and row.value() == 0 and row.caption.text == "Rate the track","failed local save proceeds immediately and remains unrated without feedback")
+	check(selected.size() == 1 and filled(row,5) and row.value() == 0,"local selection fills the stars before the disk write")
+	row.save_finish_choice()
+	check(row.value() == 0 and row.caption.text == "Rate the track","failed local save rolls back the stored rating")
 	row.queue_free()
 	await result_vote_updates(client,cloud,app.records)
 	await handoff_races(client,cloud)

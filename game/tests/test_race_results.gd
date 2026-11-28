@@ -83,6 +83,9 @@ func run() -> void:
 	app.set("records",LocalRecords.new(directory.path_join("records.json")))
 	root.add_child(app)
 	while not app.startup_complete: await process_frame
+	var account_root: Control = app.root_ui
+	var account_card: Node = account_root.find_child("AccountCard",true,false)
+	check(is_instance_valid(account_card) and not account_root.resized.get_connections().is_empty(),"sign-in fits its account card when the menu root resizes")
 	# This local recommendation fixture must not inherit the owner's public cloud cache.
 	app.cloud.root_override = directory.path_join("cloud")
 	app.cloud.load_cached()
@@ -190,6 +193,7 @@ func run() -> void:
 	await settle()
 	check(store.settings.get("track_ratings",{}).is_empty(),"Skip leaves track unrated")
 	check(ui.visible,"Skip continues to results")
+	check(ui == account_root and not is_instance_valid(account_card) and ui.resized.get_connections().is_empty(),"reusing the menu root retires the freed account card's resize callback")
 	ui.hide()
 	(game.get("hud") as PlaygroundHUD).show()
 	game.set("paused",false)
@@ -199,15 +203,16 @@ func run() -> void:
 	for tick: int in range(90): game.call("_physics_process",1.0/120.0)
 	check(cues.rating_panel.visible,"skipped track can be offered again")
 	(cues.rating_panel.find_child("Rate4",true,false) as Button).pressed.emit()
-	await settle()
-	check(ui.visible and not cues.rating_panel.visible,"rating immediately continues to normal results")
 	var confirmed: TrackRating = cues.rating_panel.find_child("TrackRating",true,false)
+	check(not ui.visible and cues.rating_panel.visible and confirmed.value() == 0,"local confirmation starts before saving and opening results")
 	for i: int in range(5):
-		check(confirmed.stars[i].icon == MenuIcon.texture("star_filled" if i < 4 else "star"),"saved local rating fills exactly the selected stars")
+		check(confirmed.stars[i].icon == MenuIcon.texture("star_filled" if i < 4 else "star"),"local rating immediately fills exactly the selected stars")
 		check(confirmed.stars[i].icon_alignment == HORIZONTAL_ALIGNMENT_CENTER and confirmed.stars[i].vertical_icon_alignment == VERTICAL_ALIGNMENT_CENTER,"rating icon is centered on both axes")
 	confirmed.choose(1)
-	# The hidden completed prompt no longer accepts a second rating selection.
-	check(confirmed.value() == 4,"completed rating prevents another selection")
+	if cues.rating_confirmation != null: await cues.rating_confirmation.finished
+	check(ui.visible and cues.rating_panel.visible,"local rating fades into normal results")
+	check(confirmed.value() == 4,"completed rating saves the original selection")
+	if cues.exit_tween.is_running(): await cues.exit_tween.finished
 	var confirmation_tap := InputEventScreenTouch.new()
 	confirmation_tap.pressed = true
 	game.call("_unhandled_input",confirmation_tap)

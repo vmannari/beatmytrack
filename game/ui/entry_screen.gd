@@ -27,11 +27,9 @@ static func account(root: Control, online: Node, proceed: Callable) -> void:
 	# Otherwise that same release can activate the newly created car picker.
 	panel.continue_requested.connect(proceed,CONNECT_DEFERRED)
 	center.add_child(panel)
-	var fit_card := func() -> void:
-		if not is_instance_valid(panel) or not panel.is_inside_tree(): return
-		panel.fit_width()
-	root.resized.connect(fit_card)
-	fit_card.call_deferred()
+	# Race results can reuse the root after freeing its account card.
+	root.resized.connect(panel.fit_width)
+	panel.fit_width.call_deferred()
 
 static func restoring(root: Control) -> void:
 	var backdrop := ColorRect.new()

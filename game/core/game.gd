@@ -591,12 +591,12 @@ func _advance_finish() -> void:
 		_complete_finish()
 
 
-func _complete_finish() -> void:
-	if paused: return
+func _complete_finish(rating_selected: bool = false) -> void:
+	if paused or race_cues.rating_confirmation != null: return
 	_save_condition()
 	paused = true
 	if is_instance_valid(cloud_rating): cloud_rating.abandon()
-	race_cues.reveal_results()
+	race_cues.reveal_results(rating_selected)
 	race_completed.emit()
 
 

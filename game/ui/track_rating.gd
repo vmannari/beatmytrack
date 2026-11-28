@@ -22,7 +22,7 @@ var pending_score: int = 0
 var vote_reload_pending: bool = false
 var cloud_scope: String = ""
 var finish_vote: Node
-var instant_finish: bool = false
+var finish_prompt: bool = false
 var hide_when_unavailable: bool = false
 var status_hint: String = ""
 
@@ -139,12 +139,12 @@ func refresh() -> void:
 		visible = _scope() == cloud_scope and (not locked or vote_saving or selected_finish)
 	if is_instance_valid(caption): caption.tooltip_text = status_hint
 	var displayed_score: int = value()
-	# Pending stars show the player's choice without persisting an unconfirmed
-	# vote. Failure returns to the actual saved value.
+	# Keep the finish choice visible through the fade. Editable ratings
+	# return to the saved score if the pending vote fails.
 	if is_instance_valid(finish_vote) and finish_vote._same_account() and finish_vote.selected_score > 0: displayed_score = int(finish_vote.selected_score)
-	elif vote_saving: displayed_score = pending_score
+	elif vote_saving or (finish_prompt and pending_score > 0): displayed_score = pending_score
 	for i: int in range(stars.size()):
-		if not cloud_version.is_empty(): stars[i].disabled = locked
+		stars[i].disabled = locked
 		stars[i].icon = MenuIcon.texture("star_filled" if i < displayed_score else "star")
 		stars[i].add_theme_color_override("icon_normal_color",MenuStyle.ACCENT if i < displayed_score else MenuStyle.MUTED)
 		stars[i].add_theme_color_override("icon_disabled_color",MenuStyle.ACCENT if i < displayed_score else MenuStyle.MUTED)
@@ -152,8 +152,10 @@ func refresh() -> void:
 func choose(score: int) -> void:
 	if locked or score < 1 or score > 5: return
 	if is_instance_valid(finish_vote):
+		if not finish_vote.should_prompt(): return
 		locked = true
 		finish_vote.choose(score)
+		refresh()
 		selected.emit()
 		return
 	if not cloud_version.is_empty() and _scope() != cloud_scope: return
@@ -180,6 +182,20 @@ func choose(score: int) -> void:
 			save_failed.emit()
 		refresh()
 		return
+	if finish_prompt:
+		pending_score = score
+		locked = true
+		refresh()
+		selected.emit()
+		return
+	_save_local_rating(score)
+
+func save_finish_choice() -> void:
+	# Only local finish choices stage a save here. Cloud votes send independently.
+	if finish_prompt and pending_score > 0:
+		_save_local_rating(pending_score)
+
+func _save_local_rating(score: int) -> void:
 	var previous_ratings: Dictionary = records.settings.get("track_ratings",{}).duplicate()
 	var ratings: Dictionary = previous_ratings.duplicate()
 	ratings[track_id] = score
@@ -189,13 +205,7 @@ func choose(score: int) -> void:
 		caption.text = "Rate the track"
 		refresh()
 		save_failed.emit()
-		if instant_finish:
-			locked = true
-			selected.emit()
 		return
 	caption.text = "Rate the track"
 	refresh()
 	rated.emit()
-	if instant_finish:
-		locked = true
-		selected.emit()

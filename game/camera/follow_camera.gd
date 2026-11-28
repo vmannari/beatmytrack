@@ -7,6 +7,7 @@ var initialized: bool = false
 var mode: String = CameraProfile.MODES[0]
 var smoothed_yaw: float = 0.0
 var look_ahead_offset: Vector2 = Vector2.ZERO
+var fit_directional_shadows: bool = false
 var speed_zoom_enabled: bool = true
 var speed_zoom_strength: float = CameraProfile.DEFAULT_SPEED_ZOOM_STRENGTH:
 	set(value):
@@ -94,7 +95,9 @@ func follow(point: Vector2, velocity: Vector2, heading: float, delta: float, sna
 	size = profile.baseline_extent / profile.magnification * zoom_multiplier
 	fov = profile.field_of_view
 	near = 0.1
-	far = 180.0
+	# Godot fits directional shadows to the whole orthographic frustum.
+	# Keep its depth fixed beyond the visible terrain at maximum speed zoom.
+	far = 104.0 if fit_directional_shadows and profile.orthographic else 180.0
 	var ahead: Vector2 = velocity * profile.velocity_look_ahead
 	if velocity.length() > 0.5:
 		ahead += Vector2(sin(heading), cos(heading)) * profile.forward_look_ahead

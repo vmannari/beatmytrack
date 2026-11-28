@@ -178,6 +178,7 @@ func run() -> void:
 	check(is_equal_approx(game.camera.speed_zoom_strength, 0.24), "mode changes and retry keep session zoom strength")
 	check(game.sim.state.snapshot() == state and RewindHistory.properties(game.track_session, true) == rules, "camera switching leaves canonical state and race gates unchanged")
 	check(store.key_for(game.native_track, game.handling) == key, "camera choice leaves record partition unchanged")
+	_check_shadow_coverage(game.camera, game.biome_light)
 	game.queue_free()
 	camera.queue_free()
 	await process_frame
@@ -185,6 +186,25 @@ func run() -> void:
 	DirAccess.remove_absolute(directory)
 	print("CAMERA_MODE_TESTS: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
+
+func _check_shadow_coverage(camera: FollowCamera, light: DirectionalLight3D) -> void:
+	check(light.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL, "race shadows use one projection")
+	var renderer: String = RenderingServer.get_current_rendering_method()
+	if renderer == "gl_compatibility":
+		check(is_equal_approx(light.shadow_normal_bias, 1.25), "Compatibility uses a smaller contact offset")
+	camera.speed_zoom_enabled = true
+	camera.speed_zoom_strength = CameraProfile.MAX_SPEED_ZOOM_STRENGTH
+	var top_center := Vector2(camera.get_viewport().get_visible_rect().size.x * 0.5, 0.0)
+	var expected_far: float = 104.0 if renderer == "mobile" else 180.0
+	for mode: String in CameraProfile.MODES:
+		camera.set_mode(mode)
+		camera.follow(Vector2.ZERO, Vector2(0, 60), 0.0, 0.0, true)
+		var fade_depth: float = camera.far * light.directional_shadow_fade_start
+		# The upper edge looks furthest into the scene. Allow room below road grade.
+		check(camera.project_position(top_center, fade_depth).y < -6.0, "visible terrain stays before shadow fade at maximum zoom " + mode)
+		check(is_equal_approx(camera.far, expected_far), "camera uses renderer's shadow depth at maximum zoom " + mode)
+		camera.follow(Vector2.ZERO, Vector2.ZERO, 0.0, 0.0, true)
+		check(is_equal_approx(camera.far, expected_far), "shadow frustum depth stays fixed with no speed zoom " + mode)
 
 func _check_rotation_limit(camera: FollowCamera) -> void:
 	# A large heading gap used to cause arbitrarily fast initial rotation.

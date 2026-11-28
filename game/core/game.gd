@@ -246,6 +246,8 @@ func _ready() -> void:
 	add_child(vehicle_audio)
 	await _build_ground(world)
 	if not _preparation_is_current(): return
+	var renderer: String = RenderingServer.get_current_rendering_method()
+	var fit_directional_shadows: bool = renderer == "mobile"
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-58, -35, 0)
 	light.light_color = Color("fff1d8")
@@ -254,6 +256,12 @@ func _ready() -> void:
 	# One stable shadow projection suits the compact overhead view.
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	light.directional_shadow_max_distance = 65.0
+	if fit_directional_shadows:
+		# Fade beyond the visible terrain even at the shallowest angle and widest zoom.
+		light.directional_shadow_fade_start = 0.95
+	elif renderer == "gl_compatibility":
+		# Reduce the gap at shadow contacts while keeping the projection size and fill cost.
+		light.shadow_normal_bias = 1.25
 	world.add_child(light)
 	var environment := WorldEnvironment.new()
 	environment.environment = Environment.new()
@@ -334,6 +342,7 @@ func _ready() -> void:
 		if profile_enabled: preparation_costs.hold_us = Time.get_ticks_usec()-preparation_mark
 	preparation_mark = Time.get_ticks_usec() if profile_enabled else 0
 	camera = FollowCamera.new()
+	camera.fit_directional_shadows = fit_directional_shadows
 	if preference_records != null:
 		camera.set_mode(str(preference_records.settings.get("camera_mode", "overhead")))
 		camera.speed_zoom_enabled = bool(preference_records.settings.get("camera_speed_zoom", true))

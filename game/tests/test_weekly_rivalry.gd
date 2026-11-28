@@ -35,11 +35,60 @@ func settle() -> void:
 	for _frame: int in range(5): await process_frame
 	# Bounds/focus assertions inspect the destination after its menu transition.
 	while app != null and app.menu_page_motion != null: await process_frame
+	var page := app.content.find_child("WeeklyRivalryPage",true,false) as WeeklyRivalryPage
+	while is_instance_valid(page) and page._section_slot.motion != null: await process_frame
 
 func capture(id: String, dimensions: Vector2i) -> void:
 	if DisplayServer.get_name() == "headless": return
 	await RenderingServer.frame_post_draw
 	check(root.get_texture().get_image().save_png(evidence.path_join(id+"-%dx%d.png" % [dimensions.x,dimensions.y])) == OK,"save "+id+" screenshot")
+
+func press_at(point: Vector2, touch: bool) -> void:
+	for pressed: bool in [true,false]:
+		var event: InputEvent
+		if touch:
+			var finger := InputEventScreenTouch.new()
+			finger.index = 0
+			event = finger
+		else:
+			var mouse := InputEventMouseButton.new()
+			mouse.button_index = MOUSE_BUTTON_LEFT
+			event = mouse
+		event.position = point
+		event.pressed = pressed
+		root.push_input(event,true)
+
+func check_track_slide(page: WeeklyRivalryPage, button: Button, opening: bool, dimensions: Vector2i) -> void:
+	var rail: Control = page.find_child("RaceModes",true,false)
+	var rail_rect: Rect2 = rail.get_global_rect()
+	var header_rect: Rect2 = page._section_header.get_global_rect()
+	var slot := page._section_slot
+	var previous: Control = slot.body
+	press_at(button.get_global_rect().get_center(),dimensions.x == 960)
+	var motion: Tween = slot.motion
+	check(motion != null and slot.departing == previous,"track navigation starts a slide with the previous view still present")
+	if motion == null: return
+	motion.pause()
+	await process_frame
+	motion.custom_step(slot.SLIDE_SECONDS*0.5)
+	var upper: Control = slot.body if opening else slot.departing
+	var lower: Control = slot.departing if opening else slot.body
+	check(upper.position.y < 0.0 and lower.position.y > 0.0 and upper.position.x == 0.0 and lower.position.x == 0.0,"track detail enters from above and leaves the same way")
+	check(absf(upper.position.y+upper.size.y-lower.position.y) <= 1.0 and slot.clip_contents,"sliding views meet at the same edge inside the clip")
+	check(page.find_child("RaceModes",true,false) == rail and rail.get_global_rect() == rail_rect and page._section_header.get_global_rect() == header_rect,"Rivalry header and race-mode rail stay fixed during the slide")
+	var index: int = app.rivalry_track
+	press_at(slot.get_global_rect().get_center(),true)
+	check(slot.motion == motion and app.rivalry_track == index and app.screen == "rivalry","taps on moving content leave navigation and selection alone")
+	await capture("track-opening-mid" if opening else "track-closing-mid",dimensions)
+	if opening:
+		app.rivalry_race_details = {"fixture_refresh":true}
+		app._rivalry_changed()
+		check(slot.motion == motion and slot.departing == previous and slot.body.position.y < 0.0,"background rebuild keeps the active slide and selected detail")
+		app.rivalry_race_details = {}
+		app._rivalry_changed()
+	motion.play()
+	await settle()
+	check(slot.motion == null and slot.departing == null and slot.body.position == Vector2.ZERO,"slide releases the departing view and settles the destination")
 
 func inspect(node: Node, bounds: Rect2) -> void:
 	if node is Button and node.is_visible_in_tree():
@@ -140,7 +189,8 @@ func run() -> void:
 			choose.grab_focus()
 			await settle()
 			check(app.rivalry_section == "overview" and app.rivalry_track == slot,"keyboard focus remembers the track without opening it")
-			choose.pressed.emit()
+			if slot == 2: await check_track_slide(overview,choose,true,dimensions)
+			else: choose.pressed.emit()
 			await settle()
 			check(app.rivalry_section == "detail" and app.rivalry_track == slot and early_launch.is_empty(),"selecting a track opens its details without starting a race")
 			var page: WeeklyRivalryPage = app.root_ui.find_child("WeeklyRivalryPage",true,false)
@@ -153,7 +203,9 @@ func run() -> void:
 			check(launch == [slot,expected_ghost],"detail starts the chosen track with its retained ghost target")
 			inspect(app.root_ui,Rect2(Vector2.ZERO,root.get_visible_rect().size))
 			if slot == 2: await capture("track-detail",dimensions)
-			(app.root_ui.find_child("RivalryBackToOverview",true,false) as Button).pressed.emit()
+			var back := page.find_child("RivalryBackToOverview",true,false) as Button
+			if slot == 2: await check_track_slide(page,back,false,dimensions)
+			else: back.pressed.emit()
 			await settle()
 			check(app.rivalry_section == "overview" and app.rivalry_track == slot,"Back to Rivalry returns to the overview and remembers the track")
 		(app.root_ui.find_child("SelectRivalryTrack_0",true,false) as Button).pressed.emit()

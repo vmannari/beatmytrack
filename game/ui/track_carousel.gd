@@ -69,7 +69,7 @@ func _input(event: InputEvent) -> void:
 			target.pressed.emit()
 		pointer = -2
 		target = null
-		settle_cards()
+		if is_visible_in_tree(): settle_cards()
 	get_viewport().set_input_as_handled()
 
 func _button_at(location: Vector2) -> BaseButton:
@@ -90,6 +90,12 @@ func _set_overscroll(value: float) -> void:
 func _stop_snap() -> void:
 	if snap_tween != null: snap_tween.kill()
 	_set_overscroll(0.0)
+
+func cancel_gesture() -> void:
+	_stop_snap()
+	pointer = -2
+	target = null
+	dragging = false
 
 func settle_cards(direction: int = 0) -> void:
 	var start: int = snap_destination if direction != 0 and snap_tween != null and snap_tween.is_running() else scroll_horizontal

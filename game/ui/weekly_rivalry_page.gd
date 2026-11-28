@@ -42,6 +42,9 @@ var _presented_status: Array = []
 var _presented_standings: String = ""
 var _presented_topology: PackedByteArray
 var _presented_locale: String = ""
+var _presented_section: String = ""
+var _section_header: HBoxContainer
+var _section_slot: SectionSlot
 var _driver_views: Dictionary = {}
 var _driver_rows: VBoxContainer
 var _track_views: Array[Dictionary] = []
@@ -58,6 +61,82 @@ const Badge = preload("res://ui/biome_badge.gd")
 const TrackAccent = preload("res://ui/rivalry_track_accents.gd")
 const LoadingVisual = preload("res://ui/rivalry_loading_visual.gd")
 const PodiumCar = preload("res://ui/rivalry_simple_car.gd")
+
+class SectionSlot extends Container:
+	# Match Free Race's top-down push while keeping the Rivalry header and rail outside the clip.
+	const SLIDE_SECONDS: float = 0.32
+	var body: HBoxContainer
+	var departing: HBoxContainer
+	var motion: Tween
+	var _direction: int
+	var _progress: float
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_SORT_CHILDREN: _set_progress(_progress)
+		if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree() and motion != null:
+			_finish_hidden.call_deferred()
+
+	func _get_minimum_size() -> Vector2:
+		return body.get_combined_minimum_size() if is_instance_valid(body) else Vector2.ZERO
+
+	func owns_gesture(point: Vector2) -> bool:
+		return motion != null and get_global_rect().has_point(point)
+
+	func present(next: HBoxContainer, direction: int) -> void:
+		var start: float = 0.0
+		if direction != 0:
+			# During a reversal the incoming and departing views swap positions in the push.
+			if motion != null: start = 1.0-_progress
+			_finish()
+			departing = body
+			departing.name = "RivalryDepartingBody"
+			_set_input(departing,false)
+			_direction = direction
+			clip_contents = true
+			mouse_filter = Control.MOUSE_FILTER_STOP
+		elif body != null:
+			remove_child(body)
+			body.queue_free()
+		body = next
+		add_child(body)
+		move_child(body,0)
+		update_minimum_size()
+		if departing == null: return
+		_set_input(body,false)
+		if direction == 0:
+			_set_progress(_progress)
+			return
+		_set_progress(start)
+		motion = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		motion.tween_method(_set_progress,start,1.0,SLIDE_SECONDS*(1.0-start))
+		motion.tween_callback(_finish)
+
+	func _set_progress(value: float) -> void:
+		_progress = value
+		if body == null: return
+		var travel: float = size.y*_direction
+		fit_child_in_rect(body,Rect2(Vector2(0.0,(1.0-value)*travel if departing != null else 0.0),size))
+		if departing != null: fit_child_in_rect(departing,Rect2(Vector2(0.0,-value*travel),size))
+
+	func _finish_hidden() -> void:
+		if not is_visible_in_tree(): _finish()
+
+	func _finish() -> void:
+		if motion != null:
+			motion.kill()
+			motion = null
+		if departing != null:
+			remove_child(departing)
+			departing.queue_free()
+			departing = null
+		clip_contents = false
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if body != null: _set_input(body,true)
+		_set_progress(1.0)
+
+	func _set_input(view: Control, enabled: bool) -> void:
+		view.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED if enabled else Control.MOUSE_BEHAVIOR_DISABLED
+		view.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED if enabled else Control.FOCUS_BEHAVIOR_DISABLED
 
 class PreparedPodiumCar extends PodiumCar:
 	func _create_car() -> CarVisual:
@@ -158,6 +237,7 @@ func _ready() -> void:
 	_presented_standings = standings_identity
 	_presented_topology = _score_topology()
 	_presented_locale = TranslationServer.get_locale()
+	_presented_section = section
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_instance_valid(clock_label): refresh_presentation.call_deferred()
@@ -172,7 +252,7 @@ func _track_projection(scores: bool) -> Array:
 		values.append([track.get("id",""),track.name,track.theme,track.get("document",{}),track.get("available",true),track.get("entries",[]) if scores else []])
 	return values
 
-func refresh_presentation() -> bool:
+func refresh_presentation(animate_section: bool = false) -> bool:
 	var key: PackedByteArray = _content_key()
 	var locale_changed: bool = _presented_locale != TranslationServer.get_locale()
 	var rebuilt: bool = key != _presented_key or locale_changed
@@ -186,9 +266,15 @@ func refresh_presentation() -> bool:
 		var focused_name: String = str(focus.name) if focus != null and is_ancestor_of(focus) else ""
 		if _presented_standings != standings_identity: standings_scroll_offset = -1
 		elif is_instance_valid(standings_scroll): standings_scroll_offset = standings_scroll.scroll_vertical
-		for child: Node in get_children():
-			remove_child(child)
-			child.queue_free()
+		var direction: int = 0
+		if animate_section and is_visible_in_tree() and _section_slot.size.y > 0.0 and not model.tracks.is_empty():
+			if _presented_section == "overview" and section == "detail": direction = -1
+			elif _presented_section == "detail" and section == "overview": direction = 1
+		var keep_shell: bool = direction != 0 or (_section_slot.motion != null and _presented_section == section)
+		if not keep_shell:
+			for child: Node in get_children():
+				remove_child(child)
+				child.queue_free()
 		standings_scroll = null
 		standings_ready = false
 		track_rows.clear()
@@ -197,14 +283,22 @@ func refresh_presentation() -> bool:
 		_podium_cars.clear()
 		_podium_count = 0
 		detail_route = null
-		_build_content()
+		if keep_shell:
+			var main: VBoxContainer = _section_slot.get_parent()
+			main.remove_child(_section_header)
+			_section_header.queue_free()
+			_build_header(main)
+			_build_body(direction)
+		else: _build_content()
 		_presented_key = key
 		_presented_standings = standings_identity
 		_presented_topology = _score_topology()
 		_presented_locale = TranslationServer.get_locale()
+		_presented_section = section
 		if not focused_name.is_empty():
 			var restored: Control = find_child(focused_name,true,false) as Control
-			if restored != null: _restore_focus.call_deferred(weakref(restored))
+			if restored != null and (_section_slot.departing == null or not _section_slot.departing.is_ancestor_of(restored)):
+				_restore_focus.call_deferred(weakref(restored))
 	_update_status()
 	return rebuilt
 
@@ -273,17 +367,18 @@ func _update_status() -> void:
 	if state == _presented_status: return
 	_presented_status = state
 	if is_instance_valid(clock_label): clock_label.text = model.countdown()
+	var body: Control = _section_slot.body
 	for id: String in ["RivalryJoin","RivalryRefresh","RivalryNextWeek","RivalryShareResults"]:
-		var button: Button = find_child(id,true,false) as Button
+		var button: Button = body.find_child(id,true,false) as Button
 		if button != null: button.disabled = busy
-	var again: Button = find_child("RivalryRaceAgain",true,false) as Button
+	var again: Button = body.find_child("RivalryRaceAgain",true,false) as Button
 	if again != null: again.disabled = busy or model.status != "active"
-	var start: Button = find_child("RivalryStartRace",true,false) as Button
+	var start: Button = body.find_child("RivalryStartRace",true,false) as Button
 	if start != null and not model.tracks.is_empty():
 		var track: Dictionary = model.tracks[selected]
 		start.disabled = (busy and not background_refresh) or model.completed or model.status != "active" or not bool(track.get("available",true))
 		start.text = "WEEK COMPLETE" if model.completed else "TRACK UNAVAILABLE" if not bool(track.get("available",true)) else ("UPDATING RIVALRY..." if error.is_empty() else "RIVALRY UNAVAILABLE") if busy and not background_refresh else "RIVALRY NOT ACTIVE" if model.status != "active" else "RACE "+str(track.name).to_upper()+"  →"
-	var message: Label = find_child("RivalryStatusMessage",true,false) as Label
+	var message: Label = body.find_child("RivalryStatusMessage",true,false) as Label
 	if message != null:
 		var normal: String = "Choose a track and beat your best time."
 		if model.completed and section == "overview":
@@ -292,16 +387,14 @@ func _update_status() -> void:
 		message.text = error if not error.is_empty() else normal
 		message.tooltip_text = message.text
 	_update_track_header()
-	var result_error: Label = find_child("RivalryResultError",true,false) as Label
+	var result_error: Label = body.find_child("RivalryResultError",true,false) as Label
 	if result_error != null:
 		result_error.text = error
 		result_error.visible = not error.is_empty()
-	var empty_message: Label = find_child("RivalryEmptyStatus",true,false) as Label
+	var empty_message: Label = body.find_child("RivalryEmptyStatus",true,false) as Label
 	if empty_message != null: empty_message.text = error if not error.is_empty() else "Finding this week's rivalry…" if busy else "Race as often as you like. Find your next rival."
 
 func _build_content() -> void:
-	content_builds += 1
-	_filling_championship = false
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(row)
@@ -318,13 +411,30 @@ func _build_content() -> void:
 	else: rail.free()
 	var main := VBoxContainer.new()
 	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(main)
-	var awards: bool = section == "overview" and model.completed
 	main.add_theme_constant_override("separation",12)
+	row.add_child(main)
+	_build_header(main)
+	var timer := Timer.new()
+	timer.name = "RivalryCountdownTimer"
+	timer.wait_time = 1.0
+	timer.autostart = true
+	timer.timeout.connect(func() -> void: clock_label.text = model.countdown())
+	add_child(timer)
+	_section_slot = SectionSlot.new()
+	_section_slot.name = "RivalrySectionSlot"
+	_section_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_section_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.add_child(_section_slot)
+	_build_body(0)
+
+func _build_header(main: VBoxContainer) -> void:
+	var awards: bool = section == "overview" and model.completed
 	var header := HBoxContainer.new()
+	_section_header = header
 	header.name = "RivalrySectionNavigation"
 	header.add_theme_constant_override("separation",24)
 	main.add_child(header)
+	main.move_child(header,0)
 	if section == "result":
 		var trophy := PanelContainer.new()
 		trophy.add_theme_stylebox_override("panel",MenuStyle.box(MenuStyle.ACCENT,12))
@@ -402,16 +512,13 @@ func _build_content() -> void:
 		var circuit_progress: Label = MenuStyle.label(progress_text,16,true)
 		circuit_progress.name = "WorldCircuitProgress"
 		identity.add_child(circuit_progress)
-	var timer := Timer.new()
-	timer.name = "RivalryCountdownTimer"
-	timer.wait_time = 1.0
-	timer.autostart = true
-	timer.timeout.connect(func() -> void: clock_label.text = model.countdown())
-	add_child(timer)
+
+func _build_body(direction: int) -> void:
+	content_builds += 1
+	_filling_championship = false
 	var body := HBoxContainer.new()
 	body.name = "RivalryBody"
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main.add_child(body)
+	_section_slot.present(body,direction)
 	# An unresolved membership is not a confirmed invitation to join.
 	if model.empty_completed_week():
 		var transition: VBoxContainer = _card(body,"",28)
@@ -668,7 +775,7 @@ func _championship(parent: Control, finale: bool) -> void:
 	parent.add_child(field)
 	_podium(field)
 	await _driver_table(field,"FINAL STANDINGS" if finale else "STANDINGS")
-	if not is_instance_valid(field) or not field.is_inside_tree(): return
+	if not _in_current_section(field): return
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 1.13
@@ -681,6 +788,7 @@ func _championship(parent: Control, finale: bool) -> void:
 		_track_row(tracks,index)
 		if stage_podium and Time.get_ticks_usec()-slice_start >= 4000:
 			if not await _continue_menu_build(get_tree(),tracks): return
+			if not _in_current_section(tracks): return
 			slice_start = Time.get_ticks_usec()
 	if finale and not model.empty_completed_week():
 		var actions := HBoxContainer.new()
@@ -867,6 +975,7 @@ func _driver_table(parent: Control, title: String) -> void:
 		if own: own_panel = panel
 		if stage_podium and Time.get_ticks_usec()-slice_start >= 4000:
 			if not await _continue_menu_build(get_tree(),rows): return
+			if not _in_current_section(rows): return
 			slice_start = Time.get_ticks_usec()
 	if standings_scroll_offset >= 0:
 		# Seed the real range before its first draw, rather than painting at zero
@@ -886,7 +995,7 @@ func _reveal_after_sort(scroll: Variant, player: Variant) -> void:
 	get_tree().process_frame.connect(_ensure_player_visible.bind(scroll,player),CONNECT_ONE_SHOT)
 
 func _ensure_player_visible(scroll: Variant, player: Variant) -> void:
-	if is_inside_tree() and is_instance_valid(scroll) and is_instance_valid(player):
+	if is_inside_tree() and is_instance_valid(scroll) and scroll == standings_scroll and is_instance_valid(player):
 		if standings_scroll_offset < 0: scroll.ensure_control_visible(player)
 		standings_ready = true
 
@@ -1141,8 +1250,11 @@ static func _prepare_podium(tree: SceneTree, owner_ref: WeakRef, slots: Array[Di
 	for item: Dictionary in slots:
 		if not is_instance_valid(item.slot) or not await _continue_menu_build(tree,item.slot): return
 		var page: WeeklyRivalryPage = owner_ref.get_ref()
-		if page == null: return
+		if page == null or not page._in_current_section(item.slot): return
 		page._add_podium_car(item,vehicle)
+
+func _in_current_section(control: Control) -> bool:
+	return is_instance_valid(control) and control.is_inside_tree() and _section_slot.body.is_ancestor_of(control)
 
 func _track_time(gap: Dictionary) -> String:
 	if not model.completed and gap.get("pending_ms") != null: return MenuStyle.time_text(int(gap.pending_ms)/1000.0)
@@ -1184,7 +1296,7 @@ func _track_header_state() -> Dictionary:
 
 func _update_track_header() -> void:
 	if model.tracks.is_empty(): return
-	var label := find_child("RivalryTracksLeading",true,false) as Label
+	var label := _section_slot.body.find_child("RivalryTracksLeading",true,false) as Label
 	if label == null: return
 	var state: Dictionary = _track_header_state()
 	var total: int = model.tracks.size()

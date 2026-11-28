@@ -3,7 +3,7 @@ extends Node
 const RaceLoading = preload("res://ui/race_loading.gd")
 const SelectedEvent = preload("res://race/selected_event.gd")
 
-func run_rivalry(app: Node, parent: VBoxContainer = null) -> void:
+func run_rivalry(app: Node, parent: VBoxContainer = null, animate_section: bool = false) -> void:
 	if parent == null: parent = app.content
 	if parent == app.content and app.screen == "rivalry": app._remember_rivalry_standings(parent)
 	var page: WeeklyRivalryPage = parent.find_child("WeeklyRivalryPage",true,false) as WeeklyRivalryPage
@@ -46,7 +46,7 @@ func run_rivalry(app: Node, parent: VBoxContainer = null) -> void:
 	page.pending_result = app.rivalry_result_pending
 	page.race_details = app.rivalry_race_details
 	if retained:
-		var rebuilt: bool = page.refresh_presentation()
+		var rebuilt: bool = page.refresh_presentation(animate_section)
 		if parked:
 			page.reparent(parent,false)
 			var rail: Control = page.find_child("RaceModes",true,false)
@@ -62,12 +62,12 @@ func run_rivalry(app: Node, parent: VBoxContainer = null) -> void:
 			app.game = null
 			app.rivalry_racing = false
 		app.rivalry_section = section
-		app._rivalry()
+		run_rivalry(app,null,true)
 		if not app.rivalry.model.sample: app.rivalry.refresh(false))
 	page.track_requested.connect(func(index: int) -> void:
 		app.rivalry_track = index
 		app.rivalry_section = "detail"
-		app._rivalry())
+		run_rivalry(app,null,true))
 	page.track_selected.connect(func(index: int) -> void: app.rivalry_track = index)
 	page.race_requested.connect(app._start_rivalry_race)
 	page.free_race_requested.connect(func() -> void:

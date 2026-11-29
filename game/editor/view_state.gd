@@ -2,7 +2,7 @@ extends RefCounted
 ## Transient editing preferences. Never part of the saved track or race format.
 const FIELDS: Array[String] = [
 	"zoom","pan","mode","selected","selected_object","selected_piece",
-	"multi_select","object_snap","stamp_kind","stamp_rotation","stamp_scale",
+	"multi_select","stamp_kind","stamp_rotation","stamp_scale",
 	"stamp_span","stamp_length","stamp_jump_profile","stamp_container_color","run_shape","free_run",
 	"brush_surface","brush_width","brush_shape","paint_mode","protect_road",
 	"snap_enabled","piece_kind","spline_point","navigation_override"

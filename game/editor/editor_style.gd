@@ -31,16 +31,25 @@ static func dock_panel() -> StyleBoxFlat:
 	style.content_margin_bottom = 4
 	return style
 
+static var _dock_styles: Dictionary = {}
+
 static func dock_button(control: Button, role: String = "tile", selected: bool = false) -> void:
-	apply(control,selected)
+	control.begin_bulk_theme_override()
+	control.add_theme_font_override("font",FONT)
+	control.add_theme_font_size_override("font_size",16)
 	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var primary: bool = role == "primary"
 	var tile: bool = role in ["tile","shelf","danger"]
 	var ink: Color = DOCK_BASE if primary else Color("f1aaa2") if role == "danger" else INK
+	var key := [role,selected,control.toggle_mode,control is ColorPickerButton]
+	var styles: Dictionary = _dock_styles.get(key,{})
 	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
-		var style: StyleBoxFlat = control.get_theme_stylebox(state).duplicate()
+		if styles.has(state):
+			control.add_theme_stylebox_override(state,styles[state])
+			continue
 		var highlighted: bool = state in ["hover","pressed","hover_pressed"]
 		var active: bool = selected or (control.toggle_mode and state in ["pressed","hover_pressed"])
+		var style: StyleBoxFlat = box(active,highlighted)
 		style.bg_color = Color("d9e6eb") if primary else DOCK_TILE if tile else Color.TRANSPARENT
 		style.border_color = DOCK_LINE if tile else Color.TRANSPARENT
 		if role == "danger": style.border_color = Color("6a494c")
@@ -48,6 +57,9 @@ static func dock_button(control: Button, role: String = "tile", selected: bool =
 		style.set_corner_radius_all(6)
 		style.content_margin_left = 10
 		style.content_margin_right = 10
+		if control is ColorPickerButton and state != "focus":
+			style.content_margin_top = 5
+			style.content_margin_bottom = 25
 		if role == "tab":
 			style.content_margin_top = 4
 			style.content_margin_bottom = 4
@@ -70,10 +82,14 @@ static func dock_button(control: Button, role: String = "tile", selected: bool =
 			style.border_color = INK
 			style.set_border_width_all(2)
 		control.add_theme_stylebox_override(state,style)
-	if control is EditorButton: return
+		styles[state] = style
+	_dock_styles[key] = styles
 	for state: String in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
-		control.add_theme_color_override(state,ink)
-	control.add_theme_color_override("font_disabled_color",MUTED)
+		if control is EditorButton and state == "font_focus_color": continue
+		control.add_theme_color_override(state,Color.TRANSPARENT if control is EditorButton else ink)
+	control.add_theme_color_override("font_disabled_color",Color.TRANSPARENT if control is EditorButton else MUTED)
+	control.add_theme_color_override("font_placeholder_color",MUTED)
+	control.end_bulk_theme_override()
 
 static func dock_label(text: String, size: int, color: Color = INK, font: Font = FONT) -> Label:
 	var label := Label.new()
@@ -95,9 +111,10 @@ static func shelf_header_button(button: Button, role: String = "quiet") -> void:
 	dock_button(button,role)
 	button.custom_minimum_size.y = SHELF_HEADER_HEIGHT
 	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
-		var chrome: StyleBox = button.get_theme_stylebox(state)
+		var chrome: StyleBox = button.get_theme_stylebox(state).duplicate()
 		chrome.content_margin_top = 2
 		chrome.content_margin_bottom = 2
+		button.add_theme_stylebox_override(state,chrome)
 
 static func shelf_divider() -> HSeparator:
 	var divider := HSeparator.new()
@@ -113,9 +130,10 @@ static func dock_value(button: Button, title: String) -> void:
 	button.tooltip_text = title
 	dock_button(button)
 	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
-		var style: StyleBoxFlat = button.get_theme_stylebox(state)
+		var style: StyleBoxFlat = button.get_theme_stylebox(state).duplicate()
 		style.content_margin_top = 20
 		style.content_margin_bottom = 4
+		button.add_theme_stylebox_override(state,style)
 	button.add_theme_font_size_override("font_size",18)
 	var label: Label = dock_label(title,13,MUTED)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -146,6 +164,7 @@ static func box(selected: bool = false, hover: bool = false, radius: int = 6) ->
 	return result
 
 static func apply(control: Control, selected: bool = false) -> void:
+	control.begin_bulk_theme_override()
 	control.add_theme_font_override("font",FONT)
 	control.add_theme_font_size_override("font_size",16)
 	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
@@ -166,6 +185,7 @@ static func apply(control: Control, selected: bool = false) -> void:
 	if control is EditorButton:
 		for state: String in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_disabled_color"]:
 			control.add_theme_color_override(state,Color.TRANSPARENT)
+	control.end_bulk_theme_override()
 
 static func button(text: String, action: Callable, selected: bool = false) -> Button:
 	var result := Button.new()

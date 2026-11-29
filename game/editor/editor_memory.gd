@@ -68,6 +68,7 @@ func tick(app: Node) -> void:
 		if caches.front != null: caches.front.trim_front_cache()
 		if caches.icons != null: caches.icons.images.clear()
 	if is_instance_valid(app.editor_world): app.editor_world.trim_cache()
+	if "editor_state" in app: app.editor_state.trim_entry()
 	if caches.thumbnails != null: caches.thumbnails.trim_cache()
 	if caches.reads != null: retry = not caches.reads.trim_cache() or retry
 	if caches.encoding != null: retry = not caches.encoding.trim_cache() or retry
@@ -142,6 +143,7 @@ static func retained(app: Node) -> Dictionary:
 	else: compiled = app.EDITOR_COMPILED_BUDGET
 	var raster: int = int(app.editor_raster_cache.get("prepared_bytes",0))+int(app.editor_raster_cache.get("auxiliary_bytes",0)) if app.editor_preview_thread == null else 24*1024*1024
 	var scenes: int = app.editor_world.visual_cache_bytes if is_instance_valid(app.editor_world) else 0
+	if "editor_state" in app: scenes += int(app.editor_state.last_scene.get("bytes",0))
 	var programs := _race_programs(app)
 	var props: int = caches.props.cache_bytes if caches.props != null else 0
 	var other: Dictionary = {"read_bytes":caches.reads.bytes if caches.reads != null else 0,"encoding_bytes":caches.encoding.bytes if caches.encoding != null else 0,

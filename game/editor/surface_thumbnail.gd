@@ -15,6 +15,7 @@ var source_world: Node
 var centered: bool = false
 var provenance: Dictionary = {}
 var _viewport: SubViewport
+var _checked_shelf: String
 
 static func trim_cache() -> void:
 	cache.clear(); cache_bytes = 0
@@ -23,18 +24,28 @@ func _key() -> String:
 	var race_lighting: bool = is_instance_valid(source_world) and source_world.race_lighting_preview
 	return TrackTheme.normalized(biome)+"/"+str(surface)+"/"+str(race_lighting)+"/"+NativeTrackVisual.VERSION
 
+func prepared_path() -> String:
+	var lighting := "-race" if is_instance_valid(source_world) and source_world.race_lighting_preview else ""
+	return "res://editor/shelf_thumbnails/%s-%s/surface-%d%s.res" % [RenderingServer.get_current_rendering_method(),TrackTheme.normalized(biome),surface,lighting]
+
 func _ready() -> void:
 	name = "SurfaceTexturePreview"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if is_instance_valid(source_world) and source_world.has_signal("preview_lighting_changed"):
+		source_world.preview_lighting_changed.connect(_lighting_changed)
 	if centered:
 		set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		offset_left = -27; offset_right = 27; offset_top = -16; offset_bottom = 16
 	else:
 		set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		offset_left = -22; offset_right = 22; offset_top = 5; offset_bottom = 31
+
+func _lighting_changed() -> void:
+	texture = null
+	set_process(true)
 
 func _process(_delta: float) -> void:
 	if texture != null or DisplayServer.get_name() == "headless" or not _visible(): return
@@ -44,7 +55,18 @@ func _process(_delta: float) -> void:
 		var entry: Dictionary = cache[key]
 		cache.erase(key); cache[key] = entry
 		texture = entry.texture; provenance = entry.provenance; hits += 1
+		set_process(false)
 		return
+	if is_instance_valid(source_world) and key != _checked_shelf:
+		_checked_shelf = key
+		var path := prepared_path()
+		var prepared := load(path) as ImageTexture if ResourceLoader.exists(path) else null
+		if prepared != null and prepared.get_meta("preview_key","") == key:
+			texture = prepared
+			provenance = prepared.get_meta("provenance")
+			_remember(key,prepared,prepared.get_meta("cache_bytes"))
+			set_process(false)
+			return
 	if _active != null and _active.get_ref() != null: return
 	_active = weakref(self)
 	_capture(key)
@@ -109,7 +131,7 @@ func _capture(key: String) -> void:
 	for node: Node in kit.find_children("*","MeshInstance3D",true,false):
 		var material: ShaderMaterial = node.material_override as ShaderMaterial
 		if material == null: continue
-		if material.shader.resource_path == "res://track/hazard.gdshader":
+		if material.shader.resource_path == "res://track/liquid_film.gdshader":
 			provenance.puddle = bool(material.get_shader_parameter("water"))
 		for uniform: String in ["grass_albedo","snow_albedo","dune_albedo","night_ground_albedo","surface_factors"]:
 			var artwork: Texture2D = material.get_shader_parameter(uniform) as Texture2D
@@ -119,14 +141,21 @@ func _capture(key: String) -> void:
 		await RenderingServer.frame_post_draw
 		if not is_inside_tree() or not is_instance_valid(_viewport): return
 	var pixels: Image = _viewport.get_texture().get_image()
-	if pixels != null and not pixels.is_empty():
+	if key == _key() and pixels != null and not pixels.is_empty():
 		pixels.generate_mipmaps()
 		var baked: ImageTexture = ImageTexture.create_from_image(pixels)
 		var bytes: int = pixels.get_data().size()*2+256
-		while not cache.is_empty() and (cache.size() >= LIMIT or cache_bytes+bytes > BUDGET):
-			var first: String = cache.keys()[0]; cache_bytes -= int(cache[first].bytes); cache.erase(first)
-		if bytes <= BUDGET:
-			cache[key] = {"texture":baked,"bytes":bytes,"provenance":provenance}; cache_bytes += bytes
+		_remember(key,baked,bytes)
 		texture = baked; captures += 1
+		set_process(false)
 	_viewport.queue_free(); _viewport = null
 	if _active != null and _active.get_ref() == self: _active = null
+
+func _remember(key: String, baked: Texture2D, bytes: int) -> void:
+	while not cache.is_empty() and (cache.size() >= LIMIT or cache_bytes+bytes > BUDGET):
+		var first: String = cache.keys()[0]
+		cache_bytes -= int(cache[first].bytes)
+		cache.erase(first)
+	if bytes <= BUDGET:
+		cache[key] = {"texture":baked,"bytes":bytes,"provenance":provenance}
+		cache_bytes += bytes

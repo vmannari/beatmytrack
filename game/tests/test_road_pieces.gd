@@ -17,6 +17,7 @@ func check(condition: bool, message: String) -> void:
 
 func run() -> void:
 	_taper_geometry()
+	_taper_width_drag()
 	_shape_dimensions()
 	_attachment_pivots()
 	_curvature_circuit()
@@ -50,8 +51,40 @@ func _taper_geometry() -> void:
 	taper.flip = true
 	var mirrored: PackedVector2Array = RoadPieces.section_outline([taper],0)
 	check(absf(mirrored[count].y-mirrored[-1].y)<0.001,"flip chooses the opposite straight edge")
-	taper.narrow_width = 15.0
-	check(not RoadPieces.validate(taper).is_empty(),"taper narrow end cannot exceed its wide end")
+	taper.width = 6.0
+	taper.narrow_width = 20.0
+	check(RoadPieces.validate(taper).is_empty(),"taper accepts a wider end within the road width limit")
+	geometry = RoadPieces.section_geometry([taper],0)
+	check(is_equal_approx(geometry.widths[0],6.0) and is_equal_approx(geometry.widths[-1],20.0),"widening taper interpolates both authored widths")
+	outline = RoadPieces.section_outline([taper],0)
+	count = geometry.points.size()
+	check(absf(outline[count].y-outline[-1].y)<0.001 and absf(outline[0].y-outline[count-1].y)>13.9,"widening keeps one edge straight while the opposite edge opens")
+	var continuation: Vector2 = RoadPieces.end_pose(taper).position
+	var moved: Dictionary = RoadPieces.move_endpoint(taper,1,continuation+Vector2(4,2))
+	check(not moved.is_empty() and Vector2(RoadPieces.end_pose(moved).position).is_equal_approx(continuation+Vector2(4,2)),"widening taper can be reshaped by its endpoint")
+	taper.narrow_width = 20.5
+	check(not RoadPieces.validate(taper).is_empty(),"taper rejects an end above the road width limit")
+	taper.narrow_width = 5.5
+	check(not RoadPieces.validate(taper).is_empty(),"taper rejects an end below the road width limit")
+
+
+func _taper_width_drag() -> void:
+	var canvas := EditorCanvas.new()
+	canvas.size = Vector2(960,540)
+	canvas.document = TrackDocument.create_blank()
+	var taper: Dictionary = RoadPieces.create("taper",Vector2(-14,0),0.0,14.0)
+	canvas.document.pieces = [taper]
+	canvas.mode = "road"
+	canvas.selected_piece = 0
+	var handle: Vector2 = canvas.geometry_controls(taper)["narrow_width"]
+	var geometry: Dictionary = canvas._handle_geometry(taper)["narrow_width"]
+	var displacement: Vector2 = (canvas.to_screen(geometry.increased)-canvas.to_screen(geometry.anchor))*18.0
+	canvas._begin(handle,0)
+	check(canvas.geometry_drag == "narrow_width","the taper end width control can be grabbed")
+	canvas._move(handle+displacement)
+	var widened: Dictionary = canvas.document.pieces[0]
+	check(RoadPieces.endpoint_width(widened,0) == 14.0 and RoadPieces.endpoint_width(widened,1) == 20.0,"the end handle widens past the start and clamps at 20 metres")
+	canvas.free()
 
 
 func _geometry() -> void:

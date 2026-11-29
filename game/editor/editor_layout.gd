@@ -126,6 +126,11 @@ static func install(editor: Node, overlay: Control) -> void:
 	editor.editor_state.status.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	editor.editor_state.status.add_theme_color_override("font_color",EditorStyle.MUTED)
 	editor.editor_state.save_button.reparent(heading); _reset(editor.editor_state.save_button)
+	var move_start: Button = EditorStyle.button(GameText.message("Move start"),editor.editor_state.canvas.choose_start_line)
+	move_start.name = "MoveBlockedStart"
+	EditorStyle.dock_button(move_start,"tile")
+	move_start.hide()
+	heading.add_child(move_start)
 	var workspace := HBoxContainer.new()
 	workspace.name = "EditorWorkspace"
 	workspace.add_theme_constant_override("separation",12)
@@ -159,7 +164,7 @@ static func install(editor: Node, overlay: Control) -> void:
 	tool_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tool_column.add_theme_constant_override("separation",4)
 	workspace.add_child(tool_column)
-	tool_column.resized.connect(arrange.bind(editor))
+	tool_column.resized.connect(request_arrange.bind(editor))
 	var shelf_title: Label = EditorStyle.shelf_title("")
 	shelf_title.name = "EditorShelfTitle"
 	tool_column.add_child(shelf_title)
@@ -203,25 +208,27 @@ static func install(editor: Node, overlay: Control) -> void:
 	body.add_child(tool_divider)
 	var map_tools := PanelContainer.new()
 	map_tools.name = "ObjectMapTools"
+	map_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_tools.add_theme_stylebox_override("panel",EditorStyle.dock_panel())
 	map_tools.hide()
 	overlay.add_child(map_tools)
 	overlay.move_child(map_tools,editor.editor_state.tools_panel.get_index())
 	var map_row := HBoxContainer.new()
+	map_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_row.add_theme_constant_override("separation",6)
 	map_tools.add_child(map_row)
-	map_tools.minimum_size_changed.connect(func() -> void: arrange.call_deferred(editor))
+	map_tools.minimum_size_changed.connect(func() -> void: request_arrange(editor))
 	editor.editor_state.canvas.draw.connect(_place_object_tools.bind(editor,map_tools))
 	install_menu_panel(editor.editor_state.tools_panel,editor.editor_state.inspector,"Surfaces")
 	var map_scroll: ScrollContainer = editor.editor_state.map_panel.get_child(0)
 	install_menu_panel(editor.editor_state.map_panel,map_scroll,"Track")
-	editor.editor_state.inspector.minimum_size_changed.connect(func() -> void: arrange.call_deferred(editor))
+	editor.editor_state.inspector.minimum_size_changed.connect(func() -> void: request_arrange(editor))
 	editor.editor_state.tools_panel.visibility_changed.connect(func() -> void:
 		if editor.editor_state.tools_panel.visible: editor.editor_state.map_panel.hide()
-		arrange.call_deferred(editor))
+		request_arrange(editor))
 	editor.editor_state.map_panel.visibility_changed.connect(func() -> void:
 		if editor.editor_state.map_panel.visible: editor.editor_state.tools_panel.hide()
-		arrange.call_deferred(editor))
+		request_arrange(editor))
 	editor.editor_state.surface_toolbar.reparent(body); _reset(editor.editor_state.surface_toolbar)
 	editor.editor_state.surface_toolbar.size_flags_horizontal = Control.SIZE_FILL
 	editor.editor_state.surface_actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -243,12 +250,12 @@ static func install(editor: Node, overlay: Control) -> void:
 	# Loading is a compact status in the same dock, never a centre-screen card.
 	editor.editor_state.loading.reparent(heading); _reset(editor.editor_state.loading)
 	editor.editor_state.loading.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	feedback_panel.minimum_size_changed.connect(func() -> void: arrange.call_deferred(editor))
-	editor.editor_state.loading.visibility_changed.connect(func() -> void: arrange.call_deferred(editor))
-	for panel: Control in [header,dock]: panel.minimum_size_changed.connect(arrange.bind(editor))
-	overlay.resized.connect(arrange.bind(editor))
+	feedback_panel.minimum_size_changed.connect(func() -> void: request_arrange(editor))
+	editor.editor_state.loading.visibility_changed.connect(func() -> void: request_arrange(editor))
+	for panel: Control in [header,dock]: panel.minimum_size_changed.connect(request_arrange.bind(editor))
+	overlay.resized.connect(request_arrange.bind(editor))
 	set_picker(editor,false,false)
-	arrange.call_deferred(editor)
+	request_arrange(editor)
 
 static func _install_object_identity(editor: Node, shelf_title: Label, body: HBoxContainer) -> void:
 	var browse: Button = EditorStyle.button("",set_picker.bind(editor,true))
@@ -264,7 +271,7 @@ static func _install_object_identity(editor: Node, shelf_title: Label, body: HBo
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shelf_title.add_child(status)
 	status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	status.offset_left = 95; status.offset_right = -95
+	status.offset_left = 104; status.offset_right = -104
 	var title: Label = EditorStyle.dock_label("",17)
 	title.name = "ObjectDockName"
 	status.add_child(title)
@@ -285,17 +292,27 @@ static func _install_object_identity(editor: Node, shelf_title: Label, body: HBo
 	shelf_title.add_child(close)
 	close.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	close.offset_left = -48
-	var snap_slot := HBoxContainer.new()
-	snap_slot.name = "ObjectDockSnap"
-	shelf_title.add_child(snap_slot)
-	snap_slot.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	snap_slot.offset_right = -48
+	var options := EditorButton.make("","more",func() -> void:
+		editor.run_object_property_editing("" if editor.editor_state.object_property == "actions" else "actions"))
+	options.name = "ObjectSelectionOptions"
+	options.tooltip_text = GameText.message("More")
+	options.accessibility_name = options.tooltip_text
+	options.focus_mode = Control.FOCUS_ALL
+	options.custom_minimum_size.x = 48
+	options.toggle_mode = true
+	EditorStyle.shelf_header_button(options)
+	options.hide()
+	shelf_title.add_child(options)
+	options.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	options.offset_left = -96
+	options.offset_right = -48
 
 static func _refresh_object_identity(editor: Node, browse: Button, status: HBoxContainer, selected: bool, placing: bool) -> void:
 	var canvas: EditorCanvas = editor.editor_state.canvas
 	var group_count: int = canvas.object_indices().size() if selected else 0
-	var object: Dictionary = editor.editor_state.document.objects[canvas.selected_object] if selected else {}
-	var kind: String = str(object.kind) if selected else canvas.stamp_kind if placing else ""
+	var road_count: int = canvas.selected_roads.size()
+	var object: Dictionary = editor.editor_state.document.objects[canvas.selected_object] if group_count > 0 else {}
+	var kind: String = str(object.kind) if not object.is_empty() else canvas.stamp_kind if placing else ""
 	var biome: String = editor.editor_state.object_browser.biome
 	if kind == "jump":
 		var profile: String = JumpProfiles.id(object) if selected else canvas.stamp_jump_profile
@@ -304,8 +321,11 @@ static func _refresh_object_identity(editor: Node, browse: Button, status: HBoxC
 	var title: Label = status.get_node("ObjectDockName")
 	var hint: Label = status.get_node("ObjectDockHint")
 	title.text = GameText.message("Browse objects" if kind.is_empty() else "Objects" if group_count > 1 else CreatorCatalog.label(kind))
-	hint.text = "" if selected else GameText.message("Select on the track" if kind.is_empty() else "Draw to place" if canvas.mode == "run" else "Tap to place")
-	if group_count > 1: hint.text = GameText.message("%d selected") % group_count
+	hint.text = "" if selected else GameText.message("Drag to select" if kind.is_empty() else "Draw to place" if canvas.mode == "run" else "Tap to place")
+	if group_count > 1: title.text = GameText.message("%d selected") % group_count
+	if road_count > 0:
+		title.text = GameText.plural("{count} road","{count} roads",road_count)
+		if group_count > 0: title.text = GameText.plural("{count} object","{count} objects",group_count)+" + "+title.text
 	hint.visible = not hint.text.is_empty()
 	status.get_node("ObjectDockStatusDivider").visible = hint.visible
 	browse.tooltip_text = GameText.message("Browse objects")
@@ -343,7 +363,7 @@ static func _refresh_object_identity(editor: Node, browse: Button, status: HBoxC
 
 static func set_picker(editor: Node, opened: bool, rebuild: bool = true) -> void:
 	if not is_instance_valid(editor.editor_state.canvas): return
-	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+	var overlay: Control = editor.mount.get_node_or_null("EditorOverlay")
 	if overlay == null: return
 	editor.editor_state.canvas.cancel_gesture(false)
 	if opened:
@@ -363,7 +383,7 @@ static func bridge_style_button(editor: Node, style: String) -> Button:
 	return button
 
 static func set_bridge_picker(editor: Node, opened: bool) -> void:
-	var dock: Control = editor.mount.find_child("EditorToolDock",true,false)
+	var dock: Control = editor.mount.get_node_or_null("EditorOverlay/EditorToolDock")
 	var body: Control = dock.find_child("EditorDockBody",true,false)
 	var picker: Control = dock.find_child("BridgeStylePicker",true,false)
 	var button: Control = body.find_child("BridgeStyle",true,false)
@@ -378,18 +398,18 @@ static func set_bridge_picker(editor: Node, opened: bool) -> void:
 	dock.find_child("EditorShelfTitle",true,false).visible = not opened
 	dock.find_child("EditorShelfDivider",true,false).visible = not opened
 	editor.editor_state.canvas.tool_picker_open = opened
-	arrange.call_deferred(editor)
+	request_arrange(editor)
 
 static func selection_changed(editor: Node) -> void:
-	if is_instance_valid(editor.editor_state.canvas) and editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.selected_object >= 0:
-		var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+	if is_instance_valid(editor.editor_state.canvas) and editor.editor_state.canvas.mode == "objects" and editor.editor_state.canvas.has_map_selection():
+		var overlay: Control = editor.mount.get_node_or_null("EditorOverlay")
 		if overlay != null: overlay.set_meta("object_picker_open",false)
 	editor.run_build_editor_tools()
 
 static func refresh(editor: Node, category: String) -> void:
-	var dock: Control = editor.mount.find_child("EditorToolDock",true,false)
+	var dock: Control = editor.mount.get_node_or_null("EditorOverlay/EditorToolDock")
 	if dock == null: return
-	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+	var overlay: Control = editor.mount.get_node_or_null("EditorOverlay")
 	var objects: bool = category == "objects"
 	if not objects: overlay.set_meta("object_picker_open",false)
 	var picker: bool = objects and bool(overlay.get_meta("object_picker_open",false))
@@ -399,18 +419,20 @@ static func refresh(editor: Node, category: String) -> void:
 	if not bridge_open: bridge_picker.hide()
 	var canvas: EditorCanvas = editor.editor_state.canvas
 	canvas.tool_picker_open = picker or bridge_open
-	var selected: bool = canvas.mode == "objects" and canvas.selected_object >= 0 and canvas.selected_object < editor.editor_state.document.objects.size()
+	var selected: bool = canvas.mode == "objects" and canvas.has_map_selection()
+	var group: bool = selected and (not canvas.selected_roads.is_empty() or canvas.object_indices().size() > 1)
 	var placing: bool = canvas.mode in ["place","run"]
 	var adjusting: bool = objects and editor.editor_state.object_property != ""
 	var active: bool = objects and not picker and (selected or placing)
 	var body: Control = dock.find_child("EditorDockBody",true,false)
 	var browse: Button = body.get_node("EditorBrowseObjects")
 	var shelf_title: Label = dock.find_child("EditorShelfTitle",true,false)
-	var snap_slot: HBoxContainer = shelf_title.get_node("ObjectDockSnap")
 	var browser: ObjectBrowser = editor.editor_state.object_browser
 	var map_tools: PanelContainer = overlay.get_node("ObjectMapTools")
-	var on_map: bool = active and selected
+	var on_map: bool = active and selected and not group
 	var destination: Control = map_tools.get_child(0) if on_map else body
+	var property_scroll: ScrollContainer = editor.editor_state.object_controls.get_parent()
+	property_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE if on_map and not adjusting else Control.MOUSE_FILTER_STOP
 	for control: Control in [editor.editor_state.object_controls_panel,editor.editor_state.palette]:
 		if control.get_parent() == destination: continue
 		control.reparent(destination)
@@ -419,14 +441,9 @@ static func refresh(editor: Node, category: String) -> void:
 		body.move_child(editor.editor_state.object_controls_panel,1)
 		body.move_child(editor.editor_state.palette,2)
 		map_tools.hide()
-	var snap_parent: Control = snap_slot if active else browser.snap_slot
-	if browser.snapping.get_parent() != snap_parent:
-		browser.snapping.reparent(snap_parent)
-		if active: EditorStyle.shelf_header_button(browser.snapping)
-		else:
-			EditorStyle.dock_button(browser.snapping)
-			browser.snapping.custom_minimum_size.y = 48
-	snap_slot.visible = snap_parent == snap_slot
+	var options: Button = shelf_title.get_node("ObjectSelectionOptions")
+	options.visible = selected and active and canvas.selected_roads.is_empty() and (not group or canvas.multi_select)
+	options.set_pressed_no_signal(options.visible and editor.editor_state.object_property == "actions")
 	browser.visible = picker
 	shelf_title.text = GameText.message(str(editor.editor_state.mode_buttons[category].text))
 	shelf_title.visible = not picker and not bridge_open
@@ -434,9 +451,12 @@ static func refresh(editor: Node, category: String) -> void:
 	body.visible = not picker and not bridge_open
 	var object_status: HBoxContainer = shelf_title.get_node("ObjectDockStatus")
 	object_status.visible = objects and not picker
-	shelf_title.get_node("ObjectSelectMode").visible = active
-	browse.visible = object_status.visible
-	if browse.visible: _refresh_object_identity(editor,browse,object_status,selected,placing)
+	var close: Button = shelf_title.get_node("ObjectSelectMode")
+	close.visible = active
+	close.tooltip_text = GameText.message("Clear selection" if group else "Browse objects")
+	close.accessibility_name = close.tooltip_text
+	browse.visible = object_status.visible and not group
+	if object_status.visible: _refresh_object_identity(editor,browse,object_status,selected,placing)
 	editor.editor_state.object_controls_panel.visible = active
 	editor.editor_state.palette.visible = not objects or (on_map and not adjusting and editor.editor_state.context.get_child_count() > 0)
 	var surface_toolbar: Control = editor.editor_state.surface_toolbar
@@ -455,7 +475,7 @@ static func refresh(editor: Node, category: String) -> void:
 			EditorStyle.dock_button(button,"danger" if button.glyph == "trash" else "quiet")
 	else:
 		_compact_controls(editor.editor_state.palette)
-		_compact_controls(surface_toolbar)
+		if category == "paint": _compact_controls(surface_toolbar)
 		if brush_in_header:
 			EditorStyle.shelf_header_button(surface_toolbar.find_child("SurfacePlacementModes",true,false) as Button,"tile")
 			surface_toolbar.find_child("BrushSizeSlider",true,false).custom_minimum_size.y = EditorStyle.SHELF_HEADER_HEIGHT
@@ -479,17 +499,27 @@ static func refresh(editor: Node, category: String) -> void:
 	var commands: ScrollContainer = editor.editor_state.map_panel.find_child("EditorMenuScroll",true,false)
 	if commands != null and commands.get_child_count() > 0 and not editor.editor_state.map_panel.has_meta("strip_source"): EditorStyle.menu_tree(commands.get_child(0))
 	Strip.refresh(editor.editor_state.tools_panel)
-	Strip.refresh(editor.editor_state.map_panel)
 	for key: String in editor.editor_state.mode_buttons:
 		EditorStyle.dock_button(editor.editor_state.mode_buttons[key],"shelf",key == category)
 	editor.editor_state.status.tooltip_text = editor.editor_state.status.text
-	arrange.call_deferred(editor)
+	request_arrange(editor)
+
+static func request_arrange(editor: Node) -> void:
+	if not is_instance_valid(editor.editor_state.canvas) or editor.editor_state.canvas.has_meta("layout_pending"): return
+	var canvas: EditorCanvas = editor.editor_state.canvas
+	canvas.set_meta("layout_pending",true)
+	_arrange_canvas.call_deferred(editor,canvas.get_instance_id())
+
+static func _arrange_canvas(editor: Node, canvas_id: int) -> void:
+	if not is_instance_valid(editor) or not is_instance_valid(editor.editor_state.canvas) or editor.editor_state.canvas.get_instance_id() != canvas_id: return
+	editor.editor_state.canvas.remove_meta("layout_pending")
+	arrange(editor)
 
 static func arrange(editor: Node) -> void:
 	if not is_instance_valid(editor) or not is_instance_valid(editor.editor_state.canvas) or not is_instance_valid(editor.mount): return
-	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
-	var dock: PanelContainer = editor.mount.find_child("EditorToolDock",true,false)
-	var header: PanelContainer = editor.mount.find_child("EditorTopBar",true,false)
+	var overlay: Control = editor.mount.get_node_or_null("EditorOverlay")
+	var dock: PanelContainer = editor.mount.get_node_or_null("EditorOverlay/EditorToolDock")
+	var header: PanelContainer = editor.mount.get_node_or_null("EditorOverlay/EditorTopBar")
 	if overlay == null or dock == null or header == null: return
 	var document: Button = header.find_child("EditorDocumentName",true,false)
 	var header_room: float = overlay.size.x + header.offset_right - header.offset_left
@@ -497,15 +527,18 @@ static func arrange(editor: Node) -> void:
 	document.custom_minimum_size.x = clampf(header_room-fixed_header_width,96,200)
 	var heading: Control = dock.find_child("EditorDockHeading",true,false)
 	var feedback_panel: PanelContainer = heading.get_parent()
+	var canvas: EditorCanvas = editor.editor_state.canvas
+	var move_start: Control = heading.get_node("MoveBlockedStart")
+	move_start.visible = canvas.mode == "objects" and canvas.selected_object >= 0 and canvas.issue_marker != Vector2.INF
 	var feedback: bool = editor.editor_state.canvas.navigation_override or editor.editor_state.hint_active or editor.editor_state.save_error != OK
 	editor.editor_state.status.visible = feedback
 	if not feedback: editor.editor_state.status.reset_size()
-	heading.visible = feedback or editor.editor_state.loading.visible
+	heading.visible = feedback or editor.editor_state.loading.visible or move_start.visible
 	feedback_panel.visible = heading.visible
 	feedback_panel.offset_top = feedback_panel.offset_bottom - feedback_panel.get_combined_minimum_size().y
 	var height: float = dock.get_combined_minimum_size().y
 	dock.offset_top = -12-height
-	var rail: Control = editor.mount.find_child("EditorRailPanel",true,false)
+	var rail: Control = editor.mount.get_node_or_null("EditorOverlay/EditorRailPanel")
 	if rail != null:
 		var rail_room: float = dock.position.y-header.offset_bottom-16
 		var rail_chrome: float = rail.get_theme_stylebox("panel").get_minimum_size().y+12
@@ -521,14 +554,6 @@ static func arrange(editor: Node) -> void:
 	# Use the intended viewport width, never an overflowing container's size.
 	var available: float = maxf(200,overlay.size.x-32-dock.get_theme_stylebox("panel").get_minimum_size().x)
 	var shelf_title: Label = dock.find_child("EditorShelfTitle",true,false)
-	var snap_slot: HBoxContainer = shelf_title.get_node("ObjectDockSnap")
-	var object_status: HBoxContainer = shelf_title.get_node("ObjectDockStatus")
-	var status_margin: float = 95
-	if snap_slot.visible:
-		snap_slot.offset_left = snap_slot.offset_right - snap_slot.get_combined_minimum_size().x
-		status_margin = maxf(status_margin,-snap_slot.offset_left+8)
-	object_status.offset_left = status_margin
-	object_status.offset_right = -status_margin
 	var detail: Label = shelf_title.get_node("EditorShelfContext")
 	var brush_toolbar: Control = editor.editor_state.surface_toolbar
 	var detail_margin: float = 122.0
@@ -581,7 +606,7 @@ static func _place_object_tools(editor: Node, panel: PanelContainer) -> void:
 	var canvas: EditorCanvas = editor.editor_state.canvas
 	if not is_instance_valid(canvas) or not panel.is_inside_tree(): return
 	var index: int = canvas.selected_object
-	if canvas.mode != "objects" or index < 0 or index >= editor.editor_state.document.objects.size() or canvas.tool_picker_open or canvas.navigation_override or canvas.active_pointer != -99 or editor.editor_state.map_panel.visible:
+	if canvas.mode != "objects" or index < 0 or index >= editor.editor_state.document.objects.size() or not panel.is_ancestor_of(editor.editor_state.object_controls_panel) or canvas.tool_picker_open or canvas.navigation_override or canvas.active_pointer != -99 or editor.editor_state.map_panel.visible:
 		panel.hide()
 		return
 	var overlay: Control = panel.get_parent()
@@ -598,10 +623,11 @@ static func _place_object_tools(editor: Node, panel: PanelContainer) -> void:
 	if area.size.x < panel_size.x or area.size.y < panel_size.y:
 		panel.hide()
 		return
+	var actions: bool = editor.editor_state.object_property == "actions"
 	var points: PackedVector2Array = CreatorObjects.outline(editor.editor_state.document.objects[index])
 	var bounds := Rect2(to_overlay * canvas.to_screen(points[0]),Vector2.ZERO)
 	for point: Vector2 in points: bounds = bounds.expand(to_overlay * canvas.to_screen(point))
-	if not area.intersects(bounds.grow(4)):
+	if not actions and not area.intersects(bounds.grow(4)):
 		panel.hide()
 		return
 	# Keep the pickup area clear for small props and size handles.
@@ -613,19 +639,42 @@ static func _place_object_tools(editor: Node, panel: PanelContainer) -> void:
 		Vector2(bounds.end.x,center.y-panel_size.y*0.5),
 		Vector2(bounds.position.x-panel_size.x,center.y-panel_size.y*0.5)
 	]
+	if actions:
+		var options: Control = overlay.find_child("ObjectSelectionOptions",true,false)
+		var left: float = options.get_global_rect().end.x-overlay.get_global_rect().position.x-panel_size.x
+		var bottom: float = area.end.y-panel_size.y
+		positions = [
+			Vector2(left,bottom),
+			Vector2(maxf(left,bounds.end.x),bottom),
+			Vector2(left,ruler.position.y-panel_size.y if ruler.has_area() else area.position.y),
+			Vector2(bounds.position.x-panel_size.x,bottom)
+		]
+	var nearby_props := PackedVector2Array()
+	if editor.editor_state.object_property.is_empty():
+		for neighbor: int in range(editor.editor_state.document.objects.size()):
+			if neighbor == index: continue
+			var point: Array = editor.editor_state.document.objects[neighbor].position
+			var anchor: Vector2 = to_overlay * canvas.to_screen(Vector2(point[0],point[1]))
+			if area.has_point(anchor): nearby_props.append(anchor)
 	var best: Vector2
 	var overlap: float = INF
+	var obscured_props: int = 0
 	var ruler_overlap: float = INF
 	for candidate: Vector2 in positions:
 		var at: Vector2 = candidate.clamp(area.position,area.end-panel_size)
 		var rect := Rect2(at,panel_size)
 		var covered: float = rect.intersection(bounds).get_area()
+		if covered > overlap: continue
+		var obscured: int = 0
+		for point: Vector2 in nearby_props:
+			if rect.has_point(point): obscured += 1
 		var ruler_covered: float = rect.intersection(ruler).get_area() if ruler.has_area() else 0.0
-		if covered > overlap or (covered == overlap and ruler_covered >= ruler_overlap): continue
+		if covered == overlap and (obscured > obscured_props or (obscured == obscured_props and ruler_covered >= ruler_overlap)): continue
 		best = at
 		overlap = covered
+		obscured_props = obscured
 		ruler_overlap = ruler_covered
-		if is_zero_approx(overlap) and is_zero_approx(ruler_overlap): break
+		if is_zero_approx(overlap) and obscured_props == 0 and is_zero_approx(ruler_overlap): break
 	panel.size = panel_size
 	panel.position = best
 	panel.show()
@@ -636,7 +685,7 @@ static func dismiss_layer(editor: Node) -> bool:
 		if panel.visible:
 			panel.hide()
 			return true
-	var overlay: Control = editor.mount.find_child("EditorOverlay",true,false)
+	var overlay: Control = editor.mount.get_node_or_null("EditorOverlay")
 	var bridge_picker: Control = overlay.find_child("BridgeStylePicker",true,false) if overlay != null else null
 	if bridge_picker != null and bridge_picker.is_visible_in_tree():
 		set_bridge_picker(editor,false)

@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## Selected local draft and its editing/test/publication actions.
 signal edit_requested(load_id: String)
+signal biome_selected(biome: String)
 signal test_requested(load_id: String)
 signal publish_requested(load_id: String)
 signal delete_requested(id: String, title: String)
@@ -162,6 +163,7 @@ func _show_detail() -> void:
 	var item: Dictionary = selection
 	var doc: Dictionary = item.document
 	var state: Dictionary = item.get("lifecycle",{})
+	if not scanning: biome_selected.emit(str(doc.theme))
 	var current: bool = not scanning and _summary_is_current()
 	var caption: String = lifecycle.caption_for_presentation(state) if lifecycle != null else str(state.get("caption","Saved on this device"))
 	var no_slots: bool = lifecycle != null and lifecycle.no_publishing_slots()

@@ -18,6 +18,7 @@ var _kind: String
 var _biome: String
 var _color: String
 var _tight_fit: bool
+var _checked_shelf: bool
 
 static func trim_cache() -> void:
 	_images.clear(); _sizes.clear(); cache_bytes = 0
@@ -36,6 +37,14 @@ func _process(_delta: float) -> void:
 		var texture: Texture2D = _images[_cache_key]; _images.erase(_cache_key); _images[_cache_key] = texture
 		_display_baked(texture)
 		return
+	if not _checked_shelf:
+		_checked_shelf = true
+		var path := shelf_path(_kind,_biome,RenderingServer.get_current_rendering_method())
+		if ResourceLoader.exists(path):
+			var prepared := load(path) as Texture2D
+			if prepared != null and prepared.get_meta("preview_key","") == _cache_key:
+				_display_baked(prepared)
+				return
 	if _active != null and _active.get_ref() != null: return
 	_active = weakref(self)
 	_viewport = _render_preview(self,_kind,_biome,_color)
@@ -70,6 +79,7 @@ static func _preview_bounds(pixels: Image) -> Rect2i:
 
 func _display_baked(texture: Texture2D) -> void:
 	_image.texture = texture
+	if texture != null: set_process(false)
 	if not _tight_fit or texture == null: return
 	if not texture.has_meta("object_preview_bounds"):
 		var pixels: Image = texture.get_image()
@@ -119,6 +129,9 @@ static func default_kind(theme: String) -> String:
 
 static func default_path(theme: String, method: String) -> String:
 	return "res://editor/default_thumbnails/"+method+"-"+theme+".res"
+
+static func shelf_path(kind: String, theme: String, method: String) -> String:
+	return "res://editor/shelf_thumbnails/%s-%s/object-%s.res" % [method,TrackTheme.normalized(theme),kind]
 
 static func preview_key(kind: String, biome: String, color: String = "") -> String:
 	return kind+"/"+TrackTheme.normalized(biome)+"/"+preload("res://track/track_visual_identity.gd").VERSION+"/"+CreatorPropVisual.VERSION+"/"+PREVIEW_VERSION+"/"+(color if kind == "container" else "")+("/"+JumpProfiles.VERSION if kind == "jump" or CreatorCatalog.JUMP_ASSETS.has(kind) else "")

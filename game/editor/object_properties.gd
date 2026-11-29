@@ -1,5 +1,7 @@
 extends HBoxContainer
 ## Road-style, nonmodal object controls. The map stays available while editing.
+const PLACEMENT_MODES := [["single","Single"],["line","Line"],["curve","Curve"],["road edge","Road edge"]]
+
 signal edited(property: String, value: Variant)
 signal editing_changed(property: String)
 signal fit_requested
@@ -11,6 +13,7 @@ var state: Dictionary = {}
 var selected: bool = false
 var editing: String = ""
 var field: SpinBox
+var delete_hit_allowed: Callable
 var _revision: int = 0
 var _slider_dragging: bool = false
 
@@ -30,6 +33,7 @@ func show_state(values: Dictionary, is_selected: bool, property: String) -> void
 		remove_child(child)
 		child.queue_free()
 	alignment = BoxContainer.ALIGNMENT_BEGIN
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_theme_constant_override("separation",6)
 	if not selected and state.get("mode","objects") == "objects": return
 	if editing == "actions": _actions()
@@ -57,9 +61,19 @@ func _edit(property: String, value: Variant) -> void:
 	edited.emit(property,value)
 
 func _overview() -> void:
+	if selected:
+		if state.has_props:
+			_properties()
+			if state.kind == "container" and not state.multiple: _add_colour(self,true)
+		var remove: EditorButton = _action("","object_delete",command_requested.emit.bind("delete"),"RemoveObject")
+		remove.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
+		if state.has_props and not state.multiple: remove.hit_filter = delete_hit_allowed
+		remove.tooltip_text = GameText.message("Delete selection" if state.multiple else "Delete")
+		remove.accessibility_name = remove.tooltip_text
+		return
 	var kind: String = str(state.kind)
 	var family: Array = CreatorCatalog.family(str(state.get("display_kind",kind)))
-	if not selected and not family.is_empty() and family[3].size() > 1:
+	if not family.is_empty() and family[3].size() > 1:
 		var variant := OptionButton.new()
 		variant.name = "ObjectVariant"
 		variant.custom_minimum_size = Vector2(110,52)
@@ -72,31 +86,31 @@ func _overview() -> void:
 			if revision == _revision: _edit("kind",family[3][index]))
 		add_child(variant)
 	_properties()
-	if not selected and kind in CreatorCatalog.LINES:
-		var placement := OptionButton.new()
-		placement.name = "ObjectPlacement"
-		placement.custom_minimum_size = Vector2(108,52)
-		placement.tooltip_text = GameText.message("Place")
-		EditorStyle.dock_button(placement)
-		EditorStyle.popup(placement.get_popup())
-		for pair: Array in [["single","Single","place_single"],["line","Line","place_line"],["curve","Curve","place_curve"],["road edge","Road edge","place_edge"]]:
-			placement.add_item(GameText.message(pair[1]))
-			if state.get("placement","single") == pair[0]: placement.select(placement.item_count-1)
-		var revision: int = _revision
-		placement.item_selected.connect(func(index: int) -> void:
-			if revision == _revision: _edit("placement",["single","line","curve","road edge"][index]))
-		add_child(placement)
-	if selected or kind == "container":
+	if kind in ["fence","wire_fence"]: _fence_modes()
+	elif kind in CreatorCatalog.LINES: _placement_selector()
+	if kind == "container":
 		var more: Button = _action("","more",editing_changed.emit.bind("actions"),"ObjectOptions")
 		more.tooltip_text = GameText.message("More")
 		more.accessibility_name = more.tooltip_text
 
 func _properties() -> void:
 	var kind: String = str(state.kind)
-	var width: bool = kind == "speed_bump"
-	var sizes: bool = not bool(state.get("multiple",false)) and (width or kind not in (["tyre_wall","tyre_stack"] if selected else CreatorCatalog.LINES))
-	var rotates: bool = selected or state.get("placement","single") == "single"
-	if not sizes and not rotates: return
+	var group_size: bool = bool(state.get("group_size",false))
+	var width: bool = kind == "speed_bump" and not group_size
+	var sizes: bool = group_size or width or kind not in (["tyre_wall","tyre_stack"] if selected else CreatorCatalog.LINES)
+	var manual_rotation: bool = selected or state.get("placement","single") == "single"
+	var show_rotation: bool = manual_rotation or kind in ["fence","wire_fence"]
+	if not sizes and not show_rotation: return
+	var tabs: HBoxContainer = _tool_group()
+	if sizes or selected:
+		var size_tool: Button = _property("Width" if width else "Size","object_width" if width else "object_resize","span" if width else "scale","ObjectWidth" if width else "ObjectSizeControl",tabs)
+		size_tool.disabled = not sizes
+	if show_rotation:
+		var rotation_tool: Button = _property("Rotate","object_rotate","rotation","ObjectOrientation",tabs)
+		rotation_tool.disabled = not manual_rotation
+		if not manual_rotation: rotation_tool.tooltip_text = GameText.message("Orientation follows the run automatically.")
+
+func _tool_group() -> HBoxContainer:
 	var well := PanelContainer.new()
 	var surface := StyleBoxFlat.new()
 	surface.bg_color = EditorStyle.DOCK_TILE
@@ -106,15 +120,43 @@ func _properties() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation",0)
 	well.add_child(tabs)
-	if sizes:
-		_property("Width" if width else "Size","span" if width else "scale","ObjectWidth" if width else "ObjectSizeControl",tabs)
-	if rotates: _property("Rotate","rotation","ObjectOrientation",tabs)
+	return tabs
 
-func _property(caption: String, property: String, node_name: String, tabs: HBoxContainer) -> void:
+func _property(caption: String, glyph: String, property: String, node_name: String, tabs: HBoxContainer) -> Button:
 	var action: Callable = _finish if editing == property else editing_changed.emit.bind(property)
-	var button: Button = _action(caption,"",action,node_name,editing == property,tabs)
+	var button: Button = _action("",glyph,action,node_name,editing == property,tabs)
 	button.tooltip_text = GameText.message(caption)
 	button.accessibility_name = button.tooltip_text
+	return button
+
+func _fence_modes() -> void:
+	var modes: HBoxContainer = _tool_group()
+	modes.name = "ObjectPlacement"
+	var group := ButtonGroup.new()
+	for mode: Array in PLACEMENT_MODES:
+		var value: String = mode[0]
+		var key: String = "edge" if value == "road edge" else value
+		var chosen: bool = state.get("placement","single") == value
+		var button: Button = _action("","fence_placement_"+key,_edit.bind("placement",value),"Placement_"+key,chosen,modes)
+		button.toggle_mode = true
+		button.button_group = group
+		button.tooltip_text = GameText.message(mode[1])
+		button.accessibility_name = button.tooltip_text
+
+func _placement_selector() -> void:
+	var placement := OptionButton.new()
+	placement.name = "ObjectPlacement"
+	placement.custom_minimum_size = Vector2(108,52)
+	placement.tooltip_text = GameText.message("Place")
+	EditorStyle.dock_button(placement)
+	EditorStyle.popup(placement.get_popup())
+	for mode: Array in PLACEMENT_MODES:
+		placement.add_item(GameText.message(mode[1]))
+		if state.get("placement","single") == mode[0]: placement.select(placement.item_count-1)
+	var revision: int = _revision
+	placement.item_selected.connect(func(index: int) -> void:
+		if revision == _revision: _edit("placement",PLACEMENT_MODES[index][0]))
+	add_child(placement)
 
 func _actions() -> void:
 	var grid := GridContainer.new()
@@ -131,16 +173,15 @@ func _actions() -> void:
 		if state.get("can_cycle",false): _action("Next object","",command_requested.emit.bind("next"),"NextObject",false,grid)
 		if state.kind == "speed_bump" and not multiple:
 			_action("Fit road","",fit_requested.emit,"FitRoadWidth",false,grid)
-	if state.kind == "container" and not multiple:
-		var revision: int = _revision
-		grid.add_child(ContainerColorButton.make(str(state.get("color",ContainerPaint.DEFAULT)),func(value: String) -> void:
-			if revision == _revision: _edit("color",value)))
-	if selected:
-		var remove: EditorButton = _action("Delete","",command_requested.emit.bind("delete"),"RemoveObject",false,grid)
-		remove.modulate = Color("f1b6b0")
+	if not selected and state.kind == "container": _add_colour(grid,false)
 	for child: Control in grid.get_children(): child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var close: Button = _close()
 	close.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+
+func _add_colour(parent: Control, icon_only: bool) -> void:
+	var revision: int = _revision
+	parent.add_child(ContainerColorButton.make(str(state.get("color",ContainerPaint.DEFAULT)),func(value: String) -> void:
+		if revision == _revision: _edit("color",value),icon_only))
 
 func _close() -> Button:
 	var close: Button = _action("","close",_finish,"ObjectControlsBack")
@@ -155,6 +196,10 @@ func _adjustment() -> void:
 	var title: String = GameText.message("Rotate" if rotating else "Size" if scaling else "Width")
 	var minimum: float = 0.0 if rotating else 0.5 if scaling else SpeedBumpEdit.MIN_SPAN
 	var maximum: float = 360.0 if rotating else (1.5 if state.kind in CreatorCatalog.DECORATIVE else 3.0) if scaling else SpeedBumpEdit.MAX_SPAN
+	if scaling and state.kind == "speed_bump" and state.get("group_size",false):
+		var width: float = CreatorObjects.dimensions("speed_bump").y
+		minimum = SpeedBumpEdit.MIN_SPAN/width
+		maximum = SpeedBumpEdit.MAX_SPAN/width
 	var value: float = float(state.get(property,1.0))
 	var revision: int = _revision
 	_properties()

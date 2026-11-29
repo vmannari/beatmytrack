@@ -166,6 +166,17 @@ func run_choose_biome(app: Node, parent: VBoxContainer = null, preview: bool = f
 	create.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	create.add_theme_font_size_override("font_size",26)
 	summary_row.add_child(create)
+	if not preview: prepare_editor_entry(app,selected_biome)
+
+func prepare_editor_entry(app: Node, biome: String) -> void:
+	if app.screen not in ["drafts","biome"] or app.editor_memory.pressure_requested or not app.editor_state.last_scene.is_empty(): return
+	preload("res://editor/entry_textures.gd").start(app.editor_state,biome,app)
+	if app.startup_complete and app._publishing_slots_foreground and DisplayServer.get_name() != "headless" and app.editor_state.entry_script == null and not app._feature_resources.has("res://core/features/editor.gd"):
+		var reader := preload("res://editor/entry_script.gd").new()
+		reader.draft = app.screen == "drafts"
+		reader.completed.connect(app._wake_optional_work,CONNECT_DEFERRED | CONNECT_ONE_SHOT)
+		app.editor_state.entry_script = reader
+		app.add_child(reader)
 
 func run_size_creation_biome_description(app: Node, description: Label) -> void:
 	if description.size.x <= 0: return
@@ -191,6 +202,7 @@ func run_size_creation_biome_description(app: Node, description: Label) -> void:
 func run_preview_creation_biome(app: Node, biome: String) -> void:
 	if app.screen != "biome" or biome not in TrackDocument.THEMES: return
 	app.document.theme = biome
+	prepare_editor_entry(app,biome)
 	app._update_creation_biome(app.content,biome)
 
 func run_update_creation_biome(app: Node, parent: VBoxContainer, biome: String) -> void:
@@ -247,6 +259,7 @@ func run_drafts(app: Node) -> void:
 	app.editor_return_draft_view = {}
 	browser.connect("fork_requested",app._fork_track_draft)
 	browser.connect("edit_requested",app._load_saved_document)
+	browser.connect("biome_selected",func(biome: String) -> void: prepare_editor_entry(app,biome))
 	browser.connect("test_requested",app._test_saved_draft)
 	browser.connect("publish_requested",app._publish_saved_draft)
 	browser.connect("store_requested",app._navigate_menu_page.bind("store"))

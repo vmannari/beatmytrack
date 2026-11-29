@@ -489,6 +489,7 @@ var _publishing_slots_foreground: bool = true
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_OS_MEMORY_WARNING:
+		editor_state.trim_entry()
 		_release_cached_race_modes(_race_mode_bodies)
 		if not _suspended_menu.is_empty(): _release_cached_race_modes(_suspended_menu.race_modes)
 		if ResourceLoader.has_cached("res://vehicle/effect_render_preparation.gd"): load("res://vehicle/effect_render_preparation.gd").trim_cache(self)
@@ -513,6 +514,7 @@ func _notification(what: int) -> void:
 		if appearance_sync != null and _background_work_allowed() and screen == "garage": appearance_sync.refresh_if_stale()
 
 func _background_work_allowed() -> bool:
+	if editor_state.entry_script != null and not editor_state.entry_script.done: return false
 	if cloud_starting or is_instance_valid(race_loading) or is_instance_valid(_feature_loading): return false
 	if not is_instance_valid(game): return true
 	var session: RefCounted = game.get("track_session")
@@ -542,7 +544,9 @@ func _refresh_creation_slots(force: bool = false) -> void:
 	lifecycle.refresh_publishing_slots(true)
 
 func _exit_tree() -> void:
+	editor_state.release_entry_reads()
 	_editor_exiting = true
+	editor_state.drop_last_scene()
 	_cancel_selected_preparation()
 	_flush_editor_writes()
 	if is_instance_valid(_challenge_return_ui): _challenge_return_ui.queue_free()
@@ -552,6 +556,13 @@ func _finish_preview_thread() -> void:
 	editor_state.finish_preview()
 
 func _process(delta: float) -> void:
+	if _editor_module == null and editor_state.preview_thread != null and not editor_state.preview_thread.is_alive() and editor_state.preview_cancel != null and editor_state.preview_cancel.cancelled():
+		editor_state.finish_preview()
+	if editor_state.entry_script != null and screen not in ["create","biome","drafts"] and not editor_state.entry_script.cancelled():
+		editor_state.trim_entry()
+	if editor_state.entry_script != null and editor_state.entry_script.done and (editor_state.entry_script.cancelled() or _editor_module != null) and not is_instance_valid(_feature_loading):
+		editor_state.entry_script.queue_free()
+		editor_state.entry_script = null
 	if menu_page_motion != null and delta > 0.0:
 		# A late frame must not advance across most of the viewport in one draw.
 		menu_page_motion.set_speed_scale(minf(1.0, (1.0 / 30.0) / delta))
@@ -565,6 +576,7 @@ func _process(delta: float) -> void:
 		if editor_memory.pressure_requested: editor_memory.tick(self)
 		_editor_module.run_poll_editor_frame()
 		if is_instance_valid(canvas) and canvas.visual_preview != null and not canvas.preparing:
+			editor_state.release_entry_reads()
 			_close_feature_loading()
 		elif not editor_state.preview_busy() and is_instance_valid(canvas) and canvas.native_preview == null:
 			_editor_module.run_return_from_editor()
@@ -871,6 +883,9 @@ func _prepare_initial_menu() -> void:
 			await _garage_preloader.prepare_initial_studio()
 
 func _show_screen(next: String) -> void:
+	if next != "create": editor_state.release_entry_reads()
+	if next not in ["biome","drafts","create"]:
+		editor_state.trim_entry()
 	_garage_picture_navigation += 1
 	_cancel_unbuilt_menu_page()
 	_feature_entry_generation += 1
@@ -947,10 +962,12 @@ func _show_screen(next: String) -> void:
 	# A departing page does not need its preview. The single worker retires in
 	# _process; a newly opened document supersedes its output without joining.
 	if is_instance_valid(object_browser):
-		object_browser_state={"category":object_browser.category,"recent":object_browser.recent.duplicate(),"current":object_browser.current,"placement":object_browser.placement,"stamp_scale":object_browser.stamp_scale,"stamp_span":object_browser.stamp_span}
+		object_browser_state={"category":object_browser.category,"current":object_browser.current,"placement":object_browser.placement,"stamp_scale":object_browser.stamp_scale,"stamp_span":object_browser.stamp_span}
 	if is_instance_valid(canvas):
 		if canvas.document.get("id","") == document.get("id",""): _stash_pending_tool()
 		editor_view = load("res://editor/view_state.gd").capture(canvas,not editor_world._detail.enabled if is_instance_valid(editor_world) else false)
+		if next in ["biome","drafts"] and is_instance_valid(editor_world) and not editor_state.preview_busy():
+			editor_world.retain_current_scene(editor_state,library)
 	screen = next
 	if screen == "store": _telemetry_observe("store_opened",{},str(_navigation_generation))
 	canvas = null
@@ -1928,6 +1945,8 @@ func _activate_menu_page(generation: int) -> void:
 	var browser: Control = menu_body.find_child("TrackBrowser", true, false)
 	if browser != null and browser.page_preview:
 		browser.activate_page(selected_track)
+	if screen == "biome":
+		_feature_resource("res://core/features/creator.gd").prepare_editor_entry(self,str(content.get_meta("biome_theme","pine")))
 	if screen == "rivalry" and not cloud_starting and not is_instance_valid(race_loading) and not rivalry.model.sample and online.client.signed_in(): rivalry.refresh(false)
 	if screen == "rivalry": _maybe_rivalry_summary.call_deferred()
 	if screen == "challenges" and challenge_browsing: challenges.refresh()
@@ -2022,6 +2041,7 @@ func _select_player_storage() -> void:
 	profiles.select(online.client.base_url(),identity,online.player_name() if not identity.is_empty() else "Guest",document,binding)
 
 func _profile_changing() -> void:
+	editor_state.trim_entry()
 	_cancel_unbuilt_menu_page()
 	_release_cached_race_modes(_race_mode_bodies)
 	_flush_editor_writes()
@@ -3422,7 +3442,12 @@ var _editor_module: Node
 func _feature_resource(path: String) -> Object:
 	if not _feature_resources.has(path):
 		var began: int = Time.get_ticks_usec()
-		_install_feature_resource(path,load(path))
+		var script: Resource
+		if path == "res://core/features/editor.gd" and editor_state.entry_script != null and editor_state.entry_script.done:
+			script = editor_state.entry_script.result
+			editor_state.entry_script.queue_free()
+			editor_state.entry_script = null
+		_install_feature_resource(path,script if script != null else load(path))
 		feature_load_ms[path] = (Time.get_ticks_usec()-began)/1000.0
 	return _feature_resources.get(path)
 
@@ -3563,27 +3588,43 @@ var _feature_focus_behavior: int = Control.FOCUS_BEHAVIOR_INHERITED
 func _await_feature_resource(path: String,current: Callable, prepare_editor: bool = false, draft_id: String = "") -> Object:
 	if not current.call(): return null
 	if _feature_resources.has(path): return _feature_resources[path]
-	# Heavy GDScript graphs remain serialized on the main thread. The pinned
-	# engine leaks static objects under threaded initialization; a concurrent
-	# foreground dependency load can also deadlock. Draw feedback first, then
-	# yield between the native policy and requested feature resource stages.
+	# Keep installation on the scene thread and draw before any synchronous
+	# fallback. A creator-page read may already own shared script dependencies.
 	var paths: Array[String] = []
 	if path in ["res://core/features/editor.gd","res://core/features/race.gd","res://core/features/garage.gd"] and editor_memory._policy == null:
 		paths.append("res://editor/editor_memory.gd")
 	paths.append(path)
 	_feature_load_pending += 1
 	var resource: Object
+	var source: Dictionary
+	var preview_started := false
 	for requested: String in paths:
 		await _present_race_loading()
-		if not current.call():
-			_feature_load_pending -= 1
-			return null
-		if (prepare_editor or not draft_id.is_empty()) and requested == "res://core/features/editor.gd":
-			var source: Dictionary = document
+		if current.call() and requested == paths[0] and path == "res://core/features/editor.gd" and (prepare_editor or not draft_id.is_empty()):
+			source = document
 			if not draft_id.is_empty():
 				source = library.load_wip(draft_id.trim_prefix("wip:")) if draft_id.begins_with("wip:") else library.load_document(draft_id)
 				if not source.is_empty() and library.is_published(str(source.id)): source = {}
-			if not source.is_empty(): load("res://editor/preview_compiler.gd").start_entry(editor_state,source,library.owner_name,self)
+			if not source.is_empty(): load("res://editor/entry_textures.gd").start(editor_state,str(source.theme),self)
+		# A dedicated thread parses the creator's script graph without installing
+		# controls. Keep presenting the cover until its dependencies are available.
+		while current.call() and editor_state.entry_script != null and not editor_state.entry_script.done:
+			var stage: Node = editor_state.entry_script
+			stage.opening = true
+			if not preview_started and not source.is_empty() and stage.compiler != null:
+				var roads_ready: bool = source.get("pieces",[]).is_empty() or stage.road_geometry != null
+				if roads_ready and not (source.theme == "desert" and editor_state.view.get("detailed_scenery",false)):
+					stage.compiler.start_entry(editor_state,source,library.owner_name,self)
+					preview_started = true
+			await get_tree().process_frame
+		if not current.call():
+			if editor_state.entry_script != null: editor_state.entry_script.opening = false
+			if preview_started and editor_state.preview_cancel != null and editor_state.preview_document.get("id") == source.get("id"):
+				editor_state.preview_cancel.cancel()
+			_feature_load_pending -= 1
+			return null
+		if requested == "res://core/features/editor.gd" and not source.is_empty() and not preview_started:
+			load("res://editor/preview_compiler.gd").start_entry(editor_state,source,library.owner_name,self)
 		resource = _feature_resource(requested)
 		if resource == null: break
 	_feature_load_pending -= 1

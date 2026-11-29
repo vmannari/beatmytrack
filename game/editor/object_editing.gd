@@ -52,3 +52,22 @@ static func resized(object: Dictionary, property: String, value: float) -> Dicti
 		return SpeedBumpEdit.serialize_ready(changed)
 	changed.scale = clampf(value,0.5,1.5 if object.kind in CreatorCatalog.DECORATIVE else 3.0)
 	return changed
+
+static func size_factor(object: Dictionary) -> float:
+	if object.kind == "speed_bump": return CreatorObjects.size_of(object).y/CreatorObjects.dimensions("speed_bump").y
+	return float(object.get("scale",1.0))
+
+static func scaled(objects: Array, indices: Array[int], factor: float) -> Array:
+	var result: Array = objects.duplicate()
+	if is_equal_approx(factor,1.0): return result
+	for index: int in indices:
+		var object: Dictionary = objects[index]
+		if object.kind == "speed_bump":
+			result[index] = resized(object,"span",CreatorObjects.size_of(object).y*factor)
+			continue
+		var scale: float = size_factor(object)
+		var changed: Dictionary = resized(object,"scale",scale*factor)
+		if object.has("length"):
+			changed.length = clampf(float(object.length)*float(changed.scale)/scale,ObjectRuns.MIN_LENGTH,ObjectRuns.MAX_LENGTH)
+		result[index] = changed
+	return result

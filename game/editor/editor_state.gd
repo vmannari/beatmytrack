@@ -82,6 +82,34 @@ var publication_dialog: AcceptDialog = null
 var publication_active: bool = false
 
 var exiting: bool = false
+var last_scene: Dictionary = {}
+var entry_reads: Node
+var entry_script: Node
+var entry_theme: String
+
+func release_entry_reads() -> void:
+	if is_instance_valid(entry_reads): entry_reads.cancel()
+	entry_reads = null
+	entry_theme = ""
+
+func trim_entry() -> void:
+	drop_last_scene()
+	release_entry_reads()
+	if is_instance_valid(entry_script): entry_script.cancel()
+
+func drop_last_scene() -> void:
+	if not last_scene.is_empty():
+		last_scene.visual.free()
+		last_scene = {}
+
+func take_last_scene(storage: TrackLibrary) -> Dictionary:
+	if last_scene.is_empty(): return {}
+	if last_scene.storage != storage or last_scene.document != document:
+		drop_last_scene()
+		return {}
+	var scene := last_scene
+	last_scene = {}
+	return scene
 
 func preview_busy() -> bool:
 	return preview_thread != null or road_preview_due_ms != 0

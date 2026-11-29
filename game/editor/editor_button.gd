@@ -4,6 +4,7 @@ extends Button
 
 const ILLUSTRATIONS: Dictionary = {
 	"straight": preload("res://assets/editor/straight.png"),
+	"taper": preload("res://assets/editor/taper.png"),
 	"road": preload("res://assets/editor/straight.png"),
 	"curve": preload("res://assets/editor/curve.png"),
 	"s_bend": preload("res://assets/editor/s_bend.png"),
@@ -13,14 +14,15 @@ const ILLUSTRATIONS: Dictionary = {
 	"surfaces": preload("res://assets/editor/surfaces.png"),
 }
 
-const MATERIAL_PREVIEW = preload("res://editor/surface_thumbnail.gd")
 const ROAD_ACTION_ART = preload("res://assets/editor/road_tool_icons.png")
 const ROAD_ACTIONS := ["road_asphalt","road_gravel","snap","flip","road_extend","road_connect","road_layers","trash"]
+const ToolGlyphs = preload("res://editor/editor_tool_glyphs.gd")
 const CYAN := Color("16c2cf")
 var glyph: String = ""
 var caption: String = ""
 var horizontal: bool = false
 var compact: bool = false
+var hit_filter: Callable
 var surface_tint := Color.TRANSPARENT # Retained for existing callers; production previews supply their own pigment.
 var surface_biome: String = "pine"
 var surface_index: int = -1
@@ -56,6 +58,9 @@ static func make(label: String, icon: String, action: Callable, chosen: bool = f
 func _ready() -> void:
 	_ensure_caption()
 	_ensure_material_preview.call_deferred()
+
+func _has_point(point: Vector2) -> bool:
+	return Rect2(Vector2.ZERO,size).has_point(point) and (not hit_filter.is_valid() or hit_filter.call(get_global_transform()*point))
 
 func _ensure_caption() -> void:
 	if not is_inside_tree() or is_queued_for_deletion(): return
@@ -150,21 +155,18 @@ func _draw() -> void:
 		draw_polyline(outline,ink,2,true)
 		draw_polyline(PackedVector2Array([center+Vector2(-13,-7),center,center+Vector2(13,-7)]),ink,2,true)
 		draw_line(center,center+Vector2(0,15),ink,2,true)
-	elif glyph == "size":
-		draw_rect(Rect2(center-Vector2(11,8),Vector2(22,16)),ink,false,2)
-		draw_polyline(PackedVector2Array([center+Vector2(-17,0),center+Vector2(-17,-14),center+Vector2(0,-14)]),ink,2,true)
-		draw_polyline(PackedVector2Array([center+Vector2(0,14),center+Vector2(17,14),center+Vector2(17,0)]),ink,2,true)
-	elif glyph.begins_with("place_"):
-		if glyph == "place_single":
-			draw_rect(Rect2(center-Vector2(7,6),Vector2(14,12)),ink,false,2)
+	elif glyph in ["object_resize","object_width","object_rotate"]:
+		draw_style_box(MenuStyle.box(Color(ToolGlyphs.OBJECT_ADJUST_FILL,ink.a),6),Rect2(center-Vector2(17,17),Vector2(34,34)))
+		var mark := Color(ToolGlyphs.INK,ink.a)
+		if glyph == "object_rotate": ToolGlyphs.draw_turn(self,center,mark)
 		else:
-			var points := PackedVector2Array()
-			for index: int in range(5): points.append(center+Vector2(-22+index*11,8*sin(float(index)*PI/4) if glyph in ["place_curve","place_edge"] else 0.0))
-			if glyph == "place_edge":
-				draw_polyline(points,Color("596f78"),12,true)
-				for index: int in range(points.size()): points[index].y -= 12
-			draw_polyline(points,ink,2,true)
-			for point: Vector2 in points: draw_circle(point,3,ink)
+			var axis: Vector2 = Vector2.RIGHT if glyph == "object_width" else Vector2(1,-1).normalized()
+			ToolGlyphs.draw_extent(self,center,axis,12.0,mark,4.5,2.8)
+	elif glyph == "object_delete":
+		draw_style_box(MenuStyle.box(ToolGlyphs.DELETE_FILL,6),Rect2(center-Vector2(17,17),Vector2(34,34)))
+		ToolGlyphs.draw_delete(self,center)
+	elif glyph.begins_with("fence_placement_"):
+		_draw_fence_placement(center,ink)
 	elif ILLUSTRATIONS.has(glyph):
 		var illustration: Texture2D = ILLUSTRATIONS[glyph]
 		var bounds := Vector2(36,36) if horizontal else Vector2(size.x-8,48)
@@ -172,12 +174,6 @@ func _draw() -> void:
 		var image_size: Vector2 = illustration.get_size()
 		var fitted_size: Vector2 = image_size * minf(bounds.x/image_size.x,bounds.y/image_size.y)
 		draw_texture_rect(illustration,Rect2(center-fitted_size*0.5,fitted_size),false,Color(1,1,1,0.35 if disabled else 1.0))
-	elif glyph == "delete_object":
-		draw_line(center+Vector2(-11,-8),center+Vector2(11,-8),ink,2,true)
-		draw_polyline(PackedVector2Array([center+Vector2(-4,-8),center+Vector2(-4,-12),center+Vector2(4,-12),center+Vector2(4,-8)]),ink,2,true)
-		draw_polyline(PackedVector2Array([center+Vector2(-8,-7),center+Vector2(-7,12),center+Vector2(7,12),center+Vector2(8,-7)]),ink,2,true)
-		for offset: int in [-3,3]:
-			draw_line(center+Vector2(offset,-3),center+Vector2(offset,7),ink,1.5,true)
 	elif glyph in ["copy","multi_select","cycle_objects"]:
 		if glyph == "cycle_objects":
 			for offset: Vector2 in [Vector2(-5,-5),Vector2(5,5)]: draw_rect(Rect2(center+offset-Vector2(10,8),Vector2(20,16)),ink,false,2)
@@ -196,10 +192,6 @@ func _draw() -> void:
 			curve.append(center+Vector2(lerpf(-20,20,t),-sin(t*TAU)*10))
 		draw_polyline(curve,ink,2.5,true)
 		for i: int in [0,6,12,18,24]: draw_circle(curve[i],3,CYAN)
-	elif glyph == "taper":
-		var road := PackedVector2Array([center+Vector2(-18,-15),center+Vector2(18,-7),center+Vector2(18,7),center+Vector2(-18,15)])
-		draw_colored_polygon(road,Color("59656a"))
-		draw_polyline(road+PackedVector2Array([road[0]]),ink,2,true)
 	elif glyph == "paint_line":
 		draw_line(center+Vector2(-14,13),center+Vector2(14,-13),ink,3.5,true)
 	elif glyph == "paint_area":
@@ -267,9 +259,34 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font,center+Vector2(-ThemeDB.fallback_font.get_string_size(symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x*0.5,10),symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,28,ink)
 	draw_set_transform(Vector2.ZERO)
 
+func _draw_fence_placement(center: Vector2, ink: Color) -> void:
+	var posts := PackedVector2Array([Vector2(-14,0),Vector2(-5,0),Vector2(5,0),Vector2(14,0)])
+	var path := PackedVector2Array()
+	match glyph:
+		"fence_placement_single": posts = PackedVector2Array([Vector2(-7,0),Vector2(7,0)])
+		"fence_placement_curve":
+			posts.clear()
+			for sample: int in range(13):
+				var fraction: float = float(sample)/12.0
+				var point := Vector2(lerpf(-14,14,fraction),6-12*sin(fraction*PI*0.86))
+				path.append(point)
+				if sample%4 == 0: posts.append(point)
+		"fence_placement_edge":
+			draw_line(center+Vector2(-15,7),center+Vector2(15,7),Color("526977"),9.0,true)
+			for x: int in [-12,-1,10]:
+				draw_line(center+Vector2(x,7),center+Vector2(x+4,7),Color("b3c4cd"),1.4,true)
+			for index: int in range(posts.size()): posts[index].y -= 6
+	if path.is_empty(): path = posts
+	for lift: float in [-3.0,1.0]:
+		var rail := PackedVector2Array()
+		for point: Vector2 in path: rail.append(center+point+Vector2(0,lift))
+		draw_polyline(rail,ink,1.7,true)
+	for point: Vector2 in posts:
+		draw_line(center+point+Vector2(0,-6),center+point+Vector2(0,5),ink,2.4,true)
+
 func _ensure_material_preview() -> void:
 	if not glyph.begins_with("terrain_") or has_node("SurfaceTexturePreview") or not is_inside_tree(): return
-	var preview := MATERIAL_PREVIEW.new()
+	var preview: TextureRect = load("res://editor/surface_thumbnail.gd").new()
 	preview.surface = surface_index if surface_index >= 0 else {"terrain_road":0,"terrain_grass":1,"terrain_dirt":2,"terrain_snow":1,"terrain_water":3,"terrain_puddle":8}.get(glyph,1)
 	preview.biome = surface_biome
 	preview.source_world = surface_world

@@ -30,31 +30,32 @@ static func start_entry(state: RefCounted, document: Dictionary, owner_name: Str
 		if cached.document == source: return
 	# Prime the CPU construction graph on the main thread before loading the
 	# editor controls. The worker owns its immutable document and numeric arrays.
-	var roads: Script = load("res://editor/road_preparation.gd")
-	roads.prepare_worker(null,true)
 	state.preview_document = source
 	state.preview_cancel = preload("res://editor/work_job.gd").new()
 	state.preview_thread = Thread.new()
 	var channel := EntryRoads.new()
 	var job: RefCounted
 	if not source.get("pieces",[]).is_empty():
+		var roads: Script = load("res://editor/road_preparation.gd")
+		roads.prepare_worker(null,true)
 		job = preload("res://editor/work_job.gd").start_owned(channel.build.bind(roads.editor_worker()),owner)
-	var error: Error = state.preview_thread.start(_entry.bind(state,source,state.preview_cancel.cancelled,channel,job))
+	var detailed_desert: bool = source.get("theme") == "desert" and state.view.get("detailed_scenery",false)
+	var error: Error = state.preview_thread.start(_entry.bind(state,source,state.preview_cancel.cancelled,channel,job,detailed_desert))
 	if error != OK:
 		channel.publish(null)
 		state.preview_thread = null
 		state.preview_document = {}
-	elif source.get("theme") == "desert":
+	elif detailed_desert:
 		# Initialize the renderer graph on its owner thread alongside compilation.
 		channel.cover_builder = load("res://track/native_track_visual.gd")
 		channel.cover_ready.post()
 
-static func _entry(state: RefCounted, source: Dictionary, cancelled: Callable, channel: EntryRoads, job: RefCounted) -> NativeTrack:
+static func _entry(state: RefCounted, source: Dictionary, cancelled: Callable, channel: EntryRoads, job: RefCounted, detailed_desert: bool) -> NativeTrack:
 	var track: NativeTrack = compile(state,source,cancelled)
 	if job != null and job.start_error == OK:
 		if track != null and not cancelled.call(): track.editor_entry_road_job = job
 		channel.publish(track)
-	if track != null and source.get("theme") == "desert" and not cancelled.call():
+	if track != null and detailed_desert and not cancelled.call():
 		channel.cover_ready.wait()
 		var cover: Dictionary = channel.cover_builder.prepare_entry_cover(track,cancelled)
 		track.editor_cover_packet = cover

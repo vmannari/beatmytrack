@@ -168,7 +168,8 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 		if preview_cache.get("measure_append",false):
 			preview_cache["append_metrics"] = {"rebuilt_sections":changed_sections.size(),"raster_sections":local.get("sections",sections).size(),"raster_cells":local.dirty.get_area() if not local.is_empty() else cells.size(),"grid_cells":cells.size(),"local":not local.is_empty()}
 	var scenery_cells: PackedInt32Array = cells.duplicate()
-	_stamp_objects(document,cells,grid,extent,cell_size,false)
+	var puddle_substrate: Dictionary = {}
+	_stamp_objects(document,cells,grid,extent,cell_size,false,puddle_substrate)
 	var deck := PackedInt32Array()
 	if base != null: deck = base.deck_cells.duplicate()
 	else:
@@ -222,6 +223,7 @@ static func compile(document: Dictionary, preview_cache: Dictionary = {}, cancel
 	if _cancelled(cancelled): return null
 	var compiled: NativeTrack = NativeTrack.from_data(data,document_hash(document,str(data.provenance.base_hash)),cells,deck,paint_exclusion,cancelled)
 	if _cancelled(cancelled): return null
+	if compiled != null: compiled.puddle_substrate = puddle_substrate
 	if compiled != null and not topology.is_empty():
 		compiled.set_meta("compiler_road_topology",{"pieces":document.pieces.duplicate(true),"data":topology})
 	if preview_cache.get("enabled",false):
@@ -267,7 +269,7 @@ static func _stamp_perimeter(cells: PackedInt32Array, grid: Vector2i) -> void:
 		for x: int in range(right,grid.x): cells[y*grid.x+x] = 4
 
 
-static func _stamp_objects(document: Dictionary, cells: PackedInt32Array, grid: Vector2i, extent: Vector2, cell_size: float, terrain: bool) -> void:
+static func _stamp_objects(document: Dictionary, cells: PackedInt32Array, grid: Vector2i, extent: Vector2, cell_size: float, terrain: bool, puddle_substrate: Dictionary = {}) -> void:
 	for object: Dictionary in document.get("objects",[]):
 		if object.kind in ["tyre_stack","tyre_wall","oil","jump","speed_bump","gravel_trap"] or object.kind in CreatorCatalog.DECORATIVE or object.kind in CreatorCatalog.SOFT: continue # Runtime obstacles and drive-over props leave the underlying road intact.
 		if (object.kind in ["dirt","water"]) != terrain: continue
@@ -276,7 +278,11 @@ static func _stamp_objects(document: Dictionary, cells: PackedInt32Array, grid: 
 		for y: int in range(maxi(0,floori((extent.y-center.y-reach)/cell_size)),mini(grid.y,ceili((extent.y-center.y+reach)/cell_size))):
 			for x: int in range(maxi(0,floori((center.x-reach+extent.x)/cell_size)),mini(grid.x,ceili((center.x+reach+extent.x)/cell_size))):
 				var point := Vector2((x+0.5)*cell_size-extent.x,extent.y-(y+0.5)*cell_size)
-				if CreatorObjects.solid_contains(object,point): cells[y*grid.x+x] = CreatorObjects.surface(object.kind)
+				if CreatorObjects.solid_contains(object,point):
+					var index := y*grid.x+x
+					if object.kind == "puddle" and cells[index] != 6:
+						puddle_substrate[index] = cells[index]
+					cells[index] = CreatorObjects.surface(object.kind)
 
 
 static func _paint(strokes: Array, cells: PackedInt32Array, grid: Vector2i, extent: Vector2, cell_size: float, road_mask: PackedInt32Array, cancelled: Callable = Callable()) -> PackedByteArray:

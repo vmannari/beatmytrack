@@ -28,6 +28,7 @@ var preparation_metrics: Dictionary = {}
 var _initial_preparation_done: bool = false
 var _applied_theme: String = ""
 var race_lighting_preview: bool = false
+signal preview_lighting_changed
 var _prop_job: RefCounted
 var _prop_request: Dictionary = {}
 var _prop_generation: int = 0
@@ -37,9 +38,54 @@ var _object_adjustment_dirty: bool = false
 var _object_adjustment_rendering: bool = false
 var _detail = preload("res://editor/editor_detail.gd").new()
 
+# The planning view hides decorative ground cover. Build it on the first
+# detailed view, then maintain it normally through edits and history.
+class PlanningVisual extends NativeTrackVisual:
+	var prepare_cover: bool
+
+	func refresh_editor_objects(data: NativeTrack, refresh_cover: bool = true, sliced: bool = false) -> void:
+		await super.refresh_editor_objects(data,refresh_cover and prepare_cover,sliced)
+
 func trim_cache() -> void:
 	for entry: Dictionary in _visual_cache: entry.visual.queue_free()
 	_visual_cache.clear(); visual_cache_bytes = 0
+
+func retain_current_scene(state: RefCounted, storage: TrackLibrary) -> void:
+	state.drop_last_scene()
+	if _building or _object_adjustment_rendering or _object_adjustment_dirty or visual == null or track != _visual_track: return
+	if canvas.active_pointer != -99 or canvas.preparing or track.metadata.get("creator_document",{}) != state.document: return
+	var bytes: int = preload("res://editor/cache_bytes.gd").scene(visual)
+	bytes += var_to_bytes(preload("res://editor/prepared_track_cache.gd").fields(track)).size()
+	if bytes > VISUAL_CACHE_BUDGET: return
+	_object_generation += 1
+	world.remove_child(visual)
+	state.last_scene = {"visual":visual,"detail":_detail,"track":track,"bytes":bytes,"storage":storage,"document":state.document.duplicate(true)}
+	visual = null
+
+func restore_scene(scene: Dictionary) -> void:
+	var planning_detail: bool = _detail.enabled
+	_detail = scene.detail
+	_detail.enabled = planning_detail
+	visual = scene.visual
+	world.add_child(visual)
+	track = scene.track
+	_visual_track = track
+	_initial_preparation_done = true
+	preparation_metrics["restored_scene"] = true
+
+func present_restored_scene() -> void:
+	# The geometry is ready, but its new viewport and camera have not drawn yet.
+	# Keep cancellation and keyboard focus on the cover until that first draw.
+	canvas.preparing = true
+	preparing_materials = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var target := track
+	if DisplayServer.get_name() == "headless": await get_tree().process_frame
+	else: await RenderingServer.frame_post_draw
+	if not is_inside_tree() or target != track: return
+	preparing_materials = false
+	canvas.preparing = false
+	_mark_presented()
 
 func trim_prop_cache() -> void:
 	if visual == null: return
@@ -318,7 +364,9 @@ func _build_track() -> void:
 			break
 	if candidate == null:
 		trim_cache()
-		candidate = NativeTrackVisual.new()
+		var planning := PlanningVisual.new()
+		planning.prepare_cover = not _detail.enabled
+		candidate = planning
 		candidate.editor_preview = true
 		candidate.editor_entry_covered = not _initial_preparation_done
 		# Active road nodes already own their meshes. Do not duplicate that
@@ -361,14 +409,14 @@ func _build_track() -> void:
 				var draw_started: int = Time.get_ticks_usec()
 				materials_warmed += await preload("res://editor/material_preparation.gd").draw(self,viewport,candidate) if DisplayServer.get_name() != "headless" else 0
 				if not is_inside_tree(): return
-				preparation_metrics["pipeline_draw_ms"] = (Time.get_ticks_usec()-draw_started)/1000.0
-				preparing_materials = false
 				if graphical:
 					var required_draws: int = 1 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 2
 					while track == target and Engine.get_frames_drawn()-submitted_at < required_draws:
 						await RenderingServer.frame_post_draw
 						if not is_inside_tree(): return
 					candidate.hide(); viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+				preparation_metrics["pipeline_draw_ms"] = (Time.get_ticks_usec()-draw_started)/1000.0
+				preparing_materials = false
 		if not is_inside_tree(): return
 		while is_instance_valid(canvas) and canvas.active_pointer != -99:
 			await get_tree().process_frame
@@ -404,9 +452,11 @@ func _build_track() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func set_race_lighting_preview(enabled: bool) -> void:
+	var changed := enabled != race_lighting_preview
 	race_lighting_preview = enabled
 	_apply_theme(theme_id,true)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if changed: preview_lighting_changed.emit()
 
 func _apply_theme(theme: String, force: bool = false) -> void:
 	var normalized: String = TrackTheme.normalized(theme)
@@ -436,7 +486,19 @@ func _process(_delta: float) -> void:
 		# Coalesce fast input while the affected render batches are being built.
 		if _object_adjustment_dirty and not _building and visual != null and track != null and not _object_adjustment_rendering:
 			_render_object_adjustment()
+		if not _building and not _detail.enabled and visual is PlanningVisual and visual.editor_cover == null:
+			_prepare_detailed_cover()
 		if not _building and _detail.update(visual,_visual_track,canvas,sunlight,moving): viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _prepare_detailed_cover() -> void:
+	var target := _visual_track
+	_building = true
+	visual.prepare_cover = true
+	await visual.refresh_editor_objects(target,true,true)
+	if not is_inside_tree(): return
+	_building = false
+	if track != target: show_track(track)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _sync_camera() -> void:

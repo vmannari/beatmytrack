@@ -115,15 +115,16 @@ static func behavior(kind: String) -> String:
 
 static func available(kind: String, biome: String) -> bool:
 	var asset: Array = family(kind)
-	if asset.is_empty(): return false
+	return not asset.is_empty() and _family_available(asset[0],biome)
+
+static func _family_available(id: String, biome: String) -> bool:
 	if biome not in TrackDocument.THEMES: return true
-	var id: String = asset[0]
 	return (not OBJECT_BIOMES.has(id) or biome in OBJECT_BIOMES[id]) and (not NATURE_BIOMES.has(id) or biome in NATURE_BIOMES[id]) and (not BIOME_ASSETS.has(biome) or id in BIOME_ASSETS[biome])
 
 static func filtered(category: String, query: String, recent: Array[String], biome: String = "", availability: Dictionary = BIOME_ASSETS) -> Array:
 	var result: Array = []
 	for asset: Array in ASSETS:
-		if not available(asset[0],biome): continue
+		if not _family_available(asset[0],biome): continue
 		if availability.has(biome) and asset[0] not in availability[biome]: continue
 		if category == "Recent" and asset[0] not in recent: continue
 		if category not in ["All","Recent"] and asset[2] != category: continue

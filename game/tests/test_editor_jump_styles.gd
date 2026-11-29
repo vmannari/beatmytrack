@@ -260,8 +260,8 @@ func editor_flow() -> void:
 	await tap(low)
 	check(app.document.objects[-1] == original_legacy,"choosing another object never changes an existing saved ramp")
 	check(app.canvas.stamp_jump_profile == "low_ramp_v1","new selection changes only the placement object")
-	await open_palette(app,"Recent")
-	check(app.object_browser.tiles.get_child_count() == 5,"Recent keeps all five distinct object cards")
+	await open_palette(app)
+	check(app.object_browser.tiles.get_child_count() == 5,"Props keeps all five distinct object cards")
 	await tap(app.object_browser.tiles.get_node("Asset_jump_kicker"))
 	var saved_hash: String = TrackCompiler.document_hash(app.document,"")
 	app._show_screen("tracks"); await process_frame; await process_frame

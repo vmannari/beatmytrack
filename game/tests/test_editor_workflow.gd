@@ -424,7 +424,7 @@ func _objects_and_issues() -> void:
 	await _capture("issue")
 	var blocked_document: Dictionary = doc.duplicate(true)
 	var move_start: Button = _button(app.get("root_ui"),"Move start")
-	check(move_start != null, "a blocked start offers a direct Move start recovery action")
+	check(move_start != null and move_start.is_visible_in_tree(), "a blocked start offers a visible Move start recovery action")
 	if move_start != null: move_start.pressed.emit()
 	check(canvas.mode == "start_line", "Move start requests a placement tap on the actual map")
 	var clear_start := Vector2(-4,-18)

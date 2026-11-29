@@ -53,7 +53,8 @@ static func create(kind: String, position: Vector2, heading: float = 0.0, width:
 		"width":clampf(width,6.0,20.0), "flip":false}
 	if kind == "taper":
 		piece.length = 28.0
-		piece.narrow_width = minf(6.0,float(piece.width))
+		# The saved narrow_width field stores the end width in either direction.
+		piece.narrow_width = 10.0 if piece.width == 6.0 else 6.0
 	if kind == "spline":
 		piece.length = 0.0
 		piece.spline_points = [[0.0,0.0],[12.0,0.0],[24.0,8.0],[36.0,0.0],[48.0,0.0]]
@@ -71,8 +72,9 @@ static func validate(piece: Variant) -> Array[String]:
 		var spline_errors: Array[String] = SplineRoad.validate(piece)
 		if not spline_errors.is_empty(): return spline_errors
 	elif piece.has("spline_points") or piece.has("point_widths"): return ["Only spline sections can have interpolation points."]
-	if piece.kind == "taper" and (not piece.has("narrow_width") or not _number(piece.narrow_width) or float(piece.narrow_width) < 6.0 or float(piece.narrow_width) > float(piece.width)): return ["Taper narrow width must be 6 metres or more and no wider than its wide end."]
-	if piece.has("narrow_width") and piece.kind != "taper": return ["Only taper sections can have a narrow width."]
+	if piece.kind == "taper" and (not piece.has("narrow_width") or not _number(piece.narrow_width) or float(piece.narrow_width) < 6.0 or float(piece.narrow_width) > 20.0):
+		return ["Taper end width must be between 6 and 20 metres."]
+	if piece.has("narrow_width") and piece.kind != "taper": return ["Only taper sections can have a separate end width."]
 	if piece.has("curvature"):
 		if piece.kind == "hairpin":
 			if not _number(piece.curvature) or float(piece.curvature) < 0.0 or float(piece.curvature) > 1.0:

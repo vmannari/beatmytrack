@@ -53,12 +53,7 @@ func picking() -> void:
 	touch(canvas,point,true); touch(canvas,point,false)
 	check(canvas.selected_object == 2,"coincident ties select the topmost object")
 	canvas.cycle_objects(); check(canvas.selected_object == 0,"Next object reaches the other coincident object")
-	canvas.object_snap = 0.25
-	check(canvas.object_position(Vector2(1.36,2.62)).is_equal_approx(Vector2(1.25,2.5)),"quarter-metre snapping")
-	canvas.object_snap = 0
-	check(canvas.object_position(Vector2(1.36,2.62)).is_equal_approx(Vector2(1.36,2.62)),"free placement retains precision")
-	canvas.object_snap = 1
-	check(canvas.object_position(Vector2(1.36,2.62)).is_equal_approx(Vector2(1,3)),"default metre snapping retained")
+	check(canvas.object_position(Vector2(1.36,2.62)).is_equal_approx(Vector2(1.25,2.5)),"fixed quarter-metre snapping")
 	var original: Array = [object("crate",106,108),object("cone",108,106)]
 	var indices: Array[int] = [0,1]
 	var moved: Array = EDIT.moved(original,indices,Vector2(10,10))
@@ -67,14 +62,10 @@ func picking() -> void:
 	var rotated: Array = EDIT.rotated([object("crate",-3,0),object("cone",3,0)],indices,90)
 	check(Vector2(rotated[0].position[0],rotated[0].position[1]).is_equal_approx(Vector2(0,-3)),"group rotates around its shared centre")
 	check(EDIT.rotated([object("crate",110,110),object("cone",100,110)],indices,45).is_empty(),"out-of-map group rotation is rejected atomically")
-	canvas.mode = "place"; canvas.stamp_kind = "crate"; canvas.object_snap = 0.25
+	canvas.mode = "place"; canvas.stamp_kind = "crate"
 	point = canvas.to_screen(Vector2(15.36,12.62))
 	touch(canvas,point,true); touch(canvas,point,false)
-	check(canvas.document.objects.back().position == [15.25,12.5],"touch placement uses the selected quarter-metre grid")
-	canvas.object_snap = 0; point = canvas.to_screen(Vector2(25.36,22.62))
-	touch(canvas,point,true); touch(canvas,point,false)
-	var free: Array = canvas.document.objects.back().position
-	check(Vector2(free[0],free[1]).distance_to(Vector2(25.36,22.62)) < 0.0001,"touch placement supports free precision")
+	check(canvas.document.objects.back().position == [15.25,12.5],"touch placement uses the fixed quarter-metre grid")
 	var dense: Array = []
 	point = canvas.to_screen(Vector2.ZERO)
 	for index: int in range(1000): dense.append(object("cone",-100+(index%40)*5,-60+(index/40)*5))
@@ -100,10 +91,7 @@ func browser() -> void:
 	check(browser.current == "rock" and browser.stamp_scale == 1.5 and browser.placement == "curve","changing a variant retains size and placement")
 	browser._property_edited("kind","boulder"); await frames(2)
 	browser.options.hide()
-	browser.snap_step = 0.25
-	check((named("ObjectSnap") as OptionButton).selected == 1,"restored snap setting matches its visible control")
-	(named("ObjectSnap") as OptionButton).item_selected.emit(2)
-	check(app.canvas.object_snap == 0,"snap control changes actual placement precision")
+	check(named("ObjectSnap") == null,"fixed snapping needs no object snap control")
 	browser.category = "Recent"; browser.refresh(); await frames(2)
 	var tile: ObjectThumbnail = browser.tiles.find_child("Asset_rock",true,false) as ObjectThumbnail
 	check(tile != null and tile._kind == "boulder","family card previews the selected variant")

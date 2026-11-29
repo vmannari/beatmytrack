@@ -1,6 +1,6 @@
 class_name EditorCanvas
 extends Control
-## One finger drags handles or pans; two fingers pan/zoom. No precision gestures required.
+## Drag empty ground to select. Use two fingers or Move view to navigate.
 
 signal edit_started
 signal document_changed
@@ -17,8 +17,10 @@ var _delete_button: Button
 const PLANNING_PITCH: float = 70.0
 const GROUND_Y_SCALE: float = sin(deg_to_rad(PLANNING_PITCH))
 const ScaleGuide = preload("res://editor/canvas_scale.gd")
+const ToolGlyphs = preload("res://editor/editor_tool_glyphs.gd")
 const OBJECT_DRAG_THRESHOLD: float = 6.0
-const RESUME_OBJECT_PLACEMENT: int = -2
+const OBJECT_HOLD_SECONDS: float = 0.45
+const OBJECT_SNAP_STEP: float = 0.25
 const ROAD_END_TAP_MS: int = 400
 const ROAD_END_HIT_RADIUS: float = 24.0
 const ROAD_END_TAP_SLOP: float = 6.0
@@ -27,7 +29,7 @@ const ROAD_ACTION_GAP: float = 10.0
 const ROAD_FLIP_RADIUS: float = 24.0
 const ROAD_FLIP_MAX_DISTANCE: int = 144
 const ROAD_HANDLE_SPACING: float = 62.0
-const ROAD_ACTION_INK := Color("142331")
+const ROAD_ACTION_INK := ToolGlyphs.INK
 const ROAD_CONTROL_FADE_SECONDS: float = 0.10
 const ADMISSION = preload("res://editor/authoring_admission.gd")
 const NO_ROAD_END := Vector2i(-1,-1)
@@ -50,7 +52,9 @@ var _road_control_fade: Tween
 var document: Dictionary
 var mode: String = "road":
 	set(value):
-		if mode != value: object_placement_to_resume = ""
+		if mode != value:
+			object_placement_to_resume = ""
+			selected_roads.clear()
 		mode = value
 var selected_piece: int = -1
 var ghost: Dictionary = {}
@@ -148,14 +152,18 @@ var zoom: float = 1.0
 var pan := Vector2.ZERO
 var selected: int = -1
 var selected_objects: Array[int] = []
+var selected_roads: Array[int] = []
 var object_adjustment: Dictionary = {}
 var multi_select: bool = false
-var object_snap: float = 1.0
 var selected_object: int = -1:
 	set(value):
 		selected_object = value
-		if value < 0: selected_objects.clear()
+		if value < 0:
+			selected_objects.clear()
+			selected_roads.clear()
 		elif not multi_select: selected_objects.assign([value])
+var _box_pending: bool = false
+var selection_box := Rect2()
 var _selection_toggle: int = -1
 var _object_pick_world := Vector2.INF
 var object_placement_to_resume: String = ""
@@ -189,6 +197,14 @@ var _navigation_only: bool:
 	get: return gesture.phase == gesture.Phase.NAVIGATION
 	set(value): gesture.phase = gesture.Phase.NAVIGATION if value else gesture.Phase.IDLE
 var _run_edge_hint: bool = false
+var _object_hold_timer := Timer.new()
+
+func _init() -> void:
+	_object_hold_timer.one_shot = true
+	_object_hold_timer.wait_time = OBJECT_HOLD_SECONDS
+	_object_hold_timer.ignore_time_scale = true
+	_object_hold_timer.timeout.connect(_select_held_object)
+	add_child(_object_hold_timer)
 
 func _make_delete_button() -> Button:
 	var button := Button.new()
@@ -199,7 +215,7 @@ func _make_delete_button() -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.custom_minimum_size = ROAD_ACTION_SIZE
 	button.size = ROAD_ACTION_SIZE
-	button.add_theme_stylebox_override("normal",MenuStyle.box(Color("c63e48"),0))
+	button.add_theme_stylebox_override("normal",MenuStyle.box(ToolGlyphs.DELETE_FILL,0))
 	button.add_theme_stylebox_override("hover",MenuStyle.box(Color("de4953"),0))
 	button.add_theme_stylebox_override("pressed",MenuStyle.box(Color("a82e39"),0))
 	button.pressed.connect(func() -> void:
@@ -209,12 +225,7 @@ func _make_delete_button() -> Button:
 	return button
 
 func _draw_delete_icon() -> void:
-	var button := _delete_button
-	button.draw_set_transform(button.size*0.5)
-	button.draw_polyline(PackedVector2Array([Vector2(-9,-5),Vector2(-8,12),Vector2(8,12),Vector2(9,-5)]),Color.WHITE,3.5,true)
-	button.draw_line(Vector2(-13,-8),Vector2(13,-8),Color.WHITE,3.5,true)
-	button.draw_line(Vector2(-5,-13),Vector2(5,-13),Color.WHITE,3.5,true)
-	for x: int in [-3,3]: button.draw_line(Vector2(x,-3),Vector2(x,7),Color.WHITE,2,true)
+	ToolGlyphs.draw_delete(_delete_button,_delete_button.size*0.5)
 
 func _ready() -> void:
 	_delete_button = _make_delete_button()
@@ -252,6 +263,7 @@ func to_world(point: Vector2) -> Vector2:
 	return Vector2(local.x, -local.y/GROUND_Y_SCALE)
 
 func fit() -> void:
+	_object_hold_timer.stop()
 	_reset_road_end_taps()
 	if size.x < 10 or size.y < 10: return
 	fit_pending_native = native_preview == null and document.get("base_track","") != ""
@@ -289,6 +301,7 @@ func fit() -> void:
 	queue_redraw()
 
 func zoom_by(factor: float, anchor: Vector2 = Vector2.INF) -> void:
+	_object_hold_timer.stop()
 	_reset_road_end_taps()
 	fit_pending_native = false
 	if anchor == Vector2.INF: anchor = size*0.5
@@ -310,25 +323,87 @@ func show_native(track: NativeTrack) -> void:
 
 func object_indices() -> Array[int]:
 	var result: Array[int] = []
+	var seen: Dictionary = {}
 	for index: int in selected_objects:
-		if index >= 0 and index < document.objects.size() and index not in result: result.append(index)
-	if selected_object >= 0 and selected_object < document.objects.size() and selected_object not in result: result.append(selected_object)
+		if index < 0 or index >= document.objects.size() or seen.has(index): continue
+		seen[index] = true
+		result.append(index)
+	if selected_object >= 0 and selected_object < document.objects.size() and not seen.has(selected_object): result.append(selected_object)
 	result.sort()
 	return result
 
 func object_position(point: Vector2) -> Vector2:
-	return point.snapped(Vector2.ONE*object_snap).clamp(Vector2(-110,-110),Vector2(110,110)) if object_snap > 0.0 else point.clamp(Vector2(-110,-110),Vector2(110,110))
+	return point.snapped(Vector2.ONE*OBJECT_SNAP_STEP).clamp(Vector2(-110,-110),Vector2(110,110))
+
+func has_map_selection() -> bool:
+	return (selected_object >= 0 and selected_object < document.objects.size()) or not selected_roads.is_empty()
+
+func _update_selection_box(point: Vector2) -> void:
+	if not selection_box.has_area() and press_position.distance_to(point) < OBJECT_DRAG_THRESHOLD: return
+	selection_box = Rect2(press_position,point-press_position).abs().grow(0.5)
+	pending_stamp = false
+	pending_object_selection = -1
+	queue_redraw()
+
+func _clear_selection_box() -> void:
+	_box_pending = false
+	selection_box = Rect2()
+
+func _select_box(box: Rect2) -> void:
+	var objects: Array[int] = []
+	for index: int in range(document.objects.size()):
+		var position: Array = document.objects[index].position
+		if box.has_point(to_screen(Vector2(position[0],position[1]))): objects.append(index)
+	var roads: Array[int] = []
+	var geometry: Array = _prepared("road_picking",[document.pieces],_road_pick_geometry)
+	for index: int in range(geometry.size()):
+		var outline: PackedVector2Array = geometry[index].outline
+		if outline.is_empty(): continue
+		var inside: bool = true
+		for point: Vector2 in outline:
+			if box.has_point(to_screen(point)): continue
+			inside = false
+			break
+		if inside: roads.append(index)
+	if objects.is_empty() and roads.is_empty(): return
+	var resume: String = mode if mode in ["place","road"] else object_placement_to_resume
+	mode = "objects"
+	object_placement_to_resume = resume
+	selected_piece = -1
+	_object_pick_world = Vector2.INF
+	multi_select = false
+	selected_object = objects.back() if not objects.is_empty() else -1
+	selected_objects.assign(objects)
+	selected_roads.assign(roads)
+	selection_changed.emit()
 
 func object_cycle_candidates() -> Array[int]:
 	if selected_object < 0 or selected_object >= document.objects.size(): return []
 	var at: Vector2 = _object_pick_world if _object_pick_world != Vector2.INF else Vector2(document.objects[selected_object].position[0],document.objects[selected_object].position[1])
 	return preload("res://editor/object_editing.gd").candidates(document.objects,to_screen(at),at,to_screen)
 
+func object_delete_hit_allowed(global_point: Vector2) -> bool:
+	var point: Vector2 = get_global_transform().affine_inverse()*global_point
+	var world: Vector2 = to_world(point)
+	var radius_squared: float = pow(10.0 / scale_factor(),2)
+	for object: Dictionary in document.objects:
+		if _hits_prop_at(world,object,radius_squared): return false
+	if native_preview != null:
+		for object: Dictionary in native_preview.metadata.get("scenery_objects",[]):
+			if _hits_prop_at(world,object,radius_squared): return false
+	return true
+
+func _hits_prop_at(world: Vector2, object: Dictionary, radius_squared: float) -> bool:
+	var center := Vector2(object.position[0],object.position[1])
+	var delta: Vector2 = (world-center)*Vector2(1.0,GROUND_Y_SCALE)
+	return delta.length_squared() <= radius_squared or CreatorObjects.contains(object,world)
+
 func cycle_objects() -> void:
 	if selected_object < 0: return
 	var hits: Array[int] = object_cycle_candidates()
 	if hits.size() < 2: hint_changed.emit("Only one object is under this point."); return
 	multi_select = false
+	selected_roads.clear()
 	selected_object = hits[(hits.find(selected_object)+1)%hits.size()]
 	selection_changed.emit(); queue_redraw()
 
@@ -338,7 +413,9 @@ func toggle_multi_select() -> void:
 	selection_changed.emit(); queue_redraw()
 
 func cancel_gesture(discard_previews: bool = true) -> void:
+	_object_hold_timer.stop()
 	_reset_road_end_taps()
+	_clear_selection_box()
 	_clear_brush_cursor()
 	# Passive UI/navigation cancels the pointer transaction while keeping
 	# completed previews. Explicit Cancel/Discard still clears those previews.
@@ -416,7 +493,9 @@ func _gui_input(event: InputEvent) -> void:
 			touches[event.index] = event.position
 			if touches.size() == 1: _begin(event.position, event.index)
 			else:
+				_object_hold_timer.stop()
 				_reset_road_end_taps()
+				_clear_selection_box()
 				_rollback_paint_input()
 				_rollback_navigation_edit()
 				_navigation_only = true
@@ -439,6 +518,7 @@ func _gui_input(event: InputEvent) -> void:
 			touches.erase(event.index)
 			if event.canceled:
 				_reset_road_end_taps()
+				_clear_selection_box()
 				if event.index == active_pointer:
 					_rollback_paint_input()
 					_rollback_navigation_edit()
@@ -488,6 +568,9 @@ func _prepare_release(point: Vector2, pointer: int) -> void:
 	if not Rect2(Vector2.ZERO,size).has_point(point):
 		cancel_gesture(false)
 		return
+	if _box_pending:
+		_update_selection_box(point)
+		if selection_box.has_area(): return
 	if pending_piece_accept:
 		var piece: Dictionary = ghost if not ghost.is_empty() else document.pieces[selected_piece] if selected_piece >= 0 else {}
 		if piece.is_empty() or not piece_accept_rect(piece).has_point(point): pending_piece_accept = false
@@ -496,13 +579,11 @@ func _prepare_release(point: Vector2, pointer: int) -> void:
 		pending_piece_flip = press_position.distance_to(point) <= 8.0 and piece_flip_rect(piece).has_point(point)
 	if pending_paint_accept and not paint_accept_rect().has_point(point): pending_paint_accept = false
 	if pending_start_flip and Vector2(start_controls().flip).distance_to(point) > 28: pending_start_flip = false
-	if (pending_stamp and mode == "place") or pending_object_selection == RESUME_OBJECT_PLACEMENT:
+	if pending_stamp and mode == "place":
 		if fit_area.is_valid() and not Rect2(fit_area.call()).has_point(point):
 			cancel_gesture(false)
 			return
-		if pending_stamp: previous_pointer = point
-	if pending_object_selection == RESUME_OBJECT_PLACEMENT and press_position.distance_to(point) >= OBJECT_DRAG_THRESHOLD:
-		pending_object_selection = -1
+		previous_pointer = point
 	if press_position.distance_to(point) > 12:
 		if mode != "place": pending_stamp = false
 		pending_object_selection = -1
@@ -529,7 +610,9 @@ func admit(field: String, value: Variant, road_length: float = -1.0) -> bool:
 	return false
 
 func _begin(point: Vector2, pointer: int) -> void:
+	_object_hold_timer.stop()
 	fit_pending_native = false
+	_clear_selection_box()
 	active_pointer = pointer
 	previous_pointer = point
 	press_position = point
@@ -542,6 +625,7 @@ func _begin(point: Vector2, pointer: int) -> void:
 	_pressed_road_end = _road_end_at(point)
 	_road_end_pressed_at = Time.get_ticks_msec()
 	if _navigation_only:
+		if _can_select_by_holding() and not document.objects.is_empty(): _object_hold_timer.start()
 		panning = true; dragging = false
 		return
 	if mode == "road":
@@ -581,6 +665,7 @@ func _begin(point: Vector2, pointer: int) -> void:
 			dragging = true
 			return
 	if mode in ["place","run"]:
+		_box_pending = mode == "place" and stamp_kind not in ["puddle","water","dirt"]
 		var hits: Array[int] = preload("res://editor/object_editing.gd").candidates(document.objects,point,to_world(point),to_screen)
 		if not hits.is_empty():
 			pending_stamp = false
@@ -634,36 +719,17 @@ func _begin(point: Vector2, pointer: int) -> void:
 		_object_pick_world = to_world(point)
 		var hits: Array[int] = preload("res://editor/object_editing.gd").candidates(document.objects,point,_object_pick_world,to_screen)
 		if not hits.is_empty(): hit = hits[0]
+		if hit < 0:
+			_box_pending = true
+			return
 		if not multi_select:
-			if hit >= 0 or object_placement_to_resume.is_empty(): selected_object = hit
+			if hit not in selected_objects:
+				selected_roads.clear()
+				selected_object = hit
 		elif hit >= 0:
 			if hit in selected_objects: _selection_toggle = hit
 			else: selected_objects.append(hit)
 			selected_object = hit
-		if hit < 0 and native_preview != null and document.objects.size() < preload("res://editor/creator_limits.gd").MAX_OBJECTS:
-			for object: Dictionary in native_preview.metadata.get("scenery_objects",[]):
-				if CreatorObjects.contains(object,to_world(point)) or to_screen(Vector2(object.position[0],object.position[1])).distance_to(point) < 24:
-					var admission: String = preload("res://editor/creator_limits.gd").addition_error(document.objects,[object],str(document.theme))
-					if not admission.is_empty(): hint_changed.emit(admission); break
-					var proposed: Dictionary = document.duplicate()
-					proposed.objects = document.objects+[object]
-					proposed.hidden_scenery = document.get("hidden_scenery",[])+[CreatorScenery.key(object)]
-					admission = preload("res://editor/authoring_admission.gd").error(proposed,"objects")
-					if not admission.is_empty(): hint_changed.emit(admission); break
-					_start_edit()
-					if not document.has("hidden_scenery"): document["hidden_scenery"] = []
-					document.hidden_scenery.append(CreatorScenery.key(object))
-					document.objects.append(object.duplicate(true))
-					changed_in_gesture = true
-					selected_object = document.objects.size()-1
-					hit = selected_object
-					if multi_select and hit not in selected_objects: selected_objects.append(hit)
-					document_changed.emit()
-					break
-		if hit < 0 and not object_placement_to_resume.is_empty():
-			pending_object_selection = RESUME_OBJECT_PLACEMENT
-			queue_redraw()
-			return
 	selection_changed.emit()
 	if hit >= 0:
 		var value: Array = document.objects[selected_object].position
@@ -677,6 +743,55 @@ func _begin_run_input(point: Vector2) -> void:
 	drawing_run = false
 	pending_stamp = true
 
+func _can_select_by_holding() -> bool:
+	return tool_picker_open and not preparing and not navigation_override and mode in ["objects","place","run"]
+
+func _select_held_object() -> void:
+	if not _navigation_only or not _can_select_by_holding(): return
+	var world: Vector2 = to_world(press_position)
+	var hits: Array[int] = preload("res://editor/object_editing.gd").candidates(document.objects,press_position,world,to_screen)
+	if hits.is_empty(): return
+	var resume: String = object_placement_to_resume if mode == "objects" else mode
+	cancel_gesture(false)
+	mode = "objects"
+	object_placement_to_resume = resume
+	multi_select = false
+	selected_roads.clear()
+	selected_object = hits[0]
+	_object_pick_world = world
+	selection_changed.emit()
+
+func _tap_empty_objects(point: Vector2) -> void:
+	var world: Vector2 = to_world(point)
+	if native_preview != null and document.objects.size() < preload("res://editor/creator_limits.gd").MAX_OBJECTS:
+		for object: Dictionary in native_preview.metadata.get("scenery_objects",[]):
+			if not CreatorObjects.contains(object,world) and to_screen(Vector2(object.position[0],object.position[1])).distance_to(point) >= 24: continue
+			var error: String = preload("res://editor/creator_limits.gd").addition_error(document.objects,[object],str(document.theme))
+			var proposed: Dictionary = document.duplicate()
+			proposed.objects = document.objects+[object.duplicate(true)]
+			proposed.hidden_scenery = document.get("hidden_scenery",[])+[CreatorScenery.key(object)]
+			if error.is_empty(): error = ADMISSION.error(proposed,"objects")
+			if not error.is_empty():
+				hint_changed.emit(error)
+				break
+			_start_edit()
+			document.objects = proposed.objects
+			document.hidden_scenery = proposed.hidden_scenery
+			selected_roads.clear()
+			selected_object = document.objects.size()-1
+			if multi_select: selected_objects.append(selected_object)
+			document_changed.emit()
+			edit_finished.emit()
+			selection_changed.emit()
+			return
+	if not object_placement_to_resume.is_empty():
+		if fit_area.is_valid() and not Rect2(fit_area.call()).has_point(point): return
+		mode = object_placement_to_resume
+	elif multi_select: return
+	multi_select = false
+	selected_object = -1
+	selection_changed.emit()
+
 func _move(point: Vector2) -> void:
 	if _pressed_extension != NO_ROAD_END:
 		if _pressed_extension_rect.has_point(point): return
@@ -687,8 +802,14 @@ func _move(point: Vector2) -> void:
 	if _pressed_road_end != NO_ROAD_END and press_position.distance_to(point) >= ROAD_END_TAP_SLOP:
 		_reset_road_end_taps()
 	if _navigation_only:
+		if not _object_hold_timer.is_stopped():
+			if press_position.distance_to(point) < OBJECT_DRAG_THRESHOLD: return
+			_object_hold_timer.stop()
 		pan += point-previous_pointer; previous_pointer = point; queue_redraw()
 		return
+	if _box_pending:
+		_update_selection_box(point)
+		if selection_box.has_area() or mode != "place": return
 	if pending_object_selection != -1:
 		if press_position.distance_to(point) < OBJECT_DRAG_THRESHOLD: return
 		pending_object_selection = -1
@@ -771,8 +892,7 @@ func _move(point: Vector2) -> void:
 	if dragging:
 		if press_position.distance_to(point) < OBJECT_DRAG_THRESHOLD and not changed_in_gesture: return
 		if selected_object < 0: return
-		var delta: Vector2 = to_world(point)-pointer_origin
-		if object_snap > 0.0: delta = delta.snapped(Vector2.ONE*object_snap)
+		var delta: Vector2 = (to_world(point)-pointer_origin).snapped(Vector2.ONE*OBJECT_SNAP_STEP)
 		if delta.is_zero_approx() and not changed_in_gesture: return
 		var original: Array = gesture.before.get("objects",document.objects)
 		var moved: Array = preload("res://editor/object_editing.gd").moved(original,object_indices(),delta)
@@ -791,7 +911,6 @@ func _place(point: Vector2) -> void:
 	if mode in ["place","run"] and not _stamp_available():
 		hint_changed.emit("Choose an object from this biome's object collection.")
 		return
-	var position: Vector2 = object_position(to_world(point))
 	if mode == "start_line":
 		var pose: Dictionary = CreatorStartLine.place(document,to_world(point),native_preview)
 		if pose.is_empty():
@@ -807,6 +926,7 @@ func _place(point: Vector2) -> void:
 		queue_redraw()
 		return
 	if mode == "start":
+		var position: Vector2 = to_world(point).snapped(Vector2.ONE).clamp(Vector2(-110,-110),Vector2(110,110))
 		var heading: float = 0.0
 		if native_preview != null:
 			var nearest_route: float = INF
@@ -836,6 +956,7 @@ func _place(point: Vector2) -> void:
 		queue_redraw()
 		return
 	if mode == "run":
+		var position: Vector2 = object_position(to_world(point))
 		if run_start == Vector2.INF:
 			run_start = position
 			hint_changed.emit("Tap the end of the free wall line." if free_run else "Tap the end of the run. Barriers follow the nearest road edge.")
@@ -883,11 +1004,20 @@ func placement_object(point: Vector2) -> Dictionary:
 
 func _end(pointer: int) -> void:
 	if pointer != active_pointer: return
+	_object_hold_timer.stop()
 	var flip_piece: bool = pending_piece_flip
 	pending_piece_flip = false
 	if _navigation_only:
 		gesture.clear(); dragging = false; panning = false; active_pointer = -99
 		return
+	var box: Rect2 = selection_box
+	var empty_object_tap: bool = _box_pending and mode == "objects" and not box.has_area()
+	_clear_selection_box()
+	if box.has_area():
+		cancel_gesture(false)
+		_select_box(box)
+		return
+	if empty_object_tap: _tap_empty_objects(press_position)
 	if pending_object_selection >= 0:
 		if pending_object_selection < document.objects.size():
 			var placement_mode: String = mode
@@ -898,13 +1028,6 @@ func _end(pointer: int) -> void:
 			_object_pick_world = to_world(press_position)
 			selection_changed.emit()
 		pending_object_selection = -1
-	elif pending_object_selection == RESUME_OBJECT_PLACEMENT:
-		pending_object_selection = -1
-		if not object_placement_to_resume.is_empty():
-			mode = object_placement_to_resume
-			multi_select = false
-			selected_object = -1
-			selection_changed.emit()
 	if pending_paint_accept:
 		pending_paint_accept = false
 		confirm_paint()
@@ -1068,14 +1191,14 @@ func _draw() -> void:
 		ScaleGuide.draw_grid(self, origin, grid_step, grid_ink)
 	for piece: Dictionary in pending_road_pieces(): _draw_piece(piece,false,false)
 	var selected_indices: Array[int] = object_indices()
-	for i: int in range(document.get("objects",[]).size()):
-		if mode not in ["objects","place","run"] or i not in selected_indices: continue
+	for i: int in selected_indices:
+		if mode not in ["objects","place","run"]: break
 		var object: Dictionary = object_adjustment.get(i,document.objects[i])
 		var outline := PackedVector2Array()
 		for point: Vector2 in CreatorObjects.outline(object): outline.append(to_screen(point))
 		outline.append(outline[0])
 		draw_polyline(outline,Color("edf1f3") if selected_object == i else Color("70d9df"),3,true)
-		if i == selected_object and mode == "objects" and object.kind == "speed_bump":
+		if selected_indices.size() == 1 and i == selected_object and mode == "objects" and object.kind == "speed_bump":
 			for end: Vector2 in SpeedBumpEdit.endpoints(object):
 				var at: Vector2 = to_screen(end)
 				draw_circle(at,11,Color("182533"))
@@ -1144,6 +1267,19 @@ func _draw() -> void:
 			draw_style_box(box,callout)
 			draw_string(ThemeDB.fallback_font,callout.position+Vector2(10,23),label,HORIZONTAL_ALIGNMENT_LEFT,callout.size.x-20,16,Color("ffadb5"))
 	var ruler_area: Rect2 = fit_area.call() if fit_area.is_valid() else Rect2(Vector2.ZERO, size).grow(-16)
+	if not selected_roads.is_empty():
+		var geometry: Array = _prepared("road_picking",[document.pieces],_road_pick_geometry)
+		for index: int in selected_roads:
+			if index >= geometry.size(): continue
+			var outline := PackedVector2Array()
+			for point: Vector2 in geometry[index].outline: outline.append(to_screen(point))
+			if outline.is_empty(): continue
+			outline.append(outline[0])
+			draw_polyline(outline,EditorStyle.ACCENT,3,true)
+	if selection_box.has_area():
+		draw_rect(selection_box,Color(EditorStyle.ACCENT,0.13))
+		draw_rect(selection_box,Color(EditorStyle.SHELL,0.75),false,3,true)
+		draw_rect(selection_box,EditorStyle.ACCENT,false,1.5,true)
 	ScaleGuide.draw_ruler(self, ruler_area, interval, length)
 
 func _issue_caption_rect(label: String) -> Rect2:
@@ -1387,7 +1523,7 @@ func _begin_road(point: Vector2) -> void:
 				if to_screen(handle).distance_to(point) <= 26: endpoint_drag = end
 			drag_origin = Vector2(piece.position[0],piece.position[1])
 			dragging = true
-		else: panning = true
+		else: _box_pending = true
 	selection_changed.emit()
 	queue_redraw()
 
@@ -1545,9 +1681,11 @@ func _move_road(point: Vector2) -> void:
 		if geometry_drag == "curvature":
 			trial.curvature = clampf(float(trial.curvature),0.0,1.0) if piece.kind == "hairpin" else clampf(float(trial.curvature),-0.3,0.3)
 		elif geometry_drag == "heading": trial.heading = fposmod(float(trial.heading),360.0)
+		elif geometry_drag in ["width","narrow_width"]:
+			trial[geometry_drag] = clampf(float(trial[geometry_drag]),6.0,20.0)
 		else:
-			var lower: float = 6.0 if geometry_drag == "width" else 3.0 if geometry_drag == "radius" else 2.0 if geometry_drag == "height" else 5.0 if geometry_drag == "angle" else 24.0 if piece.kind == "bridge" else 2.0 if piece.kind == "straight" else 0.0
-			var upper: float = 20.0 if geometry_drag == "width" else 60.0 if geometry_drag in ["radius","height"] else 270.0 if geometry_drag == "angle" else 120.0
+			var lower: float = 3.0 if geometry_drag == "radius" else 2.0 if geometry_drag == "height" else 5.0 if geometry_drag == "angle" else 24.0 if piece.kind == "bridge" else 2.0 if piece.kind == "straight" else 0.0
+			var upper: float = 60.0 if geometry_drag in ["radius","height"] else 270.0 if geometry_drag == "angle" else 120.0
 			trial[geometry_drag] = clampf(float(trial[geometry_drag]),lower,upper)
 		if piece.kind == "s_bend" and geometry_drag == "radius": trial.height = RoadPieces.height(piece_before_drag)
 		trial = anchored_change(piece_before_drag,trial,geometry_drag)
@@ -1650,7 +1788,7 @@ func _draw_piece(piece: Dictionary, is_ghost: bool, controls: bool = true, open_
 	var holding: bool = _holding_road_handle()
 	var opacity: float = _road_control_opacity
 	if dragging and geometry_drag != "":
-		if geometry_drag == "width":
+		if geometry_drag in ["width","narrow_width"]:
 			draw_polyline(left,Color("76ddeb"),4,true)
 			draw_polyline(right,Color("76ddeb"),4,true)
 		else:
@@ -1691,10 +1829,11 @@ func _draw_piece(piece: Dictionary, is_ghost: bool, controls: bool = true, open_
 		if handle_opacity <= 0.0: continue
 		var handle: Vector2 = layout[key]
 		var anchor: Vector2 = to_screen(handle_geometry[_geometry_slot(piece,key)].anchor)
-		if anchor.distance_to(handle) > (18.0 if key in ["width","angle"] else 34.0):
+		if anchor.distance_to(handle) > (18.0 if key in ["width","narrow_width","angle"] else 34.0):
 			draw_line(anchor,handle,Color("b9faff",0.65*handle_opacity),1.5,true)
 		var axis: Vector2 = (to_screen(handle_geometry[key].increased)-to_screen(handle_geometry[key].anchor)).normalized()
-		_draw_geometry_glyph(handle,"span" if key == "radius" and piece.kind == "s_bend" else key,axis,active,handle_opacity)
+		var glyph: String = "width" if key == "narrow_width" else "span" if key == "radius" and piece.kind == "s_bend" else key
+		_draw_geometry_glyph(handle,glyph,axis,active,handle_opacity)
 	var captions: Dictionary = {}
 	if dragging and layout.has(geometry_drag):
 		var key: String = geometry_drag
@@ -1771,8 +1910,8 @@ func _place_extension_button(anchor: Vector2, outward: Vector2, available: Rect2
 	return Rect2()
 
 func _draw_geometry_glyph(center: Vector2, key: String, axis: Vector2, active: bool, opacity: float) -> void:
-	var ink := Color("142331",opacity)
-	var fill := Color("76ddeb",opacity) if key == "width" else Color("f6bf69",opacity)
+	var ink := Color(ToolGlyphs.INK,opacity)
+	var fill := Color(ToolGlyphs.WIDTH_FILL if key == "width" else ToolGlyphs.ROTATION_FILL,opacity)
 	if active:
 		draw_circle(center,23,Color(1,0.85,0.4,0.25))
 		fill = Color("ffdd80")
@@ -1787,9 +1926,7 @@ func _draw_geometry_glyph(center: Vector2, key: String, axis: Vector2, active: b
 	else:
 		draw_circle(center,17,fill)
 		if key in ["angle","heading"]:
-			draw_arc(center,10,-PI*0.8,PI*0.15,16,ink,2,true)
-			var tip: Vector2 = center+Vector2.from_angle(PI*0.15)*10
-			draw_polyline(PackedVector2Array([tip+Vector2(-5,-1),tip,tip+Vector2(1,-5)]),ink,2,true)
+			ToolGlyphs.draw_rotation(self,center,ink)
 			if key == "angle":
 				draw_line(center,center+Vector2(0,-7),ink,2,true)
 				draw_line(center,center+Vector2(7,0),ink,2,true)
@@ -1810,11 +1947,7 @@ func _draw_geometry_glyph(center: Vector2, key: String, axis: Vector2, active: b
 			_draw_handle_arrow(center,axis,8,ink)
 
 func _draw_handle_arrow(center: Vector2, axis: Vector2, reach: float, color: Color) -> void:
-	var normal := axis.orthogonal()
-	draw_line(center-axis*reach,center+axis*reach,color,2,true)
-	for side: float in [-1.0,1.0]:
-		var tip: Vector2 = center+axis*reach*side
-		draw_polyline(PackedVector2Array([tip-axis*3*side+normal*3,tip,tip-axis*3*side-normal*3]),color,2,true)
+	ToolGlyphs.draw_extent(self,center,axis,reach,color)
 
 func _get_tooltip(at_position: Vector2) -> String:
 	if mode != "road" or road_picker_open or navigation_override or preparing or _holding_road_handle(): return ""
@@ -1924,13 +2057,15 @@ func geometry_keys(piece: Dictionary) -> Array[String]:
 func geometry_caption(piece: Dictionary, key: String) -> String:
 	if piece.kind == "hairpin" and key == "curvature":
 		return "%s %.0f%%" % [GameText.message("Squareness"),float(piece.get("curvature",0.0))*100.0]
-	var title: String = "Rotate" if key == "heading" else "Narrow width" if key == "narrow_width" else "Straight" if key == "length" and piece.kind not in ["straight","taper","bridge"] else key.capitalize()
+	var title: String = "Rotate" if key == "heading" else "Straight" if key == "length" and piece.kind not in ["straight","taper","bridge"] else key.capitalize()
 	var value: float = RoadPieces.height(piece) if key == "height" else float(piece.get(key,0.0 if key == "curvature" else 90.0))
 	if piece.kind == "s_bend" and key == "radius":
 		title = "Forward span"
 		value = RoadPieces.s_bend_span(piece)
 	elif piece.kind == "s_bend" and key == "height":
 		title = "Side offset"
+	elif piece.kind == "taper" and key in ["width","narrow_width"]:
+		title = "Start width" if key == "width" else "End width"
 	return GameText.message(title)+" "+(GameText.message("%.0f deg") if key in ["angle","heading"] else GameText.message("%.1f m")) % value
 
 ## Caption boxes avoid every control and one another while remaining near their
@@ -2022,7 +2157,7 @@ func _layout_geometry_controls(piece: Dictionary, geometry: Dictionary, accept: 
 		for key: String in keys:
 			var anchor: Vector2 = to_screen(geometry[key].anchor)
 			var candidate: Vector2 = anchor
-			if key != "width" or (not safe_area.has_point(anchor) and visible_area.grow(192).has_point(anchor)):
+			if key != "width" or piece.kind == "taper" or (not safe_area.has_point(anchor) and visible_area.grow(192).has_point(anchor)):
 				var base: Vector2 = occupied[_free_road_end(piece)] if key == "angle" else middle
 				var outward: Vector2 = base.direction_to(anchor)
 				var spacing: float = 50.0 if key == "angle" else ROAD_HANDLE_SPACING
@@ -2100,10 +2235,10 @@ func _geometry_anchor(piece: Dictionary, key: String) -> Vector2:
 		return middle + across * (RoadPieces.height(piece)*0.25 + float(piece.width)*0.5 + 2.0)
 	if key == "heading": return points[0]+forward*maxf(12.0,float(piece.length))
 	if key == "length": return points[0]+forward*float(piece.length)
-	if key == "narrow_width":
-		var end_forward: Vector2 = Vector2.RIGHT.rotated(deg_to_rad(float(piece.heading)))
-		var end_normal := Vector2(-end_forward.y,end_forward.x)*(-1.0 if piece.flip else 1.0)
-		return points[-1]-end_normal*float(piece.narrow_width)*0.5
+	if piece.kind == "taper" and key in ["width","narrow_width"]:
+		var normal := Vector2(-forward.y,forward.x)*(-1.0 if piece.flip else 1.0)
+		var end: int = 0 if key == "width" else 1
+		return points[0 if end == 0 else -1]-normal*RoadPieces.endpoint_width(piece,end)*0.5
 	if key == "height": return points[-1]
 	if key in ["radius","angle"]: return points[-1]
 	var middle: int = points.size()/2
@@ -2178,6 +2313,8 @@ func _paint_position(point: Vector2) -> Array:
 
 func _object_run(start: Vector2, finish: Vector2) -> Array:
 	if not _stamp_available(): return []
+	start = object_position(start)
+	finish = object_position(finish)
 	if not free_run:
 		var paths: Array = _prepared("runs",[document.pieces,document.layout,document.paint],RoadPieces.prepare_run.bind(document))
 		var result: Array = RoadPieces.barrier_run(document,start,finish,stamp_kind,stamp_scale,paths)
@@ -2191,7 +2328,12 @@ func _object_run(start: Vector2, finish: Vector2) -> Array:
 
 func _path_run(path: PackedVector2Array) -> Array:
 	if not _stamp_available(): return []
-	var fitted: PackedVector2Array = ObjectRuns.smooth(path) if run_shape == "curve" else path
+	var fitted: PackedVector2Array = path
+	if run_shape == "curve" and path.size() >= 2:
+		var endpoints_snapped: PackedVector2Array = path.duplicate()
+		endpoints_snapped[0] = object_position(path[0])
+		endpoints_snapped[-1] = object_position(path[-1])
+		fitted = ObjectRuns.smooth(endpoints_snapped)
 	return preload("res://editor/creator_limits.gd").take(document.objects,ObjectRuns.build(fitted,stamp_kind,stamp_scale,preload("res://editor/creator_limits.gd").remaining(document.objects,stamp_kind)),str(document.theme))
 
 func _stamp_available() -> bool:

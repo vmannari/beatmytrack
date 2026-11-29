@@ -5,7 +5,6 @@ const CARD_SIZE := EditorStyle.SHELF_CARD_SIZE
 const Carousel = preload("res://ui/track_carousel.gd")
 const MAX_VISIBLE_CARDS: int = 8
 const CARD_GAP: int = 6
-const SNAP_STEPS := [1.0,0.25,0.0]
 const POPULATE_ACTION: int = 10
 
 class FilterTab extends Button:
@@ -30,7 +29,6 @@ signal populate_requested
 signal close_requested
 signal rotation_requested
 signal rotation_chosen(angle: float)
-signal snap_chosen(step: float)
 var category: String = "All"
 var biome: String = "pine"
 var current: String = "tree"
@@ -38,15 +36,12 @@ var placement: String = "single"
 var stamp_scale: float = 1.0
 var stamp_span: float = 8.0
 var stamp_container_color: String = ContainerPaint.DEFAULT
-var recent: Array[String] = []
 var tiles: HBoxContainer
 var details: HBoxContainer
 var options: Properties
 var categories: OptionButton
 var previous: Button
 var next: Button
-var snapping: OptionButton
-var snap_slot: HBoxContainer
 var carousel: Carousel
 var input_blocked: Callable
 var _available_width: float
@@ -54,15 +49,12 @@ var _tabs: HBoxContainer
 var _heading: Label
 var _filters: HBoxContainer
 var _actions: HBoxContainer
+var _current_slot: HBoxContainer
 var _current_title: Label
 var _current_divider: VSeparator
 var _tile_key: Array = []
 var _category_key: Array = []
 var stamp_rotation: float = 0.0
-var snap_step: float = 1.0:
-	set(value):
-		snap_step = value
-		if is_instance_valid(snapping): snapping.select(0 if value == 1.0 else 1 if value > 0 else 2)
 
 func _ready() -> void:
 	name = "ObjectBrowser"
@@ -99,34 +91,23 @@ func _ready() -> void:
 	categories.item_selected.connect(func(index: int) -> void:
 		show_category(str(categories.get_item_metadata(index))))
 	categories.hide()
+	_current_slot = HBoxContainer.new()
+	_current_slot.add_theme_constant_override("separation",6)
+	_filters.add_child(_current_slot)
 	_current_divider = EditorStyle.dock_divider()
 	_current_divider.custom_minimum_size.y = 18
-	_filters.add_child(_current_divider)
+	_current_slot.add_child(_current_divider)
 	_current_title = EditorStyle.dock_label("",14,EditorStyle.MUTED)
 	_current_title.name = "ObjectCurrentAsset"
 	_current_title.custom_minimum_size.x = 120
 	_current_title.clip_text = true
 	_current_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_filters.add_child(_current_title)
+	_current_slot.add_child(_current_title)
+	# Keep the category controls in place when this filter hides the current asset.
+	_current_slot.custom_minimum_size.x = _current_slot.get_combined_minimum_size().x
 	_actions = HBoxContainer.new()
 	_actions.add_theme_constant_override("separation",6)
 	toolbar.add_child(_actions)
-	snap_slot = HBoxContainer.new()
-	snap_slot.hide()
-	add_child(snap_slot)
-	snapping = OptionButton.new()
-	snapping.name = "ObjectSnap"
-	snapping.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
-	snapping.fit_to_longest_item = false
-	snapping.clip_text = true
-	EditorStyle.dock_button(snapping); EditorStyle.popup(snapping.get_popup())
-	for label: String in ["Snap: 1 m","Snap: 0.25 m","Snap: off"]:
-		snapping.add_item(GameText.message(label))
-		snapping.custom_minimum_size.x = maxf(snapping.custom_minimum_size.x,EditorStyle.FONT.get_string_size(GameText.message(label),HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+40)
-	snapping.custom_minimum_size.y = 48
-	snapping.select(0 if snap_step == 1.0 else 1 if snap_step > 0 else 2)
-	snapping.item_selected.connect(_choose_snap)
-	snap_slot.add_child(snapping)
 	var options_button := MenuButton.new()
 	options_button.name = "ObjectLibraryOptions"
 	options_button.text = "⋯"
@@ -139,15 +120,9 @@ func _ready() -> void:
 	_actions.add_child(options_button)
 	var choices: PopupMenu = options_button.get_popup()
 	EditorStyle.popup(choices)
-	for index: int in range(snapping.item_count):
-		choices.add_radio_check_item(snapping.get_item_text(index),index)
-	choices.add_separator()
 	choices.add_item(GameText.message("Populate"),POPULATE_ACTION)
-	choices.about_to_popup.connect(func() -> void:
-		for index: int in range(snapping.item_count): choices.set_item_checked(index,index == snapping.selected))
 	choices.id_pressed.connect(func(id: int) -> void:
-		if id == POPULATE_ACTION: populate_requested.emit()
-		else: _choose_snap(id))
+		if id == POPULATE_ACTION: populate_requested.emit())
 	var close: Button = _icon_button("close","Close",func() -> void: close_requested.emit())
 	close.name = "CloseObjectLibrary"
 	EditorStyle.shelf_header_button(close)
@@ -198,10 +173,6 @@ func _ready() -> void:
 	details = options
 	refresh()
 
-func _choose_snap(index: int) -> void:
-	snap_step = SNAP_STEPS[index]
-	snap_chosen.emit(snap_step)
-
 func _icon_button(glyph: String, label: String, action: Callable) -> Button:
 	var button := EditorButton.make("",glyph,action)
 	button.tooltip_text = GameText.message(label)
@@ -215,7 +186,7 @@ func _icon_button(glyph: String, label: String, action: Callable) -> Button:
 func set_available_width(width: float) -> void:
 	if not is_visible_in_tree(): return
 	var actions_width: float = _actions.get_combined_minimum_size().x
-	var label_width: float = _current_title.custom_minimum_size.x + _current_divider.get_combined_minimum_size().x + 12
+	var label_width: float = _current_slot.custom_minimum_size.x + _filters.get_theme_constant("separation")
 	var compact_filters: float = categories.get_combined_minimum_size().x + label_width
 	_heading.custom_minimum_size.x = clampf(width-actions_width-compact_filters-12,0,actions_width)
 	_tabs.visible = _tabs.get_combined_minimum_size().x + label_width <= width-2*actions_width-12
@@ -260,15 +231,12 @@ func _clear(row: Node) -> void:
 func choose(kind: String) -> void:
 	if not CreatorCatalog.available(kind,biome): return
 	current = kind
-	var asset: Array = CreatorCatalog.family(kind)
-	if not asset.is_empty():
-		recent.erase(asset[0]); recent.push_front(asset[0]); recent.resize(mini(12,recent.size()))
 	asset_chosen.emit(kind)
 	reveal_current()
 
 func _tiles() -> void:
 	if tiles == null or not is_visible_in_tree(): return
-	if category not in ["All","Recent"] and CreatorCatalog.filtered(category,"",[],biome).is_empty():
+	if category != "All" and (category not in CreatorCatalog.CATEGORIES or CreatorCatalog.filtered(category,"",[],biome).is_empty()):
 		category = "All"
 		_reset_scroll()
 	var category_key: Array = [biome,TranslationServer.get_locale()]
@@ -276,8 +244,8 @@ func _tiles() -> void:
 		_category_key = category_key
 		categories.clear()
 		_clear(_tabs)
-		for value: String in ["All","Recent"]+CreatorCatalog.CATEGORIES:
-			if value not in ["All","Recent"] and CreatorCatalog.filtered(value,"",[],biome).is_empty(): continue
+		for value: String in ["All"]+CreatorCatalog.CATEGORIES:
+			if value != "All" and CreatorCatalog.filtered(value,"",[],biome).is_empty(): continue
 			var caption: String = GameText.message(value)
 			categories.add_item(caption)
 			categories.set_item_metadata(categories.item_count-1,value)
@@ -294,8 +262,10 @@ func _tiles() -> void:
 	for tab: Button in _tabs.get_children():
 		var active: bool = tab.get_meta("category") == category
 		tab.set_pressed_no_signal(active)
+		if tab.has_meta("styled") and tab.get_meta("styled") == active: continue
+		tab.set_meta("styled",active)
 		EditorStyle.dock_button(tab,"tab",active)
-	var entries: Array = CreatorCatalog.filtered(category,"",recent,biome)
+	var entries: Array = CreatorCatalog.filtered(category,"",[],biome)
 	var chosen_title: String = ""
 	for asset: Array in entries:
 		if current != asset[0] and current not in asset[3]: continue
@@ -326,7 +296,7 @@ func _tiles() -> void:
 		EditorStyle.dock_button(tile,"shelf",chosen)
 		tile.name = "Asset_"+str(asset[0]); tiles.add_child(tile)
 	if entries.is_empty():
-		var empty: Label = EditorStyle.dock_label(GameText.message("No matching objects" if category!="Recent" else "Choose an object to add it here"),16,EditorStyle.MUTED)
+		var empty: Label = EditorStyle.dock_label(GameText.message("No matching objects"),16,EditorStyle.MUTED)
 		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		empty.custom_minimum_size.y = CARD_SIZE.y
 		tiles.add_child(empty)
@@ -343,7 +313,7 @@ func refresh() -> void:
 func reveal_current() -> void:
 	var family: Array = CreatorCatalog.family(current)
 	var id: String = str(family[0]) if not family.is_empty() else current
-	var entries: Array = CreatorCatalog.filtered(category,"",recent,biome)
+	var entries: Array = CreatorCatalog.filtered(category,"",[],biome)
 	var index: int = -1
 	for i: int in range(entries.size()):
 		if str(entries[i][0]) == id: index = i; break

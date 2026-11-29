@@ -74,12 +74,16 @@ func run_editor() -> void:
 		editor_state.wip_store = null
 		editor_state.wip_disk_hash = ""
 		editor_state.issue_cursor = -1
-	preload("res://editor/preview_compiler.gd").start_entry(editor_state,editor_state.document,storage.owner_name,self)
+	var retained: Dictionary = editor_state.take_last_scene(storage)
+	if retained.is_empty():
+		preload("res://editor/entry_textures.gd").start(editor_state,str(editor_state.document.theme),self)
+		preload("res://editor/preview_compiler.gd").start_entry(editor_state,editor_state.document,storage.owner_name,self)
 	editor_state.world = EditorWorld.new()
 	editor_state.world._detail.enabled = not bool(editor_state.view.get("detailed_scenery",false))
 	editor_state.session.prime(editor_state.document)
 	editor_state.world.theme_id = str(editor_state.document.theme)
 	mount.add_child(editor_state.world)
+	if not retained.is_empty(): editor_state.world.restore_scene(retained)
 	MenuStyle.fill(editor_state.world)
 	editor_state.canvas = EditorCanvas.new()
 	editor_state.canvas.delete_piece_requested.connect(run_delete_piece)
@@ -95,11 +99,14 @@ func run_editor() -> void:
 	# Compile the document alongside toolbar construction. A cache hit can
 	# also start building its world here, before the first layout pass.
 	var cached_preview: NativeTrack
-	if editor_state.preview_thread == null:
+	if not retained.is_empty():
+		cached_preview = retained.track
+	elif editor_state.preview_thread == null:
 		for entry: Dictionary in editor_state.compiled_cache:
 			if entry.document == editor_state.document: cached_preview = entry.track; break
 	if cached_preview != null: editor_state.canvas.show_native(cached_preview)
 	else: run_queue_editor_preview()
+	if not retained.is_empty(): editor_state.world.present_restored_scene()
 	editor_state.canvas.edit_started.connect(func() -> void:
 		editor_state.session.begin_gesture(editor_state.document)
 		if editor_state.canvas.mode in ["move","add"]: editor_state.document.route_override = true)
@@ -235,7 +242,7 @@ func run_editor() -> void:
 	rail_panel.anchor_top=0.5; rail_panel.anchor_bottom=0.5
 	rail_panel.offset_left=16
 	rail_panel.grow_vertical=Control.GROW_DIRECTION_BOTH
-	rail_panel.resized.connect(func() -> void: LAYOUT.arrange.call_deferred(self))
+	rail_panel.resized.connect(func() -> void: LAYOUT.request_arrange(self))
 	rail_panel.add_theme_stylebox_override("panel",EditorStyle.panel())
 	overlay.add_child(rail_panel)
 	rail_panel.add_child(rail)
@@ -365,6 +372,7 @@ func run_editor() -> void:
 	editor_state.object_browser.rotation_chosen.connect(run_set_object_rotation)
 	editor_state.object_controls_panel = PanelContainer.new()
 	editor_state.object_controls_panel.name = "ObjectControlStrip"
+	editor_state.object_controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	editor_state.object_controls_panel.add_theme_stylebox_override("panel",EditorStyle.panel())
 	overlay.add_child(editor_state.object_controls_panel)
 	editor_state.object_controls_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -380,14 +388,13 @@ func run_editor() -> void:
 	editor_state.object_controls = editor_state.object_browser.options
 	editor_state.object_controls.reparent(property_scroll)
 	editor_state.object_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	editor_state.object_controls.delete_hit_allowed = editor_state.canvas.object_delete_hit_allowed
 	editor_state.object_controls.edited.connect(run_edit_object_control)
 	editor_state.object_controls.editing_changed.connect(run_object_property_editing)
 	editor_state.object_controls.adjustment_previewed.connect(run_preview_object_adjustment)
 	editor_state.object_controls.adjustment_ended.connect(run_end_object_adjustment)
 	editor_state.object_controls.command_requested.connect(run_object_command)
 	editor_state.object_controls.fit_requested.connect(func() -> void: run_fit_speed_bump())
-	editor_state.object_browser.snap_step = editor_state.canvas.object_snap
-	editor_state.object_browser.snap_chosen.connect(func(step: float) -> void: editor_state.canvas.object_snap = step)
 	editor_state.object_browser.select_requested.connect(func() -> void:
 		editor_state.canvas.cancel_gesture()
 		editor_state.canvas.object_placement_to_resume = ""
@@ -486,7 +493,7 @@ func _layout_map_panel(overlay: Control, panel: PanelContainer, scroll: ScrollCo
 	LAYOUT.fit_menu_panel(overlay,panel,scroll,metadata)
 
 func run_fit_editor_header(overlay: Control, header: HBoxContainer, track_title: Label, history_panel: PanelContainer, actions: HBoxContainer) -> void:
-	LAYOUT.arrange(self)
+	LAYOUT.request_arrange(self)
 
 
 func run_editor_box() -> StyleBoxFlat:
@@ -494,11 +501,11 @@ func run_editor_box() -> StyleBoxFlat:
 
 
 func run_layout_editor_surface_toolbar() -> void:
-	LAYOUT.arrange(self)
+	LAYOUT.request_arrange(self)
 
 
 func run_layout_editor_feedback() -> void:
-	LAYOUT.arrange(self)
+	LAYOUT.request_arrange(self)
 
 
 func run_editor_fit_area() -> Rect2:
@@ -544,7 +551,7 @@ func run_editor_hint(message: String) -> void:
 	editor_state.status.text = message
 	editor_state.status.show()
 	editor_state.hint_active = true
-	LAYOUT.arrange.call_deferred(self)
+	LAYOUT.request_arrange(self)
 	editor_state.hint_generation += 1
 	var generation: int = editor_state.hint_generation
 	var label_id: int = editor_state.status.get_instance_id()
@@ -554,7 +561,7 @@ func run_editor_hint(message: String) -> void:
 			if editor_state.save_error == OK:
 				editor_state.status.text = editor_state.guidance
 				editor_state.status.visible = not editor_state.guidance.is_empty()
-			LAYOUT.arrange.call_deferred(self))
+			LAYOUT.request_arrange(self))
 
 func run_update_editor_save_state() -> void:
 	if not is_instance_valid(editor_state.save_button): return
@@ -588,7 +595,7 @@ func run_update_editor_save_state() -> void:
 		label.text = editor_state.save_button.text
 		label.tooltip_text = editor_state.save_button.tooltip_text
 		label.visible = editor_state.save_error == OK
-	LAYOUT.arrange.call_deferred(self)
+	LAYOUT.request_arrange(self)
 	# Availability is derived here as well as after commits: previews do not
 	# create a document revision, but must still be cancellable with Undo.
 	if is_instance_valid(editor_state.undo):
@@ -601,12 +608,14 @@ func run_retry_editor_save() -> void:
 
 func run_editor_tool() -> String:
 	if not is_instance_valid(editor_state.canvas): return "road"
+	if editor_state.canvas.object_placement_to_resume == "road": return "road"
 	if editor_state.canvas.mode in ["paint","pan"] or (editor_state.canvas.mode == "place" and editor_state.canvas.stamp_kind in ["puddle","water","dirt"]): return "paint"
 	return "objects" if editor_state.canvas.mode in ["objects","place","run"] else "road"
 
 func run_capture_pending_tool() -> Dictionary:
-	var state: Dictionary = {"mode":editor_state.canvas.mode}
-	var keys: Array = {"road":["ghost","piece_kind","snap_matched"],"paint":["paint_points","paint_mode","brush_surface","brush_width","brush_shape","protect_road","stamp_kind","stamp_scale"],"objects":["run_start","run_preview","run_draw","run_shape","free_run","stamp_kind","stamp_scale","stamp_span","stamp_length","stamp_jump_profile","stamp_rotation","stamp_container_color"]}[run_editor_tool()]
+	var tool: String = run_editor_tool()
+	var state: Dictionary = {"mode":"road" if editor_state.canvas.object_placement_to_resume == "road" else editor_state.canvas.mode}
+	var keys: Array = {"road":["ghost","piece_kind","snap_matched"],"paint":["paint_points","paint_mode","brush_surface","brush_width","brush_shape","protect_road","stamp_kind","stamp_scale"],"objects":["run_start","run_preview","run_draw","run_shape","free_run","stamp_kind","stamp_scale","stamp_span","stamp_length","stamp_jump_profile","stamp_rotation","stamp_container_color"]}[tool]
 	for key: String in keys:
 		var value: Variant = editor_state.canvas.get(key)
 		state[key] = value.duplicate(true) if value is Array or value is Dictionary else value
@@ -717,7 +726,6 @@ func run_editor_category(value: String) -> void:
 
 func run_context_button(label: String, glyph: String, action: Callable, chosen: bool = false) -> Button:
 	var button: Button = EditorButton.make(label,glyph,action,chosen)
-	EditorStyle.card(button,chosen)
 	button.surface_biome = TrackTheme.normalized(str(editor_state.document.get("biome",editor_state.document.theme)))
 	button.surface_world = editor_state.world
 	editor_state.context.add_child(button)
@@ -741,7 +749,6 @@ func run_build_editor_tools() -> void:
 		elif int(issue.object) >= 0 and (canvas.mode != "objects" or canvas.selected_object != issue.object):
 			_leave_issue_focus()
 	run_update_test_access()
-	run_update_editor_save_state()
 	editor_state.canvas.road_action = editor_state.geometry if editor_state.geometry != "" else "move"
 	for child: Node in editor_state.context.get_children():
 		editor_state.context.remove_child(child)
@@ -859,11 +866,10 @@ func run_build_editor_tools() -> void:
 			if editor_state.canvas.object_indices().size() > 1:
 				editor_state.status.text = GameText.message("%d objects selected ? drag one to move the group") % editor_state.canvas.object_indices().size()
 			if editor_state.canvas.multi_select and editor_state.canvas.object_indices().size() == 1: editor_state.status.text = "Multi-select: tap to add or remove; drag to move."
-			if editor_state.canvas.issue_marker != Vector2.INF: run_context_button("Move start","race",editor_state.canvas.choose_start_line)
 		else:
 			var stamp_label: String = CreatorCatalog.label(CreatorCatalog.jump_asset(editor_state.canvas.stamp_jump_profile,str(editor_state.document.theme))) if editor_state.canvas.stamp_kind == "jump" else CreatorCatalog.label(editor_state.canvas.stamp_kind)
 			editor_state.status.text = GameText.message(stamp_label)+" / "+GameText.message(("Drag a curve; release to place" if editor_state.canvas.run_shape=="curve" else "Drag a line, or tap its two ends") if editor_state.canvas.mode=="run" else "Tap empty ground to place one object.")
-			if editor_state.canvas.mode=="objects": editor_state.status.text="Tap an object to move, rotate or delete"
+			if editor_state.canvas.mode=="objects": editor_state.status.text="Tap an object or drag a box to select several."
 	run_build_object_controls(category == "objects")
 	var move_view: Button = mount.find_child("EditorMoveView",true,false) as Button
 	if move_view != null: move_view.set_pressed_no_signal(editor_state.canvas.navigation_override)
@@ -1066,14 +1072,14 @@ func run_commit_selection() -> void:
 	run_build_editor_tools()
 
 func run_delete_selection() -> void:
-	if editor_state.canvas.mode in ["objects","place","run"]:
-		if editor_state.canvas.selected_object < 0: return
-		run_remember()
-		var indices: Array[int] = editor_state.canvas.object_indices()
-		indices.reverse()
-		for index: int in indices: editor_state.document.objects.remove_at(index)
-		editor_state.canvas.selected_object = -1
-	else: return
+	var canvas: EditorCanvas = editor_state.canvas
+	if canvas.mode not in ["objects","place","run"] or not canvas.has_map_selection(): return
+	run_remember()
+	var objects: Array[int] = canvas.object_indices()
+	for item: int in range(objects.size()-1,-1,-1): editor_state.document.objects.remove_at(objects[item])
+	for item: int in range(canvas.selected_roads.size()-1,-1,-1): editor_state.document.pieces.remove_at(canvas.selected_roads[item])
+	canvas.selected_object = -1
+	canvas.multi_select = false
 	run_commit_selection()
 
 func run_rotate_object() -> void:
@@ -1089,25 +1095,34 @@ func run_build_object_controls(active: bool) -> void:
 	editor_state.object_controls_panel.visible = active
 	editor_state.object_controls.visible = active
 	if not active: return
-	var selected: bool = editor_state.canvas.mode == "objects" and editor_state.canvas.selected_object >= 0 and editor_state.canvas.selected_object < editor_state.document.objects.size()
-	var state: Dictionary = editor_state.document.objects[editor_state.canvas.selected_object].duplicate(true) if selected else {"kind":editor_state.canvas.stamp_kind,"scale":editor_state.canvas.stamp_scale,"rotation":editor_state.canvas.stamp_rotation,"span":editor_state.canvas.stamp_span,"placement":editor_state.object_browser.placement,"color":editor_state.canvas.stamp_container_color}
-	state["multiple"] = selected and editor_state.canvas.object_indices().size() > 1
+	var canvas: EditorCanvas = editor_state.canvas
+	var selected: bool = canvas.mode == "objects" and canvas.has_map_selection()
+	var props: Array[int] = []
+	if selected: props = canvas.object_indices()
+	var has_props: bool = not props.is_empty()
+	var state: Dictionary = editor_state.document.objects[canvas.selected_object].duplicate(true) if has_props else {"kind":canvas.stamp_kind,"scale":canvas.stamp_scale,"rotation":canvas.stamp_rotation,"span":canvas.stamp_span,"placement":editor_state.object_browser.placement,"color":canvas.stamp_container_color}
+	state["has_props"] = has_props
+	state["multiple"] = props.size()+canvas.selected_roads.size() > 1
+	state["group_size"] = props.size() > 1
+	if state.group_size: state["scale"] = ObjectEditing.size_factor(state)
 	state["mode"] = editor_state.canvas.mode
 	if not selected and editor_state.canvas.stamp_length > 0: state["length"] = editor_state.canvas.stamp_length
-	if selected: state["span"] = CreatorObjects.size_of(state).y
-	if state.kind == "jump": state["jump_profile"] = JumpProfiles.id(state) if selected else editor_state.canvas.stamp_jump_profile
-	var target: String = str(editor_state.document.id)+"/"+str(editor_state.canvas.selected_object if selected else -1)+"/"+str(state.kind)+"/"+str(state.multiple)
+	if has_props: state["span"] = CreatorObjects.size_of(editor_state.document.objects[canvas.selected_object]).y
+	if state.kind == "jump": state["jump_profile"] = JumpProfiles.id(state) if has_props else canvas.stamp_jump_profile
+	var target: String = str([editor_state.document.id,canvas.mode,state.kind,props,canvas.selected_roads])
 	if target != editor_state._object_controls_target:
 		editor_state.object_property = ""
 		editor_state._object_controls_target = target
-	if selected and editor_state.object_property == "actions":
+	if not has_props and selected: editor_state.object_property = ""
+	if has_props and editor_state.object_property == "actions":
 		state["multi_select"] = editor_state.canvas.multi_select
 		state["can_cycle"] = editor_state.canvas.object_cycle_candidates().size() > 1
 	editor_state.object_controls.show_state(state,selected,editor_state.object_property)
 
 func run_object_command(command: String) -> void:
 	var canvas: EditorCanvas = editor_state.canvas
-	if not is_instance_valid(canvas) or canvas.mode != "objects" or canvas.selected_object < 0: return
+	if not is_instance_valid(canvas) or canvas.mode != "objects" or not canvas.has_map_selection(): return
+	if command == "delete" and canvas.active_pointer != -99: return
 	editor_state.object_property = ""
 	match command:
 		"copy": run_duplicate_object()
@@ -1130,6 +1145,9 @@ func run_preview_object_adjustment(property: String, value: float) -> void:
 		touched = canvas.object_indices()
 		changed = ObjectEditing.rotated(objects,touched,value-float(objects[index].rotation))
 		if changed.is_empty(): return
+	elif property == "scale" and canvas.object_indices().size() > 1:
+		touched = canvas.object_indices()
+		changed = ObjectEditing.scaled(objects,touched,value/ObjectEditing.size_factor(objects[index]))
 	else:
 		changed = objects.duplicate()
 		changed[index] = ObjectEditing.resized(objects[index],property,value)
@@ -1150,6 +1168,17 @@ func run_edit_object_control(property: String, value: Variant) -> void:
 	match property:
 		"mode":
 			run_clear_editor_hint()
+			var canvas: EditorCanvas = editor_state.canvas
+			if value == "objects" and (not canvas.selected_roads.is_empty() or canvas.object_indices().size() > 1):
+				var resume: String = canvas.object_placement_to_resume
+				canvas.cancel_gesture(false)
+				canvas.mode = resume if not resume.is_empty() else "objects"
+				canvas.object_placement_to_resume = ""
+				canvas.multi_select = false
+				canvas.selected_object = -1
+				editor_state.object_property = ""
+				run_build_editor_tools()
+				return
 			if value == "objects": editor_state.canvas.object_placement_to_resume = ""
 			if (value == "objects" and editor_state.canvas.mode == "objects" and not selected) or (value == "place" and editor_state.canvas.mode in ["place","run"]):
 				run_build_editor_tools()
@@ -1179,7 +1208,18 @@ func run_edit_object_control(property: String, value: Variant) -> void:
 		"placement": run_object_placement(str(value)); return
 		"rotation": run_set_object_rotation(float(value)); return
 		"scale":
-			if selected: run_scale_object(float(value)-float(editor_state.document.objects[editor_state.canvas.selected_object].get("scale",1.0))); return
+			if selected:
+				var objects: Array = editor_state.document.objects
+				var indices: Array[int] = editor_state.canvas.object_indices()
+				var source: Dictionary = objects[editor_state.canvas.selected_object]
+				if indices.size() > 1:
+					var proposed: Array = ObjectEditing.scaled(objects,indices,float(value)/ObjectEditing.size_factor(source))
+					if proposed != objects and editor_state.canvas.admit("objects",proposed):
+						run_remember()
+						editor_state.document.objects = proposed
+						run_commit_selection()
+				else: run_scale_object(float(value)-float(source.get("scale",1.0)))
+				return
 			editor_state.canvas.stamp_scale = float(value)
 			editor_state.object_browser.stamp_scale = float(value)
 		"span":
@@ -1371,6 +1411,8 @@ func run_restore_editor_history() -> void:
 func run_refresh_editor() -> void:
 	if not is_instance_valid(editor_state.status): return
 	var errors: Array[String] = TrackDocument.validate(editor_state.document)
+	editor_state.session.validated = editor_state.document.duplicate(true)
+	editor_state.session.errors = errors
 	editor_state.status.text = editor_state.guidance if errors.is_empty() else errors[0]
 	editor_state.test_button.disabled = not errors.is_empty()
 	editor_state.publish_button.disabled = not errors.is_empty() or self.publication == null or not self.publication.ready_to_publish(editor_state.document)
@@ -1889,8 +1931,20 @@ func run_confirm_editor_departure(after: Callable, allow_discard: bool = true) -
 	dialog.dialog_text = ""
 	dialog.ok_button_text = "Save"
 	dialog.cancel_button_text = "Cancel"
-	var discard = dialog.add_button("Discard", true, "discard")
+	var keep = dialog.add_button("Keep autosave", true, "keep")
+	keep.visible = allow_discard
+	var discard = dialog.add_button("Delete autosave" if editor_state.saved_snapshot.is_empty() else "Discard changes", true, "discard")
 	discard.visible = allow_discard
+	var form := VBoxContainer.new()
+	form.custom_minimum_size.x = 440
+	dialog.add_child(form)
+	if allow_discard:
+		var explanation := Label.new()
+		explanation.name = "AutosaveExplanation"
+		explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		explanation.text = "Keep autosave leaves this draft in Load track without naming it."
+		if editor_state.saved_snapshot.is_empty(): explanation.text += "\nDelete autosave removes this entire draft."
+		form.add_child(explanation)
 	var field = LineEdit.new()
 	field.name = "SaveDraftName"
 	field.placeholder_text = "Track name"
@@ -1898,7 +1952,7 @@ func run_confirm_editor_departure(after: Callable, allow_discard: bool = true) -
 	field.max_length = 40
 	field.custom_minimum_size = Vector2(440, 52)
 	field.virtual_keyboard_enabled = true
-	dialog.add_child(field)
+	form.add_child(field)
 	var update_save = func(value: String) -> void: dialog.get_ok_button().disabled = value.strip_edges().is_empty()
 	field.text_changed.connect(update_save)
 	update_save.call(field.text)
@@ -1914,6 +1968,15 @@ func run_confirm_editor_departure(after: Callable, allow_discard: bool = true) -
 		dialog.queue_free()
 		if after.is_valid(): after.call())
 	dialog.custom_action.connect(func(action: StringName) -> void:
+		if action == &"keep":
+			dialog.hide()
+			if run_save_draft() != OK:
+				notice_requested.emit("Could not save: " + self.storage.last_error)
+				dialog.queue_free()
+				return
+			dialog.queue_free()
+			if after.is_valid(): after.call()
+			return
 		if action != &"discard": return
 		dialog.hide() # A failed restore/deletion opens its own notice.
 		if not run_discard_editor_document():

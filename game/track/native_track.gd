@@ -10,6 +10,8 @@ const MAX_SLIDE_CONTACTS: int = 12
 var cell_size: float
 var grid_width: int
 var grid_height: int
+# Track the visible substrate without changing puddle grip or coating.
+var puddle_substrate: Dictionary = {}
 var cells := PackedInt32Array()
 var deck_cells := PackedInt32Array()
 var rectangles: Array
@@ -66,6 +68,12 @@ static func from_data(data: Dictionary, hash_value: String, prepared_cells: Pack
 		if object.kind == "speed_bump": track.speed_bump_objects.append(object)
 	track.content_hash = hash_value
 	track.compiled_content_hash = hash_value
+	# Native shipped grids already include the puddle grip stamp. Restore the
+	# visual-only substrate by exact source hash. Creator compiles supply it live.
+	var runs: Array = preload("res://track/builtin_puddle_substrates.gd").RUNS.get(hash_value,[])
+	for i: int in range(0,runs.size(),3):
+		for slot: int in range(runs[i],runs[i]+runs[i+1]):
+			track.puddle_substrate[slot] = runs[i+2]
 	track.identity = data.identity
 	track.cell_size = float(data.cell_size)
 	track.grid_width = int(data.grid_size[0])
@@ -327,6 +335,10 @@ func collision_elevated_at(point: Vector2, route_index: int, radius: float, prev
 func surface_factors(state: VehicleState) -> Vector2:
 	var base: Vector2 = _native_surface_factors(state)
 	var effects: Vector2 = TrackHazards.factors(state,_creator_query().query("fluids",state.position))
+	# Cell 6 is the raster stamp of the same puddle object. Apply its water
+	# resistance once; overlapping fluid objects cannot deepen shallow water.
+	if cell_at(state.position,state.track_elevated) == 6:
+		return Vector2(minf(base.x,effects.x),maxf(base.y,effects.y))
 	return Vector2(base.x*effects.x,base.y+effects.y)
 
 
@@ -376,7 +388,7 @@ func _native_surface_factors(state: VehicleState) -> Vector2:
 		1: return Vector2(0.65, 2.0 + speed * 0.65)
 		2: return Vector2(0.8, 2.0)
 		5: return Vector2(0.95, 0.4)
-		6: return Vector2(0.65, 0.5 + speed * 1.5)
+		6: return TrackHazards.shallow_water_factors(speed)
 		3: return Vector2(0.55, 0.5 + speed * 2.5)
 		7: return Vector2(0.65, 2.0 + speed * 0.9) # Slows even under power, but allows escape from rest.
 	return Vector2(1.0, 0.0)

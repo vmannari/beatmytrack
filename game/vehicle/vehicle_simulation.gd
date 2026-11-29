@@ -5,7 +5,7 @@ extends RefCounted
 
 const RALLY_HANDBRAKE = preload("res://vehicle/rally_handbrake.gd")
 const BRIDGE_FLIGHT = preload("res://vehicle/bridge_flight.gd")
-const PHYSICS_VERSION: String = "arcade-planar-0.77"
+const PHYSICS_VERSION: String = "arcade-planar-0.78"
 const LOW_SPEED_TURN_FADE_END: float = 16.66 # Below 60 km/h, avoiding float32 endpoint arithmetic.
 const SOIL_TORQUE_GAIN: float = 1.35 # Loose verge bite beyond pure longitudinal drag.
 const SOIL_ROUGH_YAW_ACCELERATION: float = 1.45 # rad/s^2 peak spatial tyre deflection.
@@ -129,7 +129,7 @@ func _step(frame: DriveFrame, ground: PlaygroundData = null) -> void:
 		state.tick += 1
 		return
 	var dirt_loss: float = dirt_grip_loss(state.tire_dirt, config.dirty_tire_grip_loss, pickup > 0.0)
-	var tire_grip: float = 1.0 - maxf(dirt_loss, maxf(state.tire_oil * 0.65, state.tire_water * 0.18))
+	var tire_grip: float = 1.0 - maxf(dirt_loss, maxf(state.tire_oil * 0.30, state.tire_water * 0.10))
 	var throttle: float = frame.throttle / 255.0
 	var brake: float = frame.brake / 255.0
 	if config.single_pedal: brake = 0.0
@@ -309,7 +309,7 @@ func _step(frame: DriveFrame, ground: PlaygroundData = null) -> void:
 	var longitudinal_limit: float = config.longitudinal_grip * sqrt(maxf(0.25, 1.0 - lateral_usage * lateral_usage * 0.65))
 	# Fade coating-related longitudinal loss at crawling speed so soil cannot
 	# strand the car against movable props; full penalty applies above 12 m/s.
-	var drive_tire_grip: float = 1.0 - maxf(dirt_loss * smoothstep(3.0, 12.0, speed), maxf(state.tire_oil * 0.65, state.tire_water * 0.18))
+	var drive_tire_grip: float = 1.0 - maxf(dirt_loss * smoothstep(3.0, 12.0, speed), maxf(state.tire_oil * 0.30, state.tire_water * 0.10))
 	longitudinal_limit *= surface.x * drive_tire_grip
 	if config.rear_wheel_drive:
 		# The rear motor shares its tyres with cornering. One-pedal lift blends

@@ -53,7 +53,8 @@ func _initialize() -> void:
 	for hazard: String in ["oil", "puddle"]:
 		var track: NativeTrack = track_for("winter", 0, hazard)
 		var state := VehicleState.new()
-		check(track.surface_factors(state).x < NativeTrack.WINTER_ROAD_GRIP * 0.5, hazard + " still reduces surface grip")
+		var grip: float = track.surface_factors(state).x
+		check(grip < NativeTrack.WINTER_ROAD_GRIP and grip > NativeTrack.WINTER_ROAD_GRIP * 0.5, hazard + " retains a moderate surface grip penalty")
 		var result: Array = simulate(volt, track)
 		check(result != simulate(prior, track), hazard + " retains Volt winter effect")
 		check(result == simulate(volt, VerificationTrack.frozen(track)), hazard + " canonical track parity")

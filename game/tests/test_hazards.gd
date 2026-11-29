@@ -36,12 +36,14 @@ func run() -> void:
 		doc.objects = [{"kind":kind,"position":[0,0],"rotation":0}]
 		var track: NativeTrack = TrackCompiler.compile(doc)
 		var wet: Vector2 = track.surface_factors(state)
-		check(wet.x<normal.x*0.5,kind+" reduces grip")
+		check(wet.x<normal.x and wet.x>normal.x*0.5,kind+" reduces grip without overwhelming normal handling")
 		var sim := VehicleSimulation.new(config); sim.reset(Vector2.ZERO); sim.state.velocity=Vector2(0,12)
 		var baseline := VehicleSimulation.new(config); baseline.reset(Vector2.ZERO); baseline.state.velocity=Vector2(0,12)
 		for i: int in range(20):
 			sim.step(DriveFrame.new(),track); baseline.step(DriveFrame.new(),dry)
-		if kind == "puddle": check(sim.state.velocity.length()<baseline.state.velocity.length()-0.5,"water slows a moving car")
+		if kind == "puddle":
+			var speed_loss: float = baseline.state.velocity.length()-sim.state.velocity.length()
+			check(speed_loss>0.1 and speed_loss<0.5,"shallow water gives modest speed loss")
 		state.track_elevated = true
 		check(TrackHazards.factors(state,doc.objects)==Vector2(1,0),"ground hazard does not affect bridge deck")
 		state.track_elevated = false
@@ -115,6 +117,10 @@ func run() -> void:
 	var drive := DriveFrame.new(); drive.throttle=255
 	for i: int in range(120): approach.step(drive,scenery)
 	check(approach.state.collision_count>0 and approach.state.position.y<point.y,"scenery tree stops an approaching car")
+	if "--physics-only" in OS.get_cmdline_user_args():
+		print("HAZARD_PHYSICS: %d checks, %d failures" % [checks,failures])
+		quit(1 if failures else 0)
+		return
 	var folder: String = "user://hazards_"+str(Time.get_ticks_usec())
 	var app: Node = load("res://core/app.tscn").instantiate()
 	app.set("library",TrackLibrary.new(folder)); app.set("records",LocalRecords.new(folder+"/records.json"))

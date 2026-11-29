@@ -7,14 +7,19 @@ static func factors(state: VehicleState, objects: Array) -> Vector2:
 	var grip: float = 1.0
 	var drag: float = 0.0
 	for object: Dictionary in objects:
-		if object.kind == "oil" and CreatorObjects.contains(object,state.position): grip = minf(grip,0.20)
+		if object.kind == "oil" and CreatorObjects.contains(object,state.position): grip = minf(grip,0.55)
 		if object.kind == "puddle" and CreatorObjects.contains(object,state.position):
-			grip = minf(grip,0.45)
-			drag = maxf(drag,state.velocity.length()*0.65)
+			var water: Vector2 = shallow_water_factors(state.velocity.length())
+			grip = minf(grip,water.x)
+			drag = maxf(drag,water.y)
 		if object.kind == "gravel_trap" and CreatorObjects.contains(object,state.position):
 			grip = minf(grip,0.66)
 			drag = maxf(drag,state.velocity.length()*0.30)
 	return Vector2(grip,drag)
+
+static func shallow_water_factors(speed: float) -> Vector2:
+	# A shallow film adds modest rolling resistance, not deep-water braking.
+	return Vector2(0.82,speed*0.12)
 
 static func ramp_height(point: Vector2, objects: Array) -> float:
 	for object: Dictionary in objects:

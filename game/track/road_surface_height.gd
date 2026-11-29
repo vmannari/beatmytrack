@@ -111,5 +111,6 @@ func ground(point: Vector2) -> float:
 	# Explicit paint wins over authored road geometry, exactly as in rendering.
 	var cell := Vector2i(floori((point.x+track.half_extent.x)/track.cell_size),floori((track.half_extent.y-point.y)/track.cell_size))
 	var slot: int = cell.y*track.grid_width+cell.x
+	if kind == 6 and track.puddle_substrate.get(slot,-1) == 0: return lift
 	var painted: bool = cell.x >= 0 and cell.y >= 0 and cell.x < track.grid_width and cell.y < track.grid_height and slot < track.kerbs.blocked.size() and track.kerbs.blocked[slot] != 0
 	return lift if not painted and on_floor(point) else 0.0

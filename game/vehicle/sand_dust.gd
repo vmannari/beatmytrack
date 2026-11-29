@@ -21,14 +21,16 @@ const MODE_MUD: int = 3
 const MODE_SMOKE: int = 4
 const MODE_WATER: int = 5
 
-const WINTER_PRESENTATION_VERSION: String = "winter-spray-8"
+const WINTER_PRESENTATION_VERSION: String = "winter-spray-9"
 var snow_chips: Array[GPUParticles3D] = []
 var snow_powder: Array[GPUParticles3D] = []
 var snow_impacts: Array[GPUParticles3D] = []
+var snow_clumps: Array[GPUParticles3D] = []
 var snow_push: Array[GPUParticles3D] = []
 var snow_push_position := Vector2.INF
 var _bank_visual_heights: Dictionary = {}
 var snow_in_bank: bool = false
+var _snow_offsets := PackedVector2Array()
 var snow_previous: Vector2
 var snow_previous_valid: bool = false
 var collision_radius: float = 1.55 * HandlingConfig.BODY_SCALE
@@ -71,6 +73,9 @@ var clipping_emitters: Array[GPUParticles3D] = []
 var mud_emitters: Array[GPUParticles3D] = []
 var smoke_emitters: Array[GPUParticles3D] = []
 var water_drops: Array[GPUParticles3D] = []
+const BowWave = preload("res://vehicle/bow_wave.gd")
+var bow_wave: BowWave
+var water_entry_tick := PackedInt32Array([-1,-1,-1,-1])
 var water_paused: bool = false
 var last_strengths := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 
@@ -111,7 +116,10 @@ func prepare_track(track: NativeTrack) -> void:
 	_bind_bridges(track)
 	var theme: String = str(track.metadata.get("theme","pine"))
 	_set_sand_profile(theme)
-	if theme == "storm": _ensure_water()
+	if track.cells.has(3) or track.cells.has(6):
+		_ensure_bow_wave(track)
+		_ensure_water()
+	elif theme == "storm": _ensure_water()
 	if theme == "winter": _ensure_snow()
 	if not track.creator_bridges.is_empty() or track.bridge_height > 0.0: _ensure_deck_clouds()
 
@@ -219,18 +227,21 @@ func _desert_alpha() -> GradientTexture1D:
 
 
 func clear() -> void:
+	if bow_wave != null: bow_wave.clear_water()
+	water_entry_tick.fill(-1)
 	snow_push_position = Vector2.INF
 	snow_in_bank = false
 	snow_previous_valid = false
 	snow_last_burst = -1000
 	snow_burst_count = 0
 	last_strengths.fill(0.0)
-	for emitter: GPUParticles3D in dust_emitters + tyre_emitters + deck_dust_emitters + deck_tyre_emitters + spray_emitters + clipping_emitters + mud_emitters + smoke_emitters + snow_chips + snow_powder + snow_impacts + snow_push + water_drops:
+	for emitter: GPUParticles3D in dust_emitters + tyre_emitters + deck_dust_emitters + deck_tyre_emitters + spray_emitters + clipping_emitters + mud_emitters + smoke_emitters + snow_chips + snow_powder + snow_impacts + snow_clumps + snow_push + water_drops:
 		emitter.restart()
 		emitter.emitting = false
 
 
 func sample(state: VehicleState, frame: DriveFrame, track: NativeTrack, bridge: BridgePresentation = null) -> void:
+	if bow_wave != null: bow_wave.age_pulses(state.tick)
 	if track != null:
 		_bind_bridges(track,bridge)
 		_set_sand_profile(str(track.metadata.get("theme","pine")))
@@ -242,7 +253,7 @@ func sample(state: VehicleState, frame: DriveFrame, track: NativeTrack, bridge: 
 	if storm: _ensure_water()
 	if winter: _ensure_snow()
 	elif not snow_chips.is_empty():
-		for emitter: GPUParticles3D in snow_chips+snow_powder+snow_impacts+snow_push: emitter.emitting = false
+		for emitter: GPUParticles3D in snow_chips+snow_powder+snow_impacts+snow_clumps+snow_push: emitter.emitting = false
 		snow_push_position = Vector2.INF
 		snow_in_bank = false
 		snow_previous_valid = false
@@ -253,6 +264,10 @@ func sample(state: VehicleState, frame: DriveFrame, track: NativeTrack, bridge: 
 	var front: Vector2 = state.position + forward * wheelbase * 0.5
 	var contacts: Array[Vector2] = [rear-right*track_width*0.5,rear+right*track_width*0.5,front-right*track_width*0.5,front+right*track_width*0.5]
 	var axle_values := PackedFloat32Array([REAR_AXLE,REAR_AXLE,FRONT_AXLE,FRONT_AXLE])
+	var displaced := Vector2.ZERO
+	var wet_wheels := 0
+	var displaced_depth := 0.0
+	var puddle_wheels := 0
 	for wheel: int in range(4):
 		var world_position: Vector3 = VisualGeometry.world(contacts[wheel]) + Vector3(0,0.025,0)
 		if bridge != null:
@@ -272,14 +287,15 @@ func sample(state: VehicleState, frame: DriveFrame, track: NativeTrack, bridge: 
 				strengths.y = maxf(strengths.y,0.30*smoothstep(0.8,12.0,state.velocity.length()))
 		last_strengths[wheel] = maxf(0.0,strengths.x)
 		var wheel_velocity: Vector2 = state.velocity + right * (state.yaw_rate * axle_values[wheel] * wheelbase * 0.5) - forward * (state.yaw_rate * side * track_width * 0.5)
+		var standing_water: bool = kind in [3,6,11]
+		if standing_water:
+			_ensure_water()
+			displaced += Vector2(world_position.x,world_position.z)
+			wet_wheels += 1
+			if kind == 6: puddle_wheels += 1
+			displaced_depth += 1.0 if kind == 3 else (0.58 if kind == 6 else 0.40)
 		if not water_drops.is_empty():
-			var water_strength: float = 0.60*smoothstep(3.0,26.0,wheel_velocity.length()) if storm and kind == 9 else 0.0
-			_configure(water_drops[wheel],world_position+Vector3.UP*0.07,wheel_velocity,water_strength)
-			if water_strength > 0.012:
-				var fan: Vector3 = VisualGeometry.world(-wheel_velocity.normalized()+right*side*0.18)+Vector3.UP*0.15
-				var local_fan: Vector3 = (water_drops[wheel].basis.inverse()*fan).normalized()
-				var process: ParticleProcessMaterial = water_drops[wheel].process_material
-				if not process.direction.is_equal_approx(local_fan): process.direction = local_fan
+			_sample_water(wheel,world_position,wheel_velocity,right*side,kind,standing_water,state.tick)
 		if winter:
 			_sample_snow(wheel,contacts[wheel],world_position,wheel_velocity,kind,state,frame,track)
 		_configure(dust_emitters[wheel],world_position,wheel_velocity,strengths.x if not state.track_elevated else -1.0)
@@ -294,6 +310,22 @@ func sample(state: VehicleState, frame: DriveFrame, track: NativeTrack, bridge: 
 		if wheel < 2: _configure(mud_emitters[wheel],world_position+Vector3(0,0.025,0),wheel_velocity,grass_strengths.y)
 		var smoke_strength: float = asphalt_smoke_strength(state,frame,axle_values[wheel]) if kind in [0,5] else -1.0
 		_configure(smoke_emitters[wheel],world_position+Vector3(0,0.04,0),wheel_velocity,smoke_strength)
+
+	if wet_wheels == 0:
+		if bow_wave != null: bow_wave.release_water()
+		return
+	_ensure_bow_wave(track)
+	var height := lerpf(bow_wave.pond_height,0.05,float(puddle_wheels)/wet_wheels)
+	bow_wave.displace(state,forward,displaced/float(wet_wheels),displaced_depth/float(wet_wheels),height)
+
+
+func _ensure_bow_wave(track: NativeTrack) -> void:
+	if bow_wave != null and bow_wave.source == track: return
+	if bow_wave == null:
+		bow_wave = BowWave.new()
+		bow_wave.name = "BowWave"
+		add_child(bow_wave)
+	bow_wave.configure(track,Vector2(track_width*0.59,wheelbase*0.82))
 
 
 static func emission_strengths(state: VehicleState, frame: DriveFrame, wheel_side: float, axle: float) -> Vector2:
@@ -336,11 +368,13 @@ static func asphalt_smoke_strength(state: VehicleState, frame: DriveFrame, axle:
 
 
 func _stop() -> void:
+	if bow_wave != null: bow_wave.release_water()
+	water_entry_tick.fill(-1)
 	snow_push_position = Vector2.INF
 	snow_previous_valid = false
 	snow_in_bank = false
 	last_strengths.fill(0.0)
-	for emitter: GPUParticles3D in dust_emitters + tyre_emitters + deck_dust_emitters + deck_tyre_emitters + spray_emitters + clipping_emitters + mud_emitters + smoke_emitters + snow_chips + snow_powder + snow_impacts + snow_push + water_drops:
+	for emitter: GPUParticles3D in dust_emitters + tyre_emitters + deck_dust_emitters + deck_tyre_emitters + spray_emitters + clipping_emitters + mud_emitters + smoke_emitters + snow_chips + snow_powder + snow_impacts + snow_clumps + snow_push + water_drops:
 		emitter.emitting = false
 		emitter.amount_ratio = 0.0
 
@@ -661,12 +695,52 @@ func set_water_paused(paused: bool) -> void:
 		if child is GPUParticles3D: child.speed_scale = 0.0 if paused else 1.0
 
 
+func _sample_water(wheel: int, at: Vector3, velocity: Vector2, outward: Vector2, kind: int, standing: bool, tick: int) -> void:
+	var drops := water_drops[wheel]
+	var speed := velocity.length()
+	var strength := 0.0
+	var launch := 0.0
+	var lateral := 0.18
+	var lift := 0.15
+	var size := 1.0
+	if standing:
+		if water_entry_tick[wheel] < 0 or tick < water_entry_tick[wheel]:
+			water_entry_tick[wheel] = tick
+		var elapsed := float(tick-water_entry_tick[wheel])/VehicleSimulation.TICK_RATE
+		var surge := 1.0-smoothstep(0.0,0.19,elapsed)
+		var displacement := 1.0 if kind == 3 else (0.72 if kind == 6 else 0.48)
+		var motion := smoothstep(0.8,13.0,speed)
+		strength = motion*displacement*(0.65+0.35*surge)
+		launch = 1.4+motion*displacement*(4.8+2.8*surge)
+		lateral = 0.80+0.85*surge
+		lift = 0.38+0.48*surge
+		size = 1.0+motion*displacement*(1.05+0.70*surge)
+	else:
+		water_entry_tick[wheel] = -1
+		if kind == 9:
+			strength = smoothstep(2.0,22.0,speed)*(0.64 if wheel < 2 else 0.46)
+			launch = 1.4+2.4*smoothstep(2.0,24.0,speed)
+	_configure(drops,at+Vector3.UP*0.07,velocity,strength)
+	if not drops.emitting: return
+	var process := drops.process_material as ParticleProcessMaterial
+	var fan := VisualGeometry.world(-velocity.normalized()+outward*lateral)+Vector3.UP*lift
+	var direction := (drops.basis.inverse()*fan).normalized()
+	if not process.direction.is_equal_approx(direction): process.direction = direction
+	if not is_equal_approx(process.initial_velocity_max,launch):
+		process.initial_velocity_min = launch*0.48
+		process.initial_velocity_max = launch
+	if not is_equal_approx(process.scale_max,size*1.28):
+		process.scale_min = size*0.72
+		process.scale_max = size*1.28
+
+
 func _ensure_water() -> void:
 	if not water_drops.is_empty(): return
 	for wheel: int in range(4):
 		# Water is short ballistic droplets, never an expanding smoke/dust puff.
 		var drops := _emitter("WaterDrops%d" % wheel,56,0.24,Vector2(0.04,0.10),Color(0.80,0.88,0.92,0.48),MODE_WATER)
 		var process: ParticleProcessMaterial = drops.process_material
+		process.particle_flag_align_y = true
 		process.direction = Vector3(0,0.15,-1.0).normalized()
 		process.spread = 18.0
 		process.initial_velocity_min = 1.2
@@ -683,6 +757,7 @@ func _ensure_water() -> void:
 
 func _ensure_snow() -> void:
 	if not snow_chips.is_empty(): return
+	_snow_offsets.resize(12)
 	for wheel: int in range(4):
 		var chips: GPUParticles3D = _emitter("SnowChips%d" % wheel,64,0.70,Vector2(0.09,0.11),Color(0.88,0.94,1.0,0.90),MODE_SAND_SPRAY)
 		var process: ParticleProcessMaterial = chips.process_material
@@ -699,8 +774,40 @@ func _ensure_snow() -> void:
 		(powder.process_material as ParticleProcessMaterial).scale_curve = _bounded_growth([0.35,0.6,1.0,1.2])
 		snow_powder.append(powder)
 		add_child(powder)
+	var lump := SphereMesh.new()
+	lump.radial_segments = 5
+	lump.rings = 1
+	lump.radius = 0.085
+	lump.height = 0.105
+	var crust := StandardMaterial3D.new()
+	crust.albedo_color = Color(0.91,0.95,0.98)
+	crust.roughness = 1.0
+	lump.material = crust
 	for index: int in range(2):
-		var burst: GPUParticles3D = _snow_cloud("SnowBankImpact%d" % index,12,0.42,Vector2(1.32,0.98),0.72)
+		# A few heavier pieces carry the impact through the thinner powder veil.
+		var clumps := GPUParticles3D.new()
+		clumps.name = "SnowBankClumps%d" % index
+		clumps.emitting = false
+		clumps.one_shot = true
+		clumps.explosiveness = 1.0
+		clumps.local_coords = false
+		clumps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		clumps.amount = 8
+		clumps.lifetime = 0.46
+		clumps.fixed_fps = 30
+		clumps.visibility_aabb = AABB(Vector3(-4,-2,-4),Vector3(8,6,8))
+		clumps.draw_pass_1 = lump
+		var debris := ParticleProcessMaterial.new()
+		debris.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		debris.emission_sphere_radius = 0.16
+		debris.spread = 32.0
+		debris.gravity = Vector3(0,-12,0)
+		debris.scale_curve = _bounded_growth([0.9,1.0,0.82,0.02])
+		clumps.process_material = debris
+		clumps.speed_scale = 0.0 if water_paused else 1.0
+		snow_clumps.append(clumps)
+		add_child(clumps)
+		var burst: GPUParticles3D = _snow_cloud("SnowBankImpact%d" % index,10,0.42,Vector2(1.05,0.72),0.76)
 		burst.one_shot = true
 		burst.explosiveness = 1.0
 		burst.randomness = 0.0
@@ -714,7 +821,7 @@ func _ensure_snow() -> void:
 	for index: int in range(2):
 		# Compact powder rolls outward, then falls and thins. Reuse the textured
 		# dust renderer with twenty total puffs instead of forty-eight solid clods.
-		var push: GPUParticles3D = _snow_cloud("SnowBankPush%d" % index,10,0.62,Vector2(1.67,1.04),0.64)
+		var push: GPUParticles3D = _snow_cloud("SnowBankPush%d" % index,10,0.48,Vector2(1.28,0.76),0.72)
 		(push.process_material as ParticleProcessMaterial).emission_sphere_radius = 0.20
 		snow_push.append(push)
 		add_child(push)
@@ -783,24 +890,27 @@ func _sample_bank_impact(state: VehicleState, track: NativeTrack) -> void:
 	var push_at := Vector2.INF
 	var push_height: float = 0.0
 	var touching: bool = false
-	var direction: float = state.velocity.angle()
+	var travel_axis := state.velocity.normalized()
+	var ray := travel_axis
+	var radial_step := Vector2(0.8660254,0.5) # 30 degrees
 	var half_length: float = maxf(collision_radius,wheelbase*0.5+0.80*HandlingConfig.BODY_SCALE)
 	var half_width: float = track_width*0.5+0.12*HandlingConfig.BODY_SCALE
 	var forward: Vector2 = state.forward()
 	var right: Vector2 = state.right()
-	var offsets := PackedVector2Array()
+	# Test both sides of travel, front to back. Rotate the unit ray once per pair.
 	for index: int in range(12):
-		var offset: int = (index+1)/2 * (1 if index%2 == 1 else -1)
-		var ray: Vector2 = Vector2.from_angle(direction+float(offset)*TAU/12.0)
-		var along: float = ray.dot(forward)/half_length
-		var across: float = ray.dot(right)/half_width
-		offsets.append(ray/sqrt(along*along+across*across))
+		if index % 2 == 1:
+			ray = Vector2(ray.x*radial_step.x-ray.y*radial_step.y,ray.x*radial_step.y+ray.y*radial_step.x)
+		var sample_ray := ray if index % 2 == 1 else 2.0*travel_axis*travel_axis.dot(ray)-ray
+		var along: float = sample_ray.dot(forward)/half_length
+		var across: float = sample_ray.dot(right)/half_width
+		_snow_offsets[index] = sample_ray/sqrt(along*along+across*across)
 	# Sweep a body envelope with bumper overhang, leading edge first, not wheel positions.
 	for step: int in range(1,steps+1):
 		var center: Vector2 = start.lerp(state.position,float(step)/steps)
 		touching = false
 		push_at = Vector2.INF
-		for offset: Vector2 in offsets:
+		for offset: Vector2 in _snow_offsets:
 			var point: Vector2 = center+offset
 			var height: float = track.snow_banks.height_at(point)
 			if height <= 0.035: continue
@@ -810,18 +920,36 @@ func _sample_bank_impact(state: VehicleState, track: NativeTrack) -> void:
 			if entry == Vector2.INF: entry = point
 			# Only the first hit and whether this sweep position touches are needed.
 			break
-	if touching: _sample_bank_push(state,push_at,push_height,maxf(push_height,track.snow_banks.height_at(state.position)))
+	if touching: _sample_bank_push(state,push_at,push_height,maxf(push_height,track.snow_banks.height_at(state.position)),track.snow_banks)
 	else: _stop_bank_push()
 	if entry != Vector2.INF and not snow_in_bank and state.velocity.length() > 2.5 and state.tick-snow_last_burst > 50:
-		var burst: GPUParticles3D = snow_impacts[snow_burst_count%2]
+		var slot := snow_burst_count % snow_impacts.size()
+		var burst: GPUParticles3D = snow_impacts[slot]
+		var speed := state.velocity.length()
+		var incidence := maxf(0.0,(entry-start).normalized().dot(travel_axis))
+		var strike := smoothstep(2.5,16.0,speed)*(0.30+0.70*incidence)
 		snow_impact_position = entry
-		burst.position = VisualGeometry.world(entry)+Vector3.UP*(_snow_surface_height(entry,track.snow_banks.height_at(entry))+0.35)
-		burst.amount_ratio = clampf(state.velocity.length()/12.0,0.25,1.0)
+		burst.position = VisualGeometry.world(entry)+Vector3.UP*(_snow_surface_height(entry,track.snow_banks.height_at(entry))+0.17)
+		burst.amount_ratio = 0.20+0.80*strike
 		var impact_process: ParticleProcessMaterial = burst.process_material
 		var travel: Vector3 = VisualGeometry.world(state.velocity.normalized())
-		impact_process.direction = (travel+Vector3.UP*0.22).normalized()
+		impact_process.direction = (travel+Vector3.UP*(0.20+0.38*strike)).normalized()
 		impact_process.initial_velocity_min = clampf(state.velocity.length()*0.24,1.3,3.5)
 		impact_process.initial_velocity_max = clampf(state.velocity.length()*0.42,2.0,5.0)
+		impact_process.scale_min = 0.34+0.40*strike
+		impact_process.scale_max = 0.58+0.72*strike
+		var clumps := snow_clumps[slot]
+		if strike > 0.12:
+			clumps.position = burst.position
+			clumps.amount_ratio = strike
+			var debris := clumps.process_material as ParticleProcessMaterial
+			debris.direction = (travel+Vector3.UP*0.78).normalized()
+			debris.initial_velocity_min = 1.1+1.8*strike
+			debris.initial_velocity_max = 2.0+3.1*strike
+			debris.scale_min = 0.35+0.25*strike
+			debris.scale_max = 0.72+0.68*strike
+			clumps.restart()
+			clumps.emitting = true
 		burst.restart()
 		burst.emitting = true
 		snow_last_burst = state.tick
@@ -836,22 +964,31 @@ func _stop_bank_push() -> void:
 		emitter.emitting = false
 		emitter.amount_ratio = 0.0
 
-func _sample_bank_push(state: VehicleState, at: Vector2, height: float, embedded_height: float) -> void:
+func _sample_bank_push(state: VehicleState, at: Vector2, height: float, embedded_height: float, source_snow: SnowBanks) -> void:
 	snow_push_position = at
 	var speed: float = state.velocity.length()
 	var travel: Vector2 = state.velocity.normalized()
 	var sideways: Vector2 = travel.orthogonal()
 	var pressure: float = clampf(embedded_height/SnowBanks.BANK_HEIGHT,0.0,1.0)
-	var amount: float = pressure*(0.4+0.6*smoothstep(0.1,4.0,speed))
+	var load := smoothstep(0.25,11.0,speed)
+	var amount: float = pressure*(0.32+0.68*load)
+	var bias := clampf((at-state.position).dot(sideways)/maxf(track_width*0.5,0.1),-1.0,1.0)
 	for index: int in range(snow_push.size()):
 		var emitter: GPUParticles3D = snow_push[index]
 		var side: float = -1.0 if index == 0 else 1.0
-		emitter.position = VisualGeometry.world(at+sideways*side*0.12)+Vector3.UP*(_snow_surface_height(at,height)+0.16)
-		emitter.amount_ratio = amount
-		emitter.emitting = amount > 0.012
+		var shoulder := at+sideways*side*track_width*0.32
+		var shoulder_height := source_snow.height_at(shoulder)
+		if shoulder_height <= 0.035:
+			shoulder = at
+			shoulder_height = height
+		emitter.position = VisualGeometry.world(shoulder)+Vector3.UP*(_snow_surface_height(shoulder,shoulder_height)+0.09)
+		emitter.amount_ratio = amount*(1.0-0.74*maxf(0.0,-side*bias))
+		emitter.emitting = emitter.amount_ratio > 0.012
 		var process: ParticleProcessMaterial = emitter.process_material
 		process.direction = (VisualGeometry.world(travel*0.40+sideways*side*0.85)+Vector3.UP*0.22).normalized()
-		process.initial_velocity_min = 0.6+minf(speed,8.0)*0.10
+		process.scale_min = 0.44+0.36*load
+		process.scale_max = 0.74+0.46*load
+		process.initial_velocity_min = 0.40+minf(speed,8.0)*0.12
 		process.initial_velocity_max = 1.3+minf(speed,8.0)*0.25
 
 func cloud_emitters() -> Array[GPUParticles3D]:

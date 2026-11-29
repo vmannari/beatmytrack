@@ -7,6 +7,7 @@ static func digest(track: NativeTrack) -> String:
 		track.finish_center,track.finish_forward,track.finish_half_width,track.tyre_origins,
 		track.bridge_axis,track.bridge_height,track.creator_bridges,track.hazard_objects,
 		track.kerbs.triangles,track.snow_banks.triangles]
+	if not track.puddle_substrate.is_empty(): inputs.append(track.puddle_substrate)
 	for key: String in ["theme","creator_document","scenery_objects","representative_width_m","bridges"]:
 		inputs.append(track.metadata.get(key))
 	for mask: Image in [track.editor_overlay_mask,track.editor_road_mask]:

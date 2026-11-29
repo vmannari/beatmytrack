@@ -45,24 +45,16 @@ static func build(parent: Node3D, object: Dictionary) -> void:
 	elif object.kind == "gravel_trap":
 		_gravel(tool,half,scale_value)
 	else:
-		var color := Color("1c252b") if object.kind == "oil" else Color("476a70")
-		for i: int in range(48):
-			var a: float = TAU*i/48.0
-			var b: float = TAU*(i+1)/48.0
-			var p := Vector3(cos(a)*half.x,0.05,sin(a)*half.y)
-			p.x *= CreatorObjects.spill_radius(a); p.z *= CreatorObjects.spill_radius(a)
-			var q := Vector3(cos(b)*half.x,0.05,sin(b)*half.y)
-			q.x *= CreatorObjects.spill_radius(b); q.z *= CreatorObjects.spill_radius(b)
-			tool.set_color(color)
-			for v: Vector3 in [Vector3(0,0.05,0),q,p]: tool.add_vertex(v)
-		# Broken broad sheen follows the liquid surface; no emissive rainbow.
-		for arc: int in range(3):
-			for i: int in range(12):
-				var a: float = -0.62+float(i)*0.07+arc*1.6
-				var b: float = a+0.066
-				var radius: float = 0.45+arc*0.14
-				var width: float = 0.015 if object.kind == "oil" else 0.028
-				CreatorBridgeVisual.quad(tool,Vector3(cos(a)*half.x*radius,0.052,sin(a)*half.y*radius),Vector3(cos(b)*half.x*radius,0.052,sin(b)*half.y*radius),Vector3(cos(b)*half.x*(radius+width),0.052,sin(b)*half.y*(radius+width)),Vector3(cos(a)*half.x*(radius+width),0.052,sin(a)*half.y*(radius+width)),Color("354549") if object.kind == "oil" else Color("70948d"))
+		# One upward-facing sheet follows the canonical spill perimeter. UV2
+		# carries distance to that perimeter even on an irregular boundary.
+		for i: int in range(80):
+			tool.set_uv(Vector2(0.5,0.5)); tool.set_uv2(Vector2.ZERO)
+			tool.add_vertex(Vector3(0,0.05,0))
+			for edge: int in [i,(i+1)%80]:
+				var angle := TAU*edge/80.0
+				var uv := Vector2.from_angle(angle)*CreatorObjects.spill_radius(angle)
+				tool.set_uv(uv*0.5+Vector2(0.5,0.5)); tool.set_uv2(Vector2.RIGHT)
+				tool.add_vertex(Vector3(uv.x*half.x,0.05,uv.y*half.y))
 	tool.generate_normals()
 	tool.index()
 	var mesh := MeshInstance3D.new()
@@ -73,7 +65,9 @@ static func build(parent: Node3D, object: Dictionary) -> void:
 	mesh.rotation.y = deg_to_rad(float(object.rotation))
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://track/hazard.gdshader")
-	material.set_shader_parameter("water",object.kind == "puddle")
+	if object.kind in ["oil","puddle"]:
+		material.shader = preload("res://track/liquid_film.gdshader")
+		material.set_shader_parameter("water",object.kind == "puddle")
 	if object.kind == "jump" and JumpProfiles.rounded(JumpProfiles.id(object)):
 		var sand: bool = JumpProfiles.id(object) == "dune_v1"
 		material.shader = preload("res://track/jump_earth.gdshader")
@@ -81,6 +75,7 @@ static func build(parent: Node3D, object: Dictionary) -> void:
 		material.set_shader_parameter("earth_color",TrackTheme.DESERT[0] if sand else Color("89734f"))
 		material.set_shader_parameter("desert_road_albedo",preload("res://track/track_visual_assets.gd").DESERT_ROAD_ALBEDO)
 		material.set_shader_parameter("desert_road_reference",preload("res://track/track_visual_assets.gd").desert_road_reference)
+	if object.kind == "puddle": mesh.layers |= preload("res://track/water_reflection.gd").RECEIVER
 	mesh.material_override = material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mesh)

@@ -14,8 +14,11 @@ func run() -> void:
 	var material_ids: Dictionary = {}
 	var emitters: Array[GPUParticles3D] = []
 	var material: ShaderMaterial
+	if dust.snow_clumps.size() != 2 or dust.snow_clumps[0].draw_pass_1 != dust.snow_clumps[1].draw_pass_1:
+		printerr("impact clumps should share their rigid mesh"); quit(1); return
 	for child: Node in dust.get_children():
 		if not child is GPUParticles3D: continue
+		if child in dust.snow_clumps: continue
 		emitters.append(child)
 		material = child.draw_pass_1.surface_get_material(0)
 		var hash: String = material.shader.code.sha256_text()

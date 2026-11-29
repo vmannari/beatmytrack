@@ -118,8 +118,10 @@ static func authored_barrier_cells(track: NativeTrack, editor_preview: bool) -> 
 static func terrain_cells(track: NativeTrack, editor_preview: bool) -> PackedInt32Array:
 	# Only masked cells can differ from collision. Keep the driving grid intact.
 	var mask: PackedByteArray = authored_barrier_cells(track,editor_preview)
-	if mask.is_empty(): return track.cells
+	if mask.is_empty() and track.puddle_substrate.is_empty(): return track.cells
 	var cells: PackedInt32Array = track.cells.duplicate()
+	for slot: int in track.puddle_substrate:
+		if cells[slot] == 6: cells[slot] = track.puddle_substrate[slot]
 	var hide_boundary: bool = hide_creator_boundary(track,editor_preview)
 	var index: int = mask.find(1)
 	while index >= 0:

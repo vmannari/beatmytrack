@@ -16,7 +16,7 @@ static func apply(source: ArrayMesh, kind: String, length: float = -1.0) -> Arra
 	var snow := SurfaceTool.new(); snow.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var span: float = length if length >= 0 else 6.0
 	match kind:
-		"log": _sheet(snow,Vector3(0,0.40,0),3.88,0.64,0.07,2)
+		"log": preload("res://track/fallen_birch.gd").snow(snow)
 		"barrier": _sheet(snow,Vector3(0,0.944,0),span,0.37,0.065)
 		"cone":
 			_sheet(snow,Vector3(0,0.131,0),0.69,0.69,0.025)
@@ -30,14 +30,20 @@ static func apply(source: ArrayMesh, kind: String, length: float = -1.0) -> Arra
 			for z: float in [-0.30,0.30]: _sheet(snow,Vector3(0,5.243,z),11.4,0.18,0.065)
 			for x: float in [-5.7,5.7]: _sheet(snow,Vector3(x,0.302,0),0.62,1.02,0.065)
 		"shed", "hut":
-			var width: float = 7.0 if kind == "shed" else 2.5
-			var depth: float = 5.0 if kind == "shed" else 2.5
-			_sheet(snow,Vector3(0,4.025,0),width+0.32,depth+0.32,0.11,1)
-			for side: float in [-1.0,1.0]:
-				for i: int in range(1,mini(10,ceili(width))+1):
-					var x: float = lerpf(-width*0.46,width*0.46,float(i)/(mini(10,ceili(width))+1))
-					var top := Vector3(x,3.10,side*(depth*0.5+0.16))
-					PropGeometry.tube(snow,top,top-Vector3.UP*(0.09+0.035*(i%4)),0.026,0.002,Color("b9d2e3"),5)
+			var buildings = preload("res://track/circuit_buildings.gd")
+			var width := 7.28 if kind == "shed" else 2.80
+			var profile: Array = buildings.GARAGE_ROOF if kind == "shed" else buildings.HUT_ROOF
+			for pitch: int in range(0,profile.size()-1,2):
+				var a: Vector2 = profile[pitch]
+				var b: Vector2 = profile[pitch+1]
+				var offset := Vector2(0,0.055)
+				buildings.section(snow,-width*0.5,width*0.5,[a,b,b+offset,a+offset],SNOW)
+			for eave: Vector2 in [profile.front(),profile.back()]:
+				var count := ceili(width)
+				for i: int in range(count):
+					var x := width*((i+0.5)/count-0.5)
+					var top := Vector3(x,eave.y+0.024,eave.x)
+					PropGeometry.tube(snow,top,top-Vector3.UP*(0.09+0.035*(i%4)),0.026,0.002,SHADE,5)
 		"tyre_stack": PropGeometry.ring(snow,Vector3(0,0.607,0),Vector3.UP,0.454,0.245,0.044,SNOW,32)
 	snow.generate_normals()
 	var tool := SurfaceTool.new(); tool.begin(Mesh.PRIMITIVE_TRIANGLES)

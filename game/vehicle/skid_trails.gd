@@ -35,6 +35,7 @@ var desert_sand: bool = false:
 		if desert_sand == value: return
 		desert_sand = value
 		if _bridge_material != null: _bridge_material.set_shader_parameter("desert_sand_trails",value)
+var _has_water := false
 var _bridge_track: NativeTrack
 var _bridge_presentation: BridgePresentation
 var _bridge_material: ShaderMaterial
@@ -187,6 +188,7 @@ func sample(state: VehicleState, frame: DriveFrame, bridge: BridgePresentation =
 
 func _bind_bridges(track: NativeTrack, bridge: BridgePresentation = null) -> void:
 	if _bridge_material == null or (_bridge_track == track and _bridge_presentation == bridge): return
+	_has_water = track != null and (track.cells.has(3) or track.cells.has(6))
 	_bridge_track = track
 	_bridge_presentation = bridge
 	var height_offset: float = 0.0
@@ -235,6 +237,7 @@ static func surface_at(track: NativeTrack, point: Vector3, elevated: bool) -> in
 
 
 static func physics_intensity(state: VehicleState, frame: DriveFrame, surface_kind: int, wheel_side: float, axle: float = -1.0) -> float:
+	if surface_kind in [3,6,11]: return 0.0
 	var speed: float = state.velocity.length()
 	var lateral_speed: float = absf(state.velocity.dot(state.right()))
 	var slip: float = smoothstep(0.035, 0.62, absf(state.slip_angle()))
@@ -244,7 +247,7 @@ static func physics_intensity(state: VehicleState, frame: DriveFrame, surface_ki
 	var rolling_surface: float = 0.0
 	if surface_kind in [1, 2, 7, 10]: rolling_surface = smoothstep(1.0, 16.0, speed) * 0.34
 	elif surface_kind == 8: rolling_surface = smoothstep(2.0,18.0,speed)*0.18
-	elif surface_kind in [3, 6, 9, 11]: rolling_surface = smoothstep(2.0, 18.0, speed) * 0.20
+	elif surface_kind == 9: rolling_surface = smoothstep(2.0, 18.0, speed) * 0.20
 	var contamination: float = state.tire_dirt * smoothstep(1.0, 12.0, speed) * 0.82
 	var dynamic: float
 	if axle > 0.0:
@@ -280,19 +283,25 @@ static func _four_intensities(state: VehicleState, frame: DriveFrame, left_kind:
 
 
 static func _intensity_from_shared(speed: float, dynamic: float, contamination: float, yaw_rate: float, longitudinal_sign: float, surface_kind: int, wheel_side: float) -> float:
+	if surface_kind in [3,6,11]: return 0.0
 	var rolling_surface: float = 0.0
 	if surface_kind in [1, 2, 7, 10]: rolling_surface = smoothstep(1.0, 16.0, speed) * 0.34
 	elif surface_kind == 8: rolling_surface = smoothstep(2.0,18.0,speed)*0.18
-	elif surface_kind in [3, 6, 9, 11]: rolling_surface = smoothstep(2.0, 18.0, speed) * 0.20
+	elif surface_kind == 9: rolling_surface = smoothstep(2.0, 18.0, speed) * 0.20
 	var strength: float = maxf(dynamic,maxf(rolling_surface,contamination))
 	var load_bias: float = clampf(1.0 + wheel_side * yaw_rate * longitudinal_sign * 0.16, 0.72, 1.28)
 	return clampf(strength * load_bias, 0.0, 1.0)
 
 
 func _mark(a: Vector3, b: Vector3, dirt: float, surface_kind: int = -1, strength: float = 1.0, wheel: int = -1, start_strength: float = -1.0, end_strength: float = -1.0) -> void:
+	# Check the whole ribbon footprint. Endpoints alone miss a narrow wet
+	# cell when the wheel crosses a corner or both samples land on dry ground.
+	var width := _surface_width(surface_kind,strength)
+	if surface_kind in [3,6,11] or (_has_water and not _previous_elevated and _crosses_water(a,b,width*0.5)):
+		if wheel >= 0: _previous_marks[wheel] = -1
+		return
 	var style: Vector4 = _surface_style(surface_kind, dirt, strength, desert_sand)
 	var tint := Color(style.x, style.y, style.z, style.w)
-	var width: float = _surface_width(surface_kind, strength)
 	var relief: float = _surface_relief(surface_kind, strength)
 	var delta: Vector3 = b-a
 	if delta.x*delta.x+delta.z*delta.z < 0.000001: return
@@ -322,6 +331,19 @@ func _mark(a: Vector3, b: Vector3, dirt: float, surface_kind: int = -1, strength
 	cursor = (cursor + 1) % CAPACITY
 
 
+func _crosses_water(a: Vector3, b: Vector3, half_width: float) -> bool:
+	var t := _bridge_track
+	var start := (Vector2(a.x,a.z)+t.half_extent)/t.cell_size
+	var end := (Vector2(b.x,b.z)+t.half_extent)/t.cell_size
+	var margin := Vector2.ONE*(half_width/t.cell_size+0.35)
+	var low := Vector2i((start.min(end)-margin).floor()).max(Vector2i.ZERO)
+	var high := Vector2i((start.max(end)+margin).floor()).min(Vector2i(t.grid_width-1,t.grid_height-1))
+	for y in range(low.y,high.y+1):
+		for x in range(low.x,high.x+1):
+			if t.cells[y*t.grid_width+x] in [3,6]: return true
+	return false
+
+
 func _surface_style(kind: int, dirt: float, strength: float = 1.0, desert: bool = false) -> Vector4:
 	# Colors describe the material displaced by a tyre, rather than painting the
 	# same black stripe everywhere. Dirt carried onto a hard surface fades with
@@ -330,12 +352,11 @@ func _surface_style(kind: int, dirt: float, strength: float = 1.0, desert: bool 
 	match kind:
 		1: result = Vector4(GRASS_SOIL_PIGMENT.r, GRASS_SOIL_PIGMENT.g, GRASS_SOIL_PIGMENT.b, 0.60) # Warm brown soil exposed through crushed grass.
 		2: result = Vector4(0.68, 0.53, 0.32, 0.52) # Compressed dirt or sand groove.
-		3, 6: result = Vector4(0.12, 0.18, 0.19, 0.42) # Thin wet wake.
+		3, 6, 11: return Vector4.ZERO
 		5: result = Vector4(0.16, 0.17, 0.16, 0.50) # Rubber on painted kerb.
 		7: result = Vector4(0.43, 0.56, 0.67, 0.66) # Disturbed snowbank.
 		8: result = Vector4(0.82, 0.88, 0.94, 0.42) # Pale crystalline abrasion through frosty ice.
 		10: result = Vector4(0.57,0.65,0.69,0.42) # Compressed snow on packed terrain.
-		11: result = Vector4(0.38,0.51,0.59,0.32) # Wet slush wake.
 		9: result = Vector4(0.07, 0.10, 0.105, 0.48) # Damp rubber on storm asphalt.
 		0:
 			result = Vector4(0.12, 0.115, 0.105, 0.46)

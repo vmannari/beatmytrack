@@ -2,7 +2,10 @@ extends RefCounted
 ## Temporary draws reuse the actual particle/process/mesh materials. Live effect
 ## nodes, GPU particle ages, trail slots and canonical state remain untouched.
 # Winter breakups use distinct instanced ice/snow shaders and custom-data powder.
-const BATCH_NAMES: Array[String] = ["WoodFragments","LooseHayFragments","SnowChunks","IceShards","SnowPowder","FoamPieces","GroundDrifts","BankPowder","AirborneGrains"]
+const BATCH_NAMES: Array[String] = [
+	"WoodFragments","LooseHayFragments","SnowChunks","IceShards","SnowPowder","FoamPieces",
+	"GroundDrifts","BankPowder","AirborneGrains","GrassBirdBodies","GrassBirdWings",
+]
 const Pool = preload("res://vehicle/effect_preparation_pool.gd")
 const POOL_NAME: String = "EffectPreparationPool"
 const REUSED_PER_DRAW: int = 4
@@ -149,6 +152,15 @@ static func begin(world: Node3D, effects: SandDust, camera: Camera3D, impact: Te
 	# Damage phases use the prepared originals; only the temporary cull margin
 	# and hidden-child flag are borrowed, then restored even after cancellation.
 	for source: Node in world.find_children("*","MeshInstance3D",true,false):
+		if source is SandDust.BowWave and source.get_parent().is_visible_in_tree():
+			var wave := MeshInstance3D.new()
+			wave.mesh = source.mesh
+			wave.material_override = source.material_override
+			wave.cast_shadow = source.cast_shadow
+			world.add_child(wave)
+			wave.global_position = center
+			prepared.nodes.append(wave)
+			continue
 		if not source.get_parent().has_meta("breakable_kind") or not str(source.name).begins_with("DamagePhase"): continue
 		if not source.get_parent().is_visible_in_tree(): continue
 		prepared.restore.append({"node":source,"visible":source.visible,"margin":source.extra_cull_margin})

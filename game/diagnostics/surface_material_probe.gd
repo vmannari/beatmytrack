@@ -68,10 +68,13 @@ func apply(mode: String) -> void:
 			elif entry.path.ends_with("ground.gdshader"):
 				source = source.replace("painted_grass(ground_color.rgb, world_position.xz)", "ground_color.rgb")
 			else:
-				var first: int = source.find("\t\tif (i == 1) layer")
-				var last: int = source.find("\t\tblended += layer",first)
+				var first: int = source.find("\tvec3 blended =")
+				var last: int = source.find("\tALBEDO = blended;",first)
 				assert(first >= 0 and last > first)
-				source = source.substr(0,first) + source.substr(last)
+				var flat_layers := "vec3 blended = low.r*color_0.rgb + low.g*color_1.rgb + low.b*color_2.rgb + low.a*color_3.rgb + high.r*color_4.rgb + high.g*color_5.rgb + high.b*color_6.rgb + high.a*color_7.rgb;\n"
+				flat_layers += "float liquid = low.a+high.b; vec3 hull = vec3(0.0); vec2 wind = vec2(0.0);\n"
+				flat_layers += "if (liquid > 0.001) { hull = water_hull(world_position.xz,TIME); wind = water_slope(world_position.xz,TIME)+water_wake(world_position.xz)+hull.xy; }\n"
+				source = source.substr(0,first) + flat_layers + source.substr(last)
 			shader.code = source
 			var replacement: ShaderMaterial = material.duplicate()
 			replacement.shader = shader

@@ -325,7 +325,7 @@ func _test_tire_spray() -> void:
 	effect.sample(state,frame,track)
 	check(effect.water_drops.all(func(e: GPUParticles3D) -> bool: return not e.emitting),"creeping car throws no distracting droplets")
 	state.velocity = Vector2(0,5)
-	for kind: int in [1,2,3,4,5,6,7]:
+	for kind: int in [1,2,4,5,7]:
 		track.cells.fill(kind)
 		effect.sample(state,frame,track)
 		check(effect.water_drops.all(func(e: GPUParticles3D) -> bool: return not e.emitting),"non-road surface stops water spray "+str(kind))
@@ -366,6 +366,36 @@ func _test_tire_spray() -> void:
 	track.metadata.theme = "pine"
 	effect.sample(state,frame,track)
 	check(not effect.water_drops[0].emitting,"leaving Storm stops spray")
+	for kind: int in [3,6]:
+		track.cells.fill(kind)
+		effect.sample(state,frame,track)
+		check(effect.bow_wave.visible and effect.bow_wave.mesh.get_faces().size() == 1440,"one fixed 480-triangle bow sheet")
+		check(effect.bow_wave.position.is_equal_approx(Vector3(state.position.x,0.05 if kind == 6 else 0.0,-state.position.y)),"sheet follows the waterline")
+		check(Vector2(effect.bow_wave.last_hull_flow.x,effect.bow_wave.last_hull_flow.y).dot(Vector2(state.velocity.x,-state.velocity.y).normalized()) > 0.99,"pressure follows travel direction including reverse")
+		var entry := effect.water_drops[0].amount_ratio
+		check(effect.water_drops.all(func(e: GPUParticles3D) -> bool: return e.emitting),"standing water splashes in Pine "+str(kind))
+		state.tick += VehicleSimulation.TICK_RATE
+		effect.sample(state,frame,track)
+		check(effect.water_drops[0].amount_ratio < entry,"entry splash settles into continuous spray")
+		state.track_elevated = true
+		effect.sample(state,frame,track)
+		check(not effect.water_drops[0].emitting,"dry bridge above water stays dry")
+		state.track_elevated = false
+	track.cells.fill(0)
+	for row: int in range(40):
+		for column: int in range(20): track.cells[row*40+column] = 3
+	effect.sample(state,frame,track)
+	check(effect.water_drops[0].emitting and not effect.water_drops[1].emitting,"only submerged tyres throw water at the bank")
+	state.jump_height = 0.5
+	effect.sample(state,frame,track)
+	check(not effect.water_drops[0].emitting,"airborne wheel clears pond spray")
+	check(effect.bow_wave.pulse_energy != PackedFloat32Array([0,0,0,0]),"the crossing displaced the surface")
+	state.tick += 2*VehicleSimulation.TICK_RATE
+	state.tick -= state.tick%3
+	state.velocity = Vector2.ZERO
+	effect.sample(state,frame,track)
+	check(not effect.bow_wave.visible and effect.bow_wave.last_hull_flow == Vector4.ZERO,"settled water retires the bow draw")
+	check(effect.bow_wave.pulse_energy == PackedFloat32Array([0,0,0,0]),"displaced water settles after crossing")
 	effect.clear()
 	check(effect.water_drops.all(func(e: GPUParticles3D) -> bool: return not e.emitting),"restart/rewind clears spray")
 	effect.free()

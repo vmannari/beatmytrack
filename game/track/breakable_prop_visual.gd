@@ -6,6 +6,7 @@ const PROGRESSIVE: Array[String] = State.PROGRESSIVE
 const DEBRIS_NAMES: Array[String] = State.DEBRIS_NAMES
 static var debris_meshes: Dictionary = {}
 static var damage_meshes: Dictionary = {}
+static var straw_material: StandardMaterial3D
 static var shared_material: StandardMaterial3D
 
 static func build(node: Node3D, kit: Node, kind: String, scale: float) -> void:
@@ -25,6 +26,7 @@ static func build(node: Node3D, kit: Node, kind: String, scale: float) -> void:
 		var mesh := MeshInstance3D.new()
 		mesh.name = "DamagePhase"+str(phase); mesh.mesh = damage_meshes[key]
 		mesh.material_override = PropWinterCraft.material(kind=="ice_lantern") if kind in PropWinterCraft.BREAKABLE else material()
+		if kind == "hay_bale": mesh.material_override = _straw()
 		mesh.scale = Vector3.ONE*scale
 		mesh.visible = phase == 0
 		node.add_child(mesh)
@@ -35,6 +37,14 @@ static func material() -> StandardMaterial3D:
 		shared_material.vertex_color_use_as_albedo = true; shared_material.vertex_color_is_srgb = true
 		shared_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return shared_material
+
+static func _straw() -> StandardMaterial3D:
+	if straw_material == null:
+		straw_material = material().duplicate()
+		straw_material.albedo_texture = preload("res://assets/textures/pressed_straw.png")
+		straw_material.uv1_triplanar = true
+		straw_material.uv1_scale = Vector3.ONE * 1.45
+	return straw_material
 
 static func present(node: Node3D, row: Array, integrity: float) -> void:
 	State.present(node,row,integrity)

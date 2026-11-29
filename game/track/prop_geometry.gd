@@ -162,6 +162,26 @@ static func face(tool: SurfaceTool, points: Array, color: Color, outward: Vector
 	for i: int in range(1,points.size()-1):
 		for j: int in ([0,i,i+1] if flip else [0,i+1,i]): tool.add_vertex(points[j])
 
+static func glazed_panel(tool: SurfaceTool, panel: Array, paint: Color, glass: Color, outward: Vector3, inset: Vector2, reflective: bool = true) -> void:
+	# Four edge faces meet the glass flush with the body. Their shared points
+	# make the painted pillars visible from either side of the course.
+	var lower_left: Vector3 = panel[0].lerp(panel[1],inset.x)
+	var lower_right: Vector3 = panel[1].lerp(panel[0],inset.x)
+	var upper_left: Vector3 = panel[3].lerp(panel[2],inset.x)
+	var upper_right: Vector3 = panel[2].lerp(panel[3],inset.x)
+	var pane: Array = [lower_left.lerp(upper_left,inset.y),lower_right.lerp(upper_right,inset.y),upper_right.lerp(lower_right,inset.y),upper_left.lerp(lower_left,inset.y)]
+	for i: int in range(4):
+		var next: int = (i+1)%4
+		PropGeometry.face(tool,[panel[i],panel[next],pane[next],pane[i]],paint,outward)
+	if not reflective:
+		PropGeometry.face(tool,pane,glass,outward)
+		return
+	# Two large tones sell reflected sky and dark cabin at racing distance.
+	var left: Vector3 = pane[0].lerp(pane[3],0.68)
+	var right: Vector3 = pane[1].lerp(pane[2],0.45)
+	PropGeometry.face(tool,[pane[0],pane[1],right,left],glass,outward)
+	PropGeometry.face(tool,[left,right,pane[2],pane[3]],glass.lerp(Color("91adb2"),0.30),outward)
+
 static func box(tool: SurfaceTool, p: Vector3, size: Vector3, color: Color, bevel: float = 0.025) -> void:
 	var half: Vector3 = size*0.5
 	var b: float = minf(bevel,minf(half.x,minf(half.y,half.z))*0.6)

@@ -377,6 +377,17 @@ func refresh_editor_geometry(track: NativeTrack, before: NativeTrack, pointer_ac
 	return true
 
 
+func _add_authored_batch(tool: SurfaceTool, batch_name: String, shader: Shader) -> void:
+	tool.generate_normals()
+	tool.index()
+	var node := MeshInstance3D.new()
+	node.name = batch_name
+	_commit_prop_family(node,tool)
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	node.material_override = material
+	add_child(node)
+
 func _commit_prop_family(node: MeshInstance3D, tool: SurfaceTool) -> void:
 	if not _capture_editor_prop_arrays:
 		node.mesh = PropGeometry.commit(tool)
@@ -574,6 +585,7 @@ func _build_terrain(track: NativeTrack) -> void:
 	var ground := MeshInstance3D.new()
 	ground.mesh = plane
 	ground.material_override = surface
+	ground.layers |= preload("res://track/water_reflection.gd").RECEIVER
 	ground.position.y = -0.06 if not track.metadata.get("creator_document",{}).get("pieces",[]).is_empty() else 0.0
 	# The flat coverage sheet must not cast a rectangular map-border shadow.
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -717,6 +729,7 @@ func _add_lit_terrain_tiles(track: NativeTrack, surface: Material, height: float
 				mesh.set_uv((corner+extent)/(extent*2.0))
 				mesh.add_vertex(Vector3(corner.x,height,corner.y))
 			var tile := MeshInstance3D.new()
+			tile.layers |= preload("res://track/water_reflection.gd").RECEIVER
 			tile.name = "LitTerrainTile"
 			tile.mesh = mesh.commit()
 			tile.material_override = surface
@@ -1541,6 +1554,10 @@ func _build_placed_objects(track: NativeTrack) -> void:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count: int = 0
+	var birch_tool := PropGeometry.model()
+	var vehicle_tool := PropGeometry.model()
+	var has_birch := false
+	var has_vehicles := false
 	var stone_tool := SurfaceTool.new()
 	stone_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var stone_count: int = 0
@@ -1621,6 +1638,14 @@ func _build_placed_objects(track: NativeTrack) -> void:
 			_pine(tool,center,1.25*object_scale,-deg_to_rad(float(object.rotation)),TrackTheme.foliage(theme_id))
 			count += 1
 			continue
+		if object.kind == "log":
+			CreatorPropVisual.append(birch_tool,self,object.kind,center,object_scale,deg_to_rad(float(object.rotation)))
+			has_birch = true
+			continue
+		if object.kind in ["parked_car","van","car_wreck"]:
+			CreatorPropVisual.append(vehicle_tool,self,object.kind,center,object_scale,deg_to_rad(float(object.rotation)))
+			has_vehicles = true
+			continue
 		if object.kind in PropNature.STONES:
 			CreatorPropVisual.append(stone_tool,self,object.kind,center,object_scale,deg_to_rad(float(object.rotation)))
 			stone_count += 1
@@ -1673,6 +1698,10 @@ func _build_placed_objects(track: NativeTrack) -> void:
 		_commit_prop_family(egypt_mesh,egypt_tool)
 		egypt_mesh.material_override = PropEgypt.material()
 		add_child(egypt_mesh)
+	if has_birch:
+		_add_authored_batch(birch_tool,"BirchDeadwood",preload("res://track/birch_bark.gdshader"))
+	if has_vehicles:
+		_add_authored_batch(vehicle_tool,"TracksideVehicles",preload("res://track/trackside_coachwork.gdshader"))
 	if stone_count > 0:
 		stone_tool.generate_normals()
 		stone_tool.index()

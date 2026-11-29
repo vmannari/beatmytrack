@@ -10,6 +10,7 @@ const INCLUDES: Dictionary = {
 	"res://track/desert_sun_finish.gdshaderinc":preload("res://track/desert_sun_finish.gdshaderinc"),
 	"res://track/bridge_road.gdshaderinc":preload("res://track/bridge_road.gdshaderinc"),
 	"res://track/creator_road.gdshaderinc":preload("res://track/creator_road.gdshaderinc"),
+	"res://track/liquid_relief.gdshaderinc":preload("res://track/liquid_relief.gdshaderinc"),
 	"res://track/terrain.gdshaderinc":preload("res://track/terrain.gdshaderinc"),
 	"res://track/surface_detail.gdshaderinc":preload("res://track/surface_detail.gdshaderinc"),
 	"res://track/winter_ice.gdshaderinc":preload("res://track/winter_ice.gdshaderinc")

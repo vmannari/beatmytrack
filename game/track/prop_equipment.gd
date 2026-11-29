@@ -98,51 +98,64 @@ static func _fence(tool: SurfaceTool, kind: String, span: float, continuous: boo
 				var yb: float = 0.18+(xb-start) if slope > 0 else 1.38-(xb-start)
 				PropGeometry.beam(tool,Vector3(xa,ya,0),Vector3(xb,yb,0),0.011,0.011,METAL.darkened(0.05))
 
-static func _sign(tool: SurfaceTool, kind: String) -> void:
-	var width: float = 4.0 if kind == "banner" else 1.5
-	for x: float in [-width*0.4,width*0.4]:
-		PropGeometry.beam(tool,Vector3(x,0,0),Vector3(x,1.46,0),0.08,0.09,METAL.darkened(0.15))
-		PropGeometry.box(tool,Vector3(x,0.05,0),Vector3(0.21,0.10,0.24),DARK,0.018)
-	PropGeometry.box(tool,Vector3(0,1.15,0),Vector3(width,0.80,0.12),DARK,0.035)
-	for side: float in [-1.0,1.0]:
-		var panel: Color = Color("e1ac47") if kind == "chevron" else Color("d6d8c7")
-		PropGeometry.box(tool,Vector3(0,1.15,side*0.066),Vector3(width-0.08,0.70,0.025),panel,0.022)
-		if kind == "chevron":
-			for x: float in [-0.41,0.16]:
-				var z: float = side*0.083
-				var tip := Vector3(x+0.34,1.15,z)
-				var notch := Vector3(x+0.12,1.15,z)
-				for arm: float in [-1.0,1.0]:
-					var y: float = 1.15+arm*0.24
-					PropGeometry.face(tool,[notch,tip,Vector3(x+0.06,y,z),Vector3(x-0.16,y,z)],Color("263033"),Vector3.BACK*side)
-		elif kind == "braking_board":
-			# Actual brake-distance identifier, authored as simple segment geometry.
-			for i: int in range(3): _digit(tool,1 if i == 0 else 0,Vector3(-0.39+i*0.34,1.15,side*0.084),0.44)
-		else:
-			for col: int in range(4):
-				for row: int in range(2):
-					if (col+row)%2 == 0: PropGeometry.box(tool,Vector3(-1.53+col*0.20,1.06+row*0.20,side*0.084),Vector3(0.19,0.19,0.008),DARK,0.002)
-			PropGeometry.beam(tool,Vector3(-0.5,1.04,side*0.085),Vector3(1.45,1.04,side*0.085),0.11,0.007,Color("697d72"))
-			PropGeometry.beam(tool,Vector3(-0.5,1.27,side*0.085),Vector3(1.1,1.27,side*0.085),0.045,0.007,DARK)
-		for x: float in [-width*0.44,width*0.44]:
-			PropGeometry.tube(tool,Vector3(x,1.15,side*0.077),Vector3(x,1.15,side*0.09),0.023,0.023,METAL,8)
+const GRAPHICS = preload("res://track/circuit_graphics.gd")
 
-static func _digit(tool: SurfaceTool, value: int, center: Vector3, height: float) -> void:
-	var segments: Array = [1,2] if value == 1 else [0,1,2,3,4,5]
-	var ends: Array = [[Vector2(-0.20,0.5),Vector2(0.20,0.5)],[Vector2(0.23,0.43),Vector2(0.23,0.07)],[Vector2(0.23,-0.07),Vector2(0.23,-0.43)],[Vector2(-0.20,-0.5),Vector2(0.20,-0.5)],[Vector2(-0.23,-0.43),Vector2(-0.23,-0.07)],[Vector2(-0.23,0.07),Vector2(-0.23,0.43)]]
-	for i: int in segments:
-		var a: Vector2 = ends[i][0]*height; var b: Vector2 = ends[i][1]*height
-		PropGeometry.beam(tool,center+Vector3(a.x,a.y,0),center+Vector3(b.x,b.y,0),height*0.105,0.007,DARK)
+static func _sign(tool: SurfaceTool, kind: String) -> void:
+	var banner := kind == "banner"
+	var width := 4.0 if banner else 1.5
+	for side: float in [-1.0,1.0]:
+		var x: float = side * width * 0.39
+		PropGeometry.beam(tool,Vector3(x,0.055,0),Vector3(x,1.46,0),0.085,0.095,METAL)
+		PropGeometry.box(tool,Vector3(x,0.047,0),Vector3(0.21,0.094,0.36),DARK,0.024)
+	PropGeometry.box(tool,Vector3(0,1.15,0),Vector3(width,0.80,0.135),DARK,0.035)
+	var paint: Color = Color("f2b747") if kind == "chevron" else GRAPHICS.PAPER
+	if banner: paint = Color("274950")
+	for side: float in [-1.0,1.0]:
+		var center := Vector3(0,1.15,side*0.073)
+		GRAPHICS.stripe(tool,center-Vector3.UP*0.36,side,-width*0.5+0.035,width-0.07,0.72,0,paint)
+		var origin := center+Vector3.BACK*side*0.003
+		match kind:
+			"chevron":
+				# Both faces point towards the same physical turn.
+				for x: float in [-0.54,0.08]:
+					var offset := origin+Vector3.RIGHT*x
+					for arm: float in [-1.0,1.0]:
+						GRAPHICS.patch(tool,offset,side,[Vector2(-0.07*side,0.33*arm),Vector2(0.19*side,0.33*arm),Vector2(0.48*side,0),Vector2(0.21*side,0)],GRAPHICS.INK)
+			"braking_board":
+				var baseline := origin-Vector3.UP*0.25
+				GRAPHICS.one(tool,baseline-Vector3.RIGHT*side*0.54,side,0.50,GRAPHICS.INK)
+				for x: float in [-0.31,0.12]:
+					GRAPHICS.zero(tool,baseline+Vector3.RIGHT*side*x,side,0.34,0.50,GRAPHICS.INK)
+				GRAPHICS.stripe(tool,baseline,side,0.53,0.065,0.50,0.035,GRAPHICS.VERMILION)
+			"banner":
+				# A two-colour speed pennant and a swept chequered fly.
+				var base := origin-Vector3.UP*0.35
+				GRAPHICS.patch(tool,base,side,[Vector2(-1.95,0.07),Vector2(0.47,0.07),Vector2(0.78,0.38),Vector2(-1.95,0.21)],Color("df6949"))
+				GRAPHICS.patch(tool,base,side,[Vector2(-1.95,0.29),Vector2(0.84,0.46),Vector2(1.07,0.69),Vector2(-1.95,0.42)],GRAPHICS.PAPER)
+				for col: int in range(4):
+					for row: int in range(3):
+						if (col+row)%2 == 0:
+							GRAPHICS.stripe(tool,base+Vector3.UP*(0.04+row*0.20),side,0.78+col*0.21+row*0.08,0.21,0.20,0.08,GRAPHICS.PAPER)
+
+static func _flag_point(u: float, v: float) -> Vector3:
+	var fold := u * sin(7.4*u-1.6*v)
+	return Vector3(0.04+0.95*u-0.07*absf(fold),2.30+0.64*v+0.11*fold-0.08*u*u,0.18*fold+0.04*u*v)
 
 static func _flag(tool: SurfaceTool) -> void:
 	PropGeometry.box(tool,Vector3(0,0.07,0),Vector3(0.27,0.14,0.27),DARK,0.03)
-	PropGeometry.tube(tool,Vector3.ZERO,Vector3(0,3,0),0.045,0.025,METAL,12)
-	PropGeometry.tube(tool,Vector3(0,3,0),Vector3(0,3.07,0),0.05,0.005,Color("d0c6a5"),10)
-	for col: int in range(5):
-		for row: int in range(3):
-			var xa: float = 0.03+col*0.184; var xb: float = xa+0.184
-			var ya: float = 2.44+row*0.16; var yb: float = ya+0.16
-			PropGeometry.face(tool,[Vector3(xa,ya-0.06*xa,sin(xa*6.0)*0.08),Vector3(xb,ya-0.06*xb,sin(xb*6.0)*0.08),Vector3(xb,yb-0.06*xb,sin(xb*6.0)*0.08),Vector3(xa,yb-0.06*xa,sin(xa*6.0)*0.08)],Color("dad9c7") if (row+col)%2 == 0 else DARK)
+	PropGeometry.tube(tool,Vector3(0,0.14,0),Vector3(0,3.0,0),0.048,0.026,METAL,10)
+	PropGeometry.tube(tool,Vector3(0,3.0,0),Vector3(0,3.07,0),0.049,0.014,GRAPHICS.PAPER,8)
+	for row: int in range(4):
+		for col: int in range(12):
+			var u := float(col)/12
+			var v := float(row)/4
+			var corners := [_flag_point(u,v),_flag_point(u+1.0/12,v),_flag_point(u+1.0/12,v+0.25),_flag_point(u,v+0.25)]
+			var shade: Color = GRAPHICS.PAPER if (col/2+row)%2 == 0 else GRAPHICS.INK
+			PropGeometry.face(tool,corners,shade,Vector3.BACK)
+			PropGeometry.face(tool,corners,shade,Vector3.FORWARD)
+	for h: float in [2.32,2.91]:
+		PropGeometry.tube(tool,Vector3(0,h,0),Vector3(0,h+0.036,0),0.054,0.054,Color("bd6a43"),8)
+	PropGeometry.beam(tool,_flag_point(0,0),_flag_point(0,1),0.042,0.032,GRAPHICS.VERMILION)
 
 static func _light(tool: SurfaceTool) -> void:
 	PropGeometry.box(tool,Vector3(0,0.11,0),Vector3(0.36,0.22,0.36),Color("747e76"),0.04)
@@ -250,36 +263,7 @@ static func _foam_block(tool: SurfaceTool) -> void:
 			PropGeometry.box(tool,Vector3(x,0.46,side*0.651),Vector3(0.28,0.12,0.009),FOAM_CORE,0.004)
 
 static func hay(tool: SurfaceTool, phase: int) -> void:
-	var straw := Color("a68c55")
-	if phase < 2:
-		PropGeometry.box(tool,Vector3(0,0.49,0),Vector3(1.96,0.98,1.16),straw,0.16 if phase == 0 else 0.23)
-	else:
-		for i: int in range(3): PropGeometry.box(tool,Vector3(-0.55+i*0.52,0.37+(i%2)*0.11,0.035*sin(i*2.4)),Vector3(0.88,0.73+(i%2)*0.18,1.06),straw.lightened(i*0.035),0.19)
-	for side: float in [-1.0,1.0]:
-		for i: int in range(15):
-			var x: float = -0.82+i*0.116
-			var low: float = 0.11+(i%3)*0.026
-			var high: float = 0.85-(i%4)*0.031
-			if phase > 0: high -= 0.11*(i%3)
-			PropGeometry.beam(tool,Vector3(x,low,side*0.586),Vector3(x+0.035*sin(i*1.7),high,side*0.586),0.012+(i%2)*0.006,0.008,straw.lightened((i%3)*0.07).darkened(0.08 if i%4 == 0 else 0))
-		for i: int in range(9):
-			var z: float = -0.43+i*0.10
-			PropGeometry.beam(tool,Vector3(side*0.986,0.16,z),Vector3(side*0.986,0.81-(i%3)*0.05,z+0.025),0.015,0.008,straw.darkened(0.11+(i%3)*0.03))
-	for x: float in [-0.56,0.56]:
-		if phase == 2: continue
-		var twine := Color("655f42")
-		for side: float in [-1.0,1.0]: PropGeometry.beam(tool,Vector3(x,0.12,side*0.593),Vector3(x,0.86,side*0.593),0.018,0.014,twine)
-		PropGeometry.beam(tool,Vector3(x,0.985,-0.43),Vector3(x,0.985,0.43),0.021,0.014,twine)
-	for i: int in range(20):
-		var x: float = -0.84+i*0.087
-		var part: int = clampi(roundi((x+0.55)/0.52),0,2)
-		var y: float = 0.986 if phase < 2 else 0.37+(part%2)*0.11+(0.73+(part%2)*0.18)*0.5+0.006
-		PropGeometry.beam(tool,Vector3(x,y,-0.42),Vector3(x+0.021*sin(i*1.7),y+0.003,0.42),0.012+(i%3)*0.003,0.007,straw.lightened(0.04 if i%3 == 0 else 0).darkened(0.11 if i%4 == 0 else 0.035))
-	if phase > 0:
-		for i: int in range(20):
-			var a: float = i*2.4
-			var p := Vector3(cos(a)*0.83,0.12+(i%4)*0.20,sin(a)*0.48)
-			PropGeometry.face(tool,[p,p+Vector3(cos(a)*0.14,0.05,sin(a)*0.10),p+Vector3(-sin(a)*0.026,0.018,cos(a)*0.026)],straw.lightened((i%3)*0.05))
+	preload("res://track/pressed_hay.gd").sculpt(tool,phase)
 
 static func _barrel(tool: SurfaceTool, kit: Node) -> void:
 	var paint := Color("466968")

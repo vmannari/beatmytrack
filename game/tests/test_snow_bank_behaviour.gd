@@ -192,6 +192,29 @@ func presentation(track: NativeTrack) -> void:
 	var second: ParticleProcessMaterial = effects.snow_push[1].process_material
 	check(first.gravity.y < 0.0 and effects.snow_push[0].lifetime < 0.8,"snow powder settles quickly instead of rising/lingering like dust")
 	check(first.direction.z*second.direction.z < 0.0,"pushed fragments spread to opposite sides of travel")
+	var crawl_scale := first.scale_max
+	check(effects.snow_burst_count == 0 and not effects.snow_clumps[0].emitting,"creeping contact rolls powder without breaking off clumps")
+	effects.clear()
+	state.velocity = Vector2(16,0)
+	effects.sample(state,DriveFrame.new(),track)
+	check(effects.snow_clumps[0].emitting and effects.snow_burst_count == 1,"fast entry breaks off one burst of packed snow")
+	check(effects.snow_clumps[0].position.is_equal_approx(effects.snow_impacts[0].position),"crust and powder originate at the same contact")
+	check(first.scale_max > crawl_scale and effects.snow_push[0].position.distance_to(effects.snow_push[1].position) > 0.2,"fast pressure spreads across the bumper")
+	effects.clear()
+	check(not effects.snow_clumps[0].emitting,"reset clears the crust burst")
+	state.position = Vector2(4.6,10)
+	state.heading = 0.0
+	state.velocity = Vector2(0,8)
+	effects.sample(state,DriveFrame.new(),track)
+	check(effects.snow_in_bank and absf(effects.snow_push[0].amount_ratio-effects.snow_push[1].amount_ratio) > 0.01,"side contact sends more powder to the engaged shoulder")
+	effects.clear()
+	state.position = Vector2(3.9,10)
+	state.heading = -PI*0.5
+	state.velocity = Vector2(12,0)
+	effects.sample(state,DriveFrame.new(),track)
+	check(effects.snow_clumps[0].emitting and effects.snow_impact_position.x > state.position.x,"reversing into a bank breaks crust at the trailing bumper")
+	state.heading = PI*0.5
+	state.velocity = Vector2(0.3,0)
 	state.track_elevated = true; effects.sample(state,DriveFrame.new(),track)
 	check(not effects.snow_push[0].emitting,"ground push stops on elevated decks")
 	state.track_elevated = false; state.jump_height = 1; effects.sample(state,DriveFrame.new(),track)

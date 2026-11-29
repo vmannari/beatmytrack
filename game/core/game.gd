@@ -29,6 +29,7 @@ var night_ambience: Node:
 	get: return _ambience_node("night_ambience")
 var grass_birds: Node:
 	get: return _ambience_node("grass_birds")
+var grass_flock: Node3D
 var grass_nature: Node:
 	get: return _ambience_node("grass_nature")
 var desert_ambience: Node:
@@ -736,6 +737,9 @@ func _present_frame_scoped(delta: float) -> void:
 		profile_props_us += Time.get_ticks_usec() - section_start
 		section_start = Time.get_ticks_usec()
 	camera.follow(point, presented.state.velocity, heading, rewind_return.visual_delta(delta) if not paused else delta)
+	if grass_flock != null:
+		var can_startle: bool = countdown_ticks <= 0 and not track_session.finished and not overview and rewind_return.remaining <= 0
+		grass_flock.present(delta, point, camera, paused or _preparation_backgrounded, can_startle)
 	if profile_enabled:
 		profile_camera_us += Time.get_ticks_usec() - section_start
 		section_start = Time.get_ticks_usec()
@@ -816,6 +820,7 @@ func restart() -> void:
 	car_weathering.last_tick = -1
 	for ambience: Node in _active_ambience:
 		if ambience.has_method("reset"): ambience.reset()
+	if grass_flock != null: grass_flock.reset()
 	if desert_sand_wind != null: desert_sand_wind.reset()
 	if winter_snow_wind != null: winter_snow_wind.reset()
 	if preference_records != null:
@@ -858,6 +863,9 @@ func restart() -> void:
 	previous_heading = sim.state.heading
 	trails.clear()
 	camera.follow(sim.state.position, Vector2.ZERO, sim.state.heading, 0.0, true)
+	if native_track != null and not track_ground.has_meta("water_reflection_checked"):
+		track_ground.set_meta("water_reflection_checked",true)
+		preload("res://track/water_reflection.gd").install(track_ground,native_track)
 	if track_ground != null and track_ground.has_node("NightLightBudget"): track_ground.get_node("NightLightBudget").update_camera(camera)
 	impact_cracks.clear_effect()
 	hud.touch.enabled = true
@@ -1324,6 +1332,15 @@ func _update_weather() -> void:
 	# Cycling circuits silences previously active voices. A fresh race loads
 	# only the scripts and audio clips belonging to the course on screen.
 	for ambience: Node in _ambience_nodes.values(): ambience.configure(weather_theme)
+	if grass_flock != null:
+		$World.remove_child(grass_flock)
+		grass_flock.queue_free()
+		grass_flock = null
+	if weather_theme == "pine" and native_track != null:
+		grass_flock = load("res://track/grass_flock.gd").new()
+		grass_flock.name = "GrassFlock"
+		$World.add_child(grass_flock)
+		grass_flock.configure(native_track, bridge_presentation.road_surface)
 	if desert_sand_wind != null:
 		desert_sand_wind.get_parent().remove_child(desert_sand_wind)
 		desert_sand_wind.queue_free()

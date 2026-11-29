@@ -59,6 +59,7 @@ func run() -> void:
 	check(flags.get_pixel(0,0) == Color(original_low.get_pixel(0,0).r,original_low.get_pixel(0,0).g,original_low.get_pixel(0,0).b,1),"low-mask predicate preserves all active weight bytes")
 	check(material.get_shader_parameter("surface_high").get_image().get_data() == high.get_data(),"low-mask predicate leaves the complete high mask untouched")
 	check_channel_bindings()
+	check_puddle_substrate()
 	print("TERRAIN_UNIFORM_REGIONS ",checks," checks, ",failures," failures")
 	quit(1 if failures else 0)
 
@@ -85,3 +86,32 @@ func check_channel_bindings() -> void:
 			check(scanned.get_shader_parameter(uniform).get_image().get_data() == known.get_shader_parameter(uniform).get_image().get_data(),"channel occupancy %d preserves %s bytes" % [occupied,uniform])
 		for uniform: String in ["terrain_region_channel","terrain_region_low","terrain_uniform_enabled"]:
 			check(scanned.get_shader_parameter(uniform) == known.get_shader_parameter(uniform),"channel occupancy %d preserves %s" % [occupied,uniform])
+
+
+func check_puddle_substrate() -> void:
+	var document := TrackDocument.create_default()
+	document["automatic_scenery"] = false
+	document["paint"] = [{"surface":3,"shape":"round","width":4.0,"points":[[4.0,11.0],[14.0,11.0]]}]
+	# Bound both compilations identically. Object placement otherwise expands the grid.
+	document["objects"] = [{"kind":"flag","position":[-75.0,-62.0],"rotation":0.0},
+		{"kind":"flag","position":[75.0,62.0],"rotation":0.0}]
+	var dry := TrackCompiler.compile(document)
+	check(dry != null,"reference surface fixture compiles")
+	if dry == null: return
+	for point: Vector2 in [Vector2(9,11),Vector2(10,11),Vector2(0,0),dry.route[1]]:
+		document.objects.append({"kind":"puddle","position":[point.x,point.y],"rotation":22.0})
+	var wet := TrackCompiler.compile(document)
+	check(wet != null,"overlapping puddles compile over different ground types")
+	if wet == null: return
+	check(dry.half_extent == wet.half_extent,"matched surface cells use the same world coordinates")
+	var substrates: Dictionary = {}
+	var exact: bool = not wet.puddle_substrate.is_empty()
+	for slot: int in wet.puddle_substrate:
+		var stored: int = wet.puddle_substrate[slot]
+		exact = exact and wet.cells[slot] == 6 and stored == dry.cells[slot]
+		substrates[stored] = true
+	check(exact,"every marked grip cell retains its first pavement or terrain finish")
+	check(substrates.has(3) and substrates.has(0),"fixture covers both painted water and asphalt")
+	for editor: bool in [false,true]:
+		check(TerrainUniformRegions.terrain_cells(wet,editor) == TerrainUniformRegions.terrain_cells(dry,editor),
+			"only the liquid overlay changes the visible surface in the race and editor")
